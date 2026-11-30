@@ -1,0 +1,27 @@
+# Harness policy for the SO-101 with the NormaCore pgripper (so_arm101_pgripper workspace).
+# The server enforces these on every motion; the agent cannot change them at run time.
+workspace:            # the tool point must stay inside this box, metres, base frame
+  x: [-0.05, 0.42]
+  y: [-0.30, 0.30]
+  z: [0.008, 0.35]    # 8 mm above the table at the lowest
+table_z: 0.0          # top of the table in the base frame; a slab below it is a protected object
+max_speed: 0.5        # cap on MoveIt's velocity/acceleration scaling (0..1)
+default_speed: 0.2
+plan_ttl_s: 120       # older plans must be re-planned
+start_tolerance_rad: 0.03
+max_tcp_speed: 0.25   # m/s on every plan
+gripper:
+  open: 0.0           # rad on the pgripper's gear joint (SRDF "open")
+  closed: 2.2028      # SRDF "close"; on an object the servo stops when the jaws touch it
+arm_group: arm
+tcp_link: gripper_frame_link
+touch_links: [pgripper_base_link, pgripper_servo_link, pgripper_gear_link, pgripper_left_jaw_link,
+              pgripper_right_jaw_link, camera_mount_link, camera_link]
+named_poses:          # arm joints in order shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll
+  home: [0, 0, 0, 0, 0]
+  rest: [-0.0767, -1.70, 1.56, 0.408, -0.0092]   # the SRDF's "zero" (folded)
+  ready: [0, -1.70, 0.35, 1.45, 0]               # so101-amp's q_home: up and back, out of the top camera's view
+# How far a solved tool pose may be from the asked one. The 5-joint arm and its pick_ik settings
+# (so_arm101_pgripper's kinematics.yaml) only get within a few mm and degrees.
+ik_tol_m: 0.005
+ik_tol_deg: 5.0

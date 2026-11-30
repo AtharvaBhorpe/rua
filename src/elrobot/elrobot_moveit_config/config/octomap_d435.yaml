@@ -1,0 +1,12 @@
+# The depth camera's point cloud becomes an OctoMap in MoveIt's planning scene, so the planner
+# avoids things nobody registered with add_object. Camera: d435 (rua_agent camera.launch.py camera:=d435).
+sensors: [depth_camera]
+depth_camera:
+  sensor_plugin: occupancy_map_monitor/PointCloudOctomapUpdater
+  point_cloud_topic: /camera/camera/depth/color/points
+  max_range: 1.2
+  point_subsample: 2
+  padding_offset: 0.02
+  padding_scale: 1.0
+  max_update_rate: 5.0
+  filtered_cloud_topic: /octomap/filtered_points

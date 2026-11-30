@@ -1,0 +1,25 @@
+# Harness policy for the ElRobot (7 joints + pgripper). The server enforces these on every
+# motion; the agent cannot change them at run time.
+workspace:            # the tool point must stay inside this box, metres, world frame (x forward, z up, origin on the table)
+  x: [-0.05, 0.40]
+  y: [-0.35, 0.35]
+  z: [0.008, 0.40]
+table_z: 0.0
+max_speed: 0.5
+default_speed: 0.2
+plan_ttl_s: 120
+start_tolerance_rad: 0.03
+max_tcp_speed: 0.25
+gripper:
+  open: 2.2028        # rad on the gripper gear joint (wider = larger)
+  closed: 0.0
+arm_group: arm
+tcp_link: gripper_frame_link
+touch_links: [Gripper_Base_v1_1, ST3215_8_v1_1, Gripper_Gear_v1_1, Gripper_Jaw_01_v1_1, Gripper_Jaw_02_v1_1,
+              camera_mount_link, camera_link]
+named_poses:          # joint_1 .. joint_7, rad
+  home: [0, 0, 0, 0, 0, 0, 0]
+  ready: [0, -0.13, -0.67, 0.43, 0, 1.65, 0]      # tool pointing down, 14 cm above the table
+  rest: [0, -0.13, -0.67, 0.43, 0, 1.65, 0]
+ik_tol_m: 0.003       # how far a solved tool pose may be from the asked one along straight lines
+ik_tol_deg: 3.0

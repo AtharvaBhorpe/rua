@@ -1,0 +1,112 @@
+[workspace]
+name = "rua"
+version = "0.1.0"
+description = "Robot Use Agent: an agent harness (persistent Python kernel, MoveIt-checked motions) for the ElRobot and the SO-101, on ROS 2 Jazzy"
+channels = ["https://prefix.dev/robostack-jazzy", "conda-forge"]
+platforms = ["linux-64"]
+
+# Everything (ROS 2 Jazzy, MoveIt 2, ros2_control, camera drivers, compilers, LeRobot) comes from
+# conda/PyPI packages, so this works the same on Ubuntu 26.04 and Omarchy/Arch: no apt ROS needed.
+
+[dependencies]
+python = "3.12.*"
+colcon-common-extensions = "*"
+cmake = "*"
+ninja = "*"
+cxx-compiler = "*"
+pkg-config = "*"
+# ROS 2 core and control
+ros-jazzy-ros-workspace = "*"
+ros-jazzy-ros2launch = "*"
+ros-jazzy-ament-cmake = "*"
+ros-jazzy-ament-cmake-pytest = "*"
+ros-jazzy-ament-cmake-gtest = "*"
+ros-jazzy-ament-lint-auto = ">=0.17.5,<0.18"
+ros-jazzy-ament-lint-common = ">=0.17.5,<0.18"
+ros-jazzy-rclcpp = "*"
+ros-jazzy-rclcpp-lifecycle = "*"
+ros-jazzy-pluginlib = "*"
+ros-jazzy-launch = "*"
+ros-jazzy-launch-ros = "*"
+ros-jazzy-ros-testing = "*"
+ros-jazzy-urdf = "*"
+ros-jazzy-xacro = "*"
+ros-jazzy-robot-state-publisher = "*"
+ros-jazzy-joint-state-publisher-gui = "*"
+ros-jazzy-controller-manager = "*"
+ros-jazzy-hardware-interface = "*"
+ros-jazzy-joint-state-broadcaster = "*"
+ros-jazzy-joint-trajectory-controller = "*"
+ros-jazzy-tf2-ros = "*"
+ros-jazzy-rviz2 = "*"
+ros-jazzy-joy = "*"
+urdfdom = "*"
+# MoveIt 2 (pick_ik and moveit_servo are built from source, see src/so_arm101_pgripper/VENDORED.md)
+ros-jazzy-moveit = "*"
+ros-jazzy-moveit-servo = "2.12.4.*"
+ros-jazzy-moveit-configs-utils = "*"
+ros-jazzy-moveit-planners-ompl = "*"
+ros-jazzy-moveit-ros-perception = "*"         # OctoMap from the depth camera
+ros-jazzy-moveit-py = "*"                     # the harness computes FK in-process
+ros-jazzy-moveit-resources-panda-moveit-config = "*"
+# Feetech driver build deps (so_arm101_pgripper_hardware, feetech_ros2_driver)
+cpp-expected = ">=1.1.0,<2"
+fmt = "*"
+libserial = "*"
+range-v3 = ">=0.12,<0.13"
+spdlog = "*"
+yaml-cpp = "*"
+# Cameras: OAK-D Lite now, RealSense D435 later; the SO-101 wrist webcam
+ros-jazzy-depthai-ros-driver = "*"
+ros-jazzy-realsense2-camera = "*"
+ros-jazzy-usb-cam = ">=0.8.1,<0.9"
+ros-jazzy-camera-calibration = ">=5.0.11,<6"
+ros-jazzy-image-proc = ">=5.0.11,<6"
+semver = ">=3.1.0,<4"
+# Python
+numpy = ">=2.0,<2.3"
+packaging = ">=24.2,<26"
+pytest = ">=8,<9"
+matplotlib-base = "*"
+pyyaml = "*"
+
+[pypi-dependencies]
+lerobot = { version = "==0.6.1", extras = ["feetech"] }   # servo calibration (both arms)
+scipy = ">=1.11,<2"
+
+[activation.env]
+ROS_DISTRO = "jazzy"
+CMAKE_PREFIX_PATH = "${CONDA_PREFIX}"
+LIBRARY_PATH = "${CONDA_PREFIX}/lib:${LIBRARY_PATH}"
+LD_LIBRARY_PATH = "${CONDA_PREFIX}/lib:${LD_LIBRARY_PATH}"
+PYTHONNOUSERSITE = "1"
+UV_HTTP_TIMEOUT = "600"
+ROS_AUTOMATIC_DISCOVERY_RANGE = "LOCALHOST"   # keep ROS traffic on this machine (hackathon Wi-Fi)
+
+[tasks]
+build = "colcon build --symlink-install --base-paths src --cmake-args -G Ninja"
+test = { cmd = "colcon test --base-paths src --packages-select rua_agent elrobot_description --event-handlers console_direct+ && colcon test-result --verbose", depends-on = ["build"] }
+
+# --- simulation (no arm): one terminal each, or `pixi run sim-elrobot` then `pixi run agent-elrobot`
+sim-elrobot = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py rviz:=true'", depends-on = ["build"] }
+sim-so101 = { cmd = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_moveit_config demo.launch.py'", depends-on = ["build"] }
+
+# --- the agent harness (needs one of the robot launches above or below running)
+serve-elrobot = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot elrobot'"
+serve-so101 = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot so101_pgripper'"
+kernel = "bash -c 'source install/setup.bash && ros2 run rua_agent rua kernel'"
+rua = "bash -c 'source install/setup.bash && ros2 run rua_agent rua \"$@\"' rua"
+sim-test = "bash -c 'source install/setup.bash && python -m pytest -v src/rua_agent/test'"
+
+# --- ElRobot hardware (servos straight on the Feetech bus; no NormaCore Station)
+elrobot-calibrate = "python src/elrobot/elrobot_description/scripts/elrobot_calibrate.py --port ${RUA_PORT:-/dev/ttyACM0}"
+elrobot-real-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=real read_only:=true rviz:=true usb_port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/config/elrobot/elrobot.state.yaml'", depends-on = ["build"] }
+elrobot-real = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=real usb_port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/config/elrobot/elrobot.control.yaml confirm_hardware:=MOVE_REAL_ARM octomap:=${RUA_OCTOMAP:-false} rviz:=true'", depends-on = ["build"] }
+
+# --- SO-101 hardware: the so_arm101_pgripper workspace's own launches and calibration
+so101-real-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_description real.launch.py port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.state.yaml joint_limits_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.joint_limits.yaml read_only:=true'", depends-on = ["build"] }
+so101-real = { cmd = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_moveit_config real.launch.py port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.control.yaml joint_limits_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.joint_limits.yaml confirm_hardware:=MOVE_REAL_ARM'", depends-on = ["build"] }
+
+# --- depth camera for the planning scene (edit src/rua_agent/config/camera_extrinsics.yaml first)
+camera-oak = "bash -c 'source install/setup.bash && ros2 launch rua_agent camera.launch.py camera:=oak'"
+camera-d435 = "bash -c 'source install/setup.bash && ros2 launch rua_agent camera.launch.py camera:=d435'"

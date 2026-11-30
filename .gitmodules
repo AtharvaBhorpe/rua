@@ -1,0 +1,3 @@
+[submodule "src/so_arm101_pgripper"]
+	path = src/so_arm101_pgripper
+	url = https://github.com/AtharvaBhorpe/so_arm101_pgripper

@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="elrobot_joint" params="name id command">
+    <joint name="${name}">
+      <param name="id">${id}</param>
+      <xacro:if value="${command}"><command_interface name="position"/></xacro:if>
+      <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+      <state_interface name="velocity"/>
+      <xacro:if value="${hardware == 'real'}"><state_interface name="current"/></xacro:if>
+    </joint>
+  </xacro:macro>
+
+  <!-- hardware: mock (no arm) | real (ST3215 servos straight on the Feetech bus, no NormaCore Station).
+       The real driver is the generic Feetech STS plugin from the so_arm101_pgripper workspace: it reads
+       each joint's id from here and its calibration (center_tick, direction, homing_offset, range) from
+       joint_config_file, which elrobot_calibrate writes. -->
+  <xacro:macro name="elrobot_ros2_control" params="hardware usb_port joint_config_file read_only:=false">
+    <ros2_control name="elrobot" type="system">
+      <hardware>
+        <xacro:if value="${hardware == 'mock'}">
+          <plugin>mock_components/GenericSystem</plugin>
+        </xacro:if>
+        <xacro:if value="${hardware == 'real'}">
+          <plugin>so_arm101_pgripper_hardware/SoArm101PgripperHardwareInterface</plugin>
+          <param name="usb_port">${usb_port}</param>
+          <param name="joint_config_file">${joint_config_file}</param>
+        </xacro:if>
+      </hardware>
+      <xacro:elrobot_joint name="joint_1" id="1" command="${not read_only}"/>
+      <xacro:elrobot_joint name="joint_2" id="2" command="${not read_only}"/>
+      <xacro:elrobot_joint name="joint_3" id="3" command="${not read_only}"/>
+      <xacro:elrobot_joint name="joint_4" id="4" command="${not read_only}"/>
+      <xacro:elrobot_joint name="joint_5" id="5" command="${not read_only}"/>
+      <xacro:elrobot_joint name="joint_6" id="6" command="${not read_only}"/>
+      <xacro:elrobot_joint name="joint_7" id="7" command="${not read_only}"/>
+      <xacro:elrobot_joint name="gripper" id="8" command="${not read_only}"/>
+    </ros2_control>
+  </xacro:macro>
+</robot>

@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<robot name="elrobot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="hardware" default="mock"/>
+  <xacro:arg name="usb_port" default="/dev/ttyACM0"/>
+  <xacro:arg name="joint_config_file" default=""/>
+  <xacro:arg name="read_only" default="false"/>
+  <xacro:property name="hardware" value="$(arg hardware)"/>
+  <!-- The CAD model reaches along its base's +y. A world frame turned -90 deg about z gives the
+       usual convention: x forward (where the arm reaches at joint_1 = 0), y left, z up, origin on the table. -->
+  <link name="world"/>
+  <joint name="world_to_base" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0" rpy="0 0 -1.5707963"/>
+  </joint>
+  <xacro:include filename="$(find elrobot_description)/urdf/elrobot_arm.xacro"/>
+  <xacro:include filename="$(find elrobot_description)/urdf/elrobot.ros2_control.xacro"/>
+  <xacro:elrobot_ros2_control hardware="$(arg hardware)" usb_port="$(arg usb_port)" joint_config_file="$(arg joint_config_file)" read_only="$(arg read_only)"/>
+</robot>

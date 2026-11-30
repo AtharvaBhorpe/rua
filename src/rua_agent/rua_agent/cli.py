@@ -1,0 +1,120 @@
+"""rua: command line for the harness.
+
+  rua serve            start the harness server (needs MoveIt running: ros2 launch so101_moveit_config bringup.launch.py)
+  rua kernel           start the agent's persistent Python kernel
+  rua py '<code>'      run a cell in the kernel and print its result (what the coding agent calls)
+  rua py -f cell.py    same, from a file
+  rua reset            restart the kernel (variables are lost)
+  rua stop             cancel the running motion (works while a cell is moving the arm)
+  rua status           print observe() as JSON
+"""
+
+import argparse
+import json
+import os
+import signal
+import sys
+import threading
+import time
+from multiprocessing.connection import Client, Listener
+from pathlib import Path
+
+from . import rpc
+
+
+def _workdir():
+    return Path(os.environ.get("RUA_WORKDIR", Path.home() / ".rua"))
+
+
+def cmd_serve(a):
+    from .harness import API, Harness
+    h = Harness(cfg_path=a.config, workdir=_workdir())
+    listener, _ = rpc.serve(h, API)
+    print(f"rua harness serving on {rpc.SERVER_ADDR[0]}:{rpc.SERVER_ADDR[1]}  (workdir {h.workdir})", flush=True)
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    try:
+        while not stop.is_set():
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    listener.close()
+    h.ros.shutdown()
+
+
+def cmd_kernel(a):
+    from .kernel import Kernel
+    k = Kernel(_workdir() / "kernel")
+    listener = Listener(rpc.KERNEL_ADDR, authkey=rpc.authkey())
+    print(f"rua kernel on {rpc.KERNEL_ADDR[0]}:{rpc.KERNEL_ADDR[1]}", flush=True)
+    try:
+        while True:
+            conn = listener.accept()
+            try:
+                op, payload = conn.recv()
+                if op == "run":
+                    conn.send(k.run(payload["code"], payload.get("timeout", 300)))
+                elif op == "reset":
+                    k.restart()
+                    conn.send({"stdout": "kernel restarted\n", "stderr": "", "error": None, "images": []})
+            except (EOFError, OSError):
+                pass
+            finally:
+                conn.close()
+    except KeyboardInterrupt:
+        k.close()
+
+
+def _kernel_call(op, payload):
+    c = Client(rpc.KERNEL_ADDR, authkey=rpc.authkey())
+    c.send((op, payload))
+    return c.recv()
+
+
+def _print(res):
+    if res.get("stdout"):
+        sys.stdout.write(res["stdout"])
+    if res.get("stderr"):
+        sys.stdout.write("[stderr]\n" + res["stderr"])
+    for im in res.get("images", []):
+        print(f"[image] {im['path']}" + (f"  {im['caption']}" if im.get("caption") else ""))
+    if res.get("error"):
+        print("[error]\n" + res["error"].rstrip())
+        return 1
+    return 0
+
+
+def cmd_py(a):
+    code = Path(a.file).read_text() if a.file else a.code
+    if code is None:
+        code = sys.stdin.read()
+    return _print(_kernel_call("run", {"code": code, "timeout": a.timeout}))
+
+
+def cmd_reset(a):
+    return _print(_kernel_call("reset", {}))
+
+
+def cmd_stop(a):
+    print(rpc.Remote().stop())
+
+
+def cmd_status(a):
+    print(json.dumps(rpc.Remote().observe(), indent=1))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="rua", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("serve"); s.add_argument("--robot", "--config", dest="config", help="so101_pgripper (default), elrobot, or a path to a harness yaml"); s.set_defaults(f=cmd_serve)
+    s = sub.add_parser("kernel"); s.set_defaults(f=cmd_kernel)
+    s = sub.add_parser("py"); s.add_argument("code", nargs="?"); s.add_argument("-f", "--file"); s.add_argument("--timeout", type=float, default=300); s.set_defaults(f=cmd_py)
+    s = sub.add_parser("reset"); s.set_defaults(f=cmd_reset)
+    s = sub.add_parser("stop"); s.set_defaults(f=cmd_stop)
+    s = sub.add_parser("status"); s.set_defaults(f=cmd_status)
+    a = p.parse_args(argv)
+    sys.exit(a.f(a) or 0)
+
+
+if __name__ == "__main__":
+    main()

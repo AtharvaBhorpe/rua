@@ -1,0 +1,225 @@
+"""Thin synchronous wrappers around the MoveIt 2 move_group services and actions.
+
+Everything here talks ROS; nothing here decides what is safe. That is harness.py's job.
+"""
+
+import threading
+import time
+
+import rclpy
+from rclpy.action import ActionClient
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+
+from control_msgs.action import FollowJointTrajectory
+from moveit_msgs.action import ExecuteTrajectory
+from moveit_msgs.msg import (AllowedCollisionEntry, Constraints, JointConstraint, MotionPlanRequest,
+                             PlanningScene, PlanningSceneComponents, RobotState)
+from moveit_msgs.srv import (ApplyPlanningScene, GetCartesianPath, GetMotionPlan, GetPlanningScene,
+                             GetPositionIK, GetStateValidity)
+from sensor_msgs.msg import JointState
+from std_msgs.msg import String
+from trajectory_msgs.msg import JointTrajectoryPoint
+from builtin_interfaces.msg import Duration
+
+
+class RosError(Exception):
+    pass
+
+
+class MoveItClient:
+    def __init__(self, node_name="rua_server"):
+        if not rclpy.ok():
+            rclpy.init()
+        self.node = Node(node_name)
+        cb = ReentrantCallbackGroup()
+        n = self.node
+        self._js = None
+        self._js_lock = threading.Lock()
+        n.create_subscription(JointState, "/joint_states", self._on_js, 10, callback_group=cb)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.urdf = self.srdf = None
+        n.create_subscription(String, "/robot_description", lambda m: setattr(self, "urdf", m.data), latched, callback_group=cb)
+        n.create_subscription(String, "/robot_description_semantic", lambda m: setattr(self, "srdf", m.data), latched, callback_group=cb)
+        self.srv = {
+            "plan": n.create_client(GetMotionPlan, "/plan_kinematic_path", callback_group=cb),
+            "cartesian": n.create_client(GetCartesianPath, "/compute_cartesian_path", callback_group=cb),
+            "ik": n.create_client(GetPositionIK, "/compute_ik", callback_group=cb),
+            "validity": n.create_client(GetStateValidity, "/check_state_validity", callback_group=cb),
+            "apply_scene": n.create_client(ApplyPlanningScene, "/apply_planning_scene", callback_group=cb),
+            "get_scene": n.create_client(GetPlanningScene, "/get_planning_scene", callback_group=cb),
+        }
+        self.execute_ac = ActionClient(n, ExecuteTrajectory, "/execute_trajectory", callback_group=cb)
+        self.gripper_ac = ActionClient(n, FollowJointTrajectory, "/gripper_controller/follow_joint_trajectory", callback_group=cb)
+        self._goal_handles = []
+        # Stopping: MoveIt's own "stop" event, plus an empty trajectory to each controller
+        # (joint_trajectory_controller treats that as "hold where you are").
+        from trajectory_msgs.msg import JointTrajectory
+        self._stop_event = n.create_publisher(String, "/trajectory_execution_event", 10)
+        self._halt = [n.create_publisher(JointTrajectory, f"/{c}/joint_trajectory", 10) for c in ("arm_controller", "gripper_controller")]
+        self.executor = MultiThreadedExecutor(num_threads=4)
+        self.executor.add_node(n)
+        self._spin = threading.Thread(target=self.executor.spin, daemon=True)
+        self._spin.start()
+
+    # ------------------------------------------------------------------ plumbing
+    def _on_js(self, msg):
+        with self._js_lock:
+            self._js = msg
+
+    def wait_ready(self, timeout=60):
+        t0 = time.time()
+        for name, c in self.srv.items():
+            if not c.wait_for_service(timeout_sec=max(1.0, timeout - (time.time() - t0))):
+                raise RosError(f"MoveIt service for '{name}' is not up. Is move_group running?")
+        if not self.execute_ac.wait_for_server(timeout_sec=10):
+            raise RosError("/execute_trajectory action is not up")
+        while (self._js is None or self.urdf is None or self.srdf is None) and time.time() - t0 < timeout:
+            time.sleep(0.1)
+        if self._js is None:
+            raise RosError("no /joint_states yet. Are the controllers running?")
+        if self.urdf is None or self.srdf is None:
+            raise RosError("robot_description(_semantic) not published")
+
+    def _call(self, name, req, timeout=15.0):
+        fut = self.srv[name].call_async(req)
+        return self._wait(fut, timeout, name)
+
+    @staticmethod
+    def _wait(fut, timeout, what):
+        ev = threading.Event()
+        fut.add_done_callback(lambda _: ev.set())
+        if not ev.wait(timeout):
+            raise RosError(f"{what} timed out after {timeout} s")
+        return fut.result()
+
+    # ------------------------------------------------------------------ state
+    def joint_positions(self):
+        with self._js_lock:
+            m = self._js
+        return dict(zip(m.name, m.position)), m
+
+    # ------------------------------------------------------------------ planning
+    def ik(self, group, link, pose_stamped, seed: JointState, avoid_collisions=True, timeout=0.2):
+        req = GetPositionIK.Request()
+        r = req.ik_request
+        r.group_name, r.ik_link_name, r.pose_stamped, r.avoid_collisions = group, link, pose_stamped, avoid_collisions
+        r.robot_state = RobotState(joint_state=seed)
+        r.timeout = Duration(sec=int(timeout), nanosec=int((timeout % 1) * 1e9))
+        res = self._call("ik", req)
+        return res.error_code.val, res.solution.joint_state
+
+    def plan_joints(self, group, joint_goal: dict, speed, pipeline="ompl", planner="RRTConnectkConfigDefault", time_s=3.0):
+        req = GetMotionPlan.Request()
+        m: MotionPlanRequest = req.motion_plan_request
+        m.group_name, m.pipeline_id, m.planner_id = group, pipeline, planner
+        m.num_planning_attempts, m.allowed_planning_time = 3, time_s
+        m.max_velocity_scaling_factor = m.max_acceleration_scaling_factor = float(speed)
+        m.start_state.is_diff = True
+        c = Constraints()
+        for j, v in joint_goal.items():
+            c.joint_constraints.append(JointConstraint(joint_name=j, position=float(v), tolerance_above=1e-3, tolerance_below=1e-3, weight=1.0))
+        m.goal_constraints.append(c)
+        res = self._call("plan", req, timeout=time_s + 10)
+        r = res.motion_plan_response
+        return r.error_code.val, r.trajectory
+
+    def plan_cartesian(self, group, link, poses, speed, max_step=0.005):
+        req = GetCartesianPath.Request()
+        req.header.frame_id = "world"
+        req.start_state.is_diff = True
+        req.group_name, req.link_name, req.waypoints = group, link, poses
+        req.max_step, req.jump_threshold = max_step, 0.0
+        req.avoid_collisions = True
+        req.max_velocity_scaling_factor = req.max_acceleration_scaling_factor = float(speed)
+        res = self._call("cartesian", req)
+        return res.error_code.val, res.fraction, res.solution
+
+    def state_valid(self, group, js: JointState):
+        req = GetStateValidity.Request()
+        req.group_name = group
+        req.robot_state = RobotState(joint_state=js)
+        res = self._call("validity", req)
+        return res.valid, [(c.contact_body_1, c.contact_body_2) for c in res.contacts]
+
+    # ------------------------------------------------------------------ scene
+    def apply_scene(self, scene: PlanningScene):
+        scene.is_diff = True
+        res = self._call("apply_scene", ApplyPlanningScene.Request(scene=scene))
+        if not res.success:
+            raise RosError("MoveIt refused the planning scene update")
+
+    def get_scene(self, components):
+        res = self._call("get_scene", GetPlanningScene.Request(components=PlanningSceneComponents(components=components)))
+        return res.scene
+
+    def set_allowed(self, name, links, allowed: bool):
+        """Allow (or forbid again) contact between one world object and some robot links.
+
+        The object you grasp is itself an obstacle to MoveIt; this is how you let the jaws touch it."""
+        scene = self.get_scene(PlanningSceneComponents.ALLOWED_COLLISION_MATRIX)
+        acm = scene.allowed_collision_matrix
+        names = list(acm.entry_names)
+        if name not in names:
+            names.append(name)
+            for e in acm.entry_values:
+                e.enabled.append(False)
+            acm.entry_values.append(AllowedCollisionEntry(enabled=[False] * len(names)))
+        i = names.index(name)
+        for l in links:
+            if l not in names:
+                continue
+            k = names.index(l)
+            acm.entry_values[i].enabled[k] = allowed
+            acm.entry_values[k].enabled[i] = allowed
+        acm.entry_names = names
+        self.apply_scene(PlanningScene(allowed_collision_matrix=acm))
+
+    # ------------------------------------------------------------------ motion
+    def execute(self, trajectory, timeout):
+        if not self.execute_ac.wait_for_server(timeout_sec=2):
+            raise RosError("/execute_trajectory is not available")
+        goal = ExecuteTrajectory.Goal(trajectory=trajectory)
+        gh = self._wait(self.execute_ac.send_goal_async(goal), 5, "sending the trajectory")
+        if not gh.accepted:
+            raise RosError("MoveIt rejected the trajectory")
+        self._goal_handles.append(gh)
+        try:
+            res = self._wait(gh.get_result_async(), timeout, "executing the trajectory")
+        finally:
+            self._goal_handles.remove(gh)
+        return res.result.error_code.val
+
+    def move_gripper(self, position, duration=1.0, timeout=10.0):
+        goal = FollowJointTrajectory.Goal()
+        goal.trajectory.joint_names = ["gripper"]
+        sec = int(duration)
+        goal.trajectory.points = [JointTrajectoryPoint(positions=[float(position)], time_from_start=Duration(sec=sec, nanosec=int((duration - sec) * 1e9)))]
+        if not self.gripper_ac.wait_for_server(timeout_sec=2):
+            raise RosError("gripper controller is not available")
+        gh = self._wait(self.gripper_ac.send_goal_async(goal), 5, "sending the gripper goal")
+        if not gh.accepted:
+            raise RosError("the gripper controller rejected the goal")
+        self._goal_handles.append(gh)
+        try:
+            res = self._wait(gh.get_result_async(), timeout, "moving the gripper")
+        finally:
+            self._goal_handles.remove(gh)
+        return res.result.error_code
+
+    def stop(self):
+        from trajectory_msgs.msg import JointTrajectory
+        self._stop_event.publish(String(data="stop"))
+        for p in self._halt:
+            p.publish(JointTrajectory())
+        n = 0
+        for gh in list(self._goal_handles):
+            gh.cancel_goal_async()
+            n += 1
+        return n
+
+    def shutdown(self):
+        self.executor.shutdown()
+        self.node.destroy_node()

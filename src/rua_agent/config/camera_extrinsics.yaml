@@ -1,0 +1,10 @@
+# Where the depth camera sits, in the robot's world frame (metres, radians; roll-pitch-yaw of the
+# camera's body frame: x forward out of the lens, y left, z up). Measure it, then refine by
+# checking that the point cloud of the table lies at z = 0 in RViz.
+# Example: 60 cm above the table, 20 cm in front of the base, looking straight down.
+x: 0.20
+y: 0.0
+z: 0.60
+roll: 0.0
+pitch: 1.5708
+yaw: 0.0
