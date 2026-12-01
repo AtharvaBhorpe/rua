@@ -45,27 +45,6 @@ def axis_angle(axis, angle: float) -> np.ndarray:
                      [z * x * C - y * s, z * y * C + x * s, c + z * z * C]])  # fmt: skip
 
 
-def T_from_vec(v) -> np.ndarray:
-    """6-vector (rotvec, translation) -> 4x4."""
-    v = np.asarray(v, dtype=float)
-    return make_T(Rotation.from_rotvec(v[:3]).as_matrix(), v[3:6])
-
-
-def vec_from_T(T: np.ndarray) -> np.ndarray:
-    return np.concatenate([Rotation.from_matrix(T[:3, :3]).as_rotvec(), T[:3, 3]])
-
-
-def T_from_cv(rvec, tvec) -> np.ndarray:
-    import cv2
-
-    return make_T(cv2.Rodrigues(np.asarray(rvec, dtype=float).reshape(3))[0], np.asarray(tvec, dtype=float).reshape(3))
-
-
-def rot_err_deg(Ra: np.ndarray, Rb: np.ndarray) -> float:
-    c = (np.trace(Ra.T @ Rb) - 1) / 2
-    return math.degrees(math.acos(max(-1.0, min(1.0, c))))
-
-
 def unit(v) -> np.ndarray:
     v = np.asarray(v, dtype=float)
     n = np.linalg.norm(v)

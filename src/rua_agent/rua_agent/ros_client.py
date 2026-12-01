@@ -17,7 +17,7 @@ from control_msgs.action import FollowJointTrajectory
 from moveit_msgs.action import ExecuteTrajectory
 from moveit_msgs.msg import (AllowedCollisionEntry, Constraints, JointConstraint, MotionPlanRequest,
                              PlanningScene, PlanningSceneComponents, RobotState)
-from moveit_msgs.srv import (ApplyPlanningScene, GetCartesianPath, GetMotionPlan, GetPlanningScene,
+from moveit_msgs.srv import (ApplyPlanningScene, GetMotionPlan, GetPlanningScene,
                              GetPositionIK, GetStateValidity)
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
@@ -45,7 +45,6 @@ class MoveItClient:
         n.create_subscription(String, "/robot_description_semantic", lambda m: setattr(self, "srdf", m.data), latched, callback_group=cb)
         self.srv = {
             "plan": n.create_client(GetMotionPlan, "/plan_kinematic_path", callback_group=cb),
-            "cartesian": n.create_client(GetCartesianPath, "/compute_cartesian_path", callback_group=cb),
             "ik": n.create_client(GetPositionIK, "/compute_ik", callback_group=cb),
             "validity": n.create_client(GetStateValidity, "/check_state_validity", callback_group=cb),
             "apply_scene": n.create_client(ApplyPlanningScene, "/apply_planning_scene", callback_group=cb),
@@ -125,17 +124,6 @@ class MoveItClient:
         res = self._call("plan", req, timeout=time_s + 10)
         r = res.motion_plan_response
         return r.error_code.val, r.trajectory
-
-    def plan_cartesian(self, group, link, poses, speed, max_step=0.005):
-        req = GetCartesianPath.Request()
-        req.header.frame_id = "world"
-        req.start_state.is_diff = True
-        req.group_name, req.link_name, req.waypoints = group, link, poses
-        req.max_step, req.jump_threshold = max_step, 0.0
-        req.avoid_collisions = True
-        req.max_velocity_scaling_factor = req.max_acceleration_scaling_factor = float(speed)
-        res = self._call("cartesian", req)
-        return res.error_code.val, res.fraction, res.solution
 
     def state_valid(self, group, js: JointState):
         req = GetStateValidity.Request()

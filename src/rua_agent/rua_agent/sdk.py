@@ -6,8 +6,6 @@ those primitives, so the agent can read them, copy them and write better ones; t
 powers by living here. Names follow so101-amp. Metres, degrees, gripper in percent open.
 """
 
-import math
-
 import numpy as np
 
 from .rpc import Remote
@@ -69,10 +67,6 @@ class Episode:
         t = self.observe()["tcp"]
         return self.execute(self.plan_line((np.array(t["pos"]) + d).tolist(), quat=t["quat"], speed=speed))
 
-    def _line(self, pos, pitch_deg, speed):
-        """A straight line that tolerates the scene model being re-measured between plan and execute."""
-        return self.execute(self.plan_line(pos, pitch_deg=pitch_deg, speed=speed))
-
     def pick(self, ref, hover=0.05, grasp_height=None, speed=None, pitch_deg=90.0):
         """Top-down pick: hover above, open, descend in a straight line, close, attach, lift.
         grasp_height: tool height above the object's bottom (default: 60% of its height, at most 2.5 cm).
@@ -96,14 +90,14 @@ class Episode:
         self.execute(plan)
         self.gripper("open")
         self.allow_touch(o["id"], True)
-        self._line(at, pitch_deg, speed)  # straight down, keeping the jaw orientation reached at the hover
+        self.execute(self.plan_line(at, pitch_deg=pitch_deg, speed=speed))  # straight down, keeping the jaw orientation reached at the hover
         g = self.gripper("close")
         if not g["stalled"]:  # the jaws met: nothing between them
             self.gripper("open")
-            self._line(above, pitch_deg, speed)
+            self.execute(self.plan_line(above, pitch_deg=pitch_deg, speed=speed))
             return {"holding": False, "id": o["id"], "gripper": g, "why": "the jaws closed fully: the object was not between them"}
         self.attach(o["id"])
-        self._line(above, pitch_deg, speed)
+        self.execute(self.plan_line(above, pitch_deg=pitch_deg, speed=speed))
         return {"holding": True, "id": o["id"], "gripper": g, "held": self.observe()["held"]}
 
     def place(self, pos, hover=0.05, speed=None, yaw_deg=None, pitch_deg=90.0):
@@ -117,10 +111,10 @@ class Episode:
         tool_z = pos[2] + held["size"][2] / 2 + float(np.array(held["T_rel"])[2, 3])
         above, at = [pos[0], pos[1], tool_z + hover], [pos[0], pos[1], tool_z + 0.003]
         self.execute(self.plan_pose(above, pitch_deg=pitch_deg, yaw_deg=yaw_deg, speed=speed))
-        self._line(at, pitch_deg, speed)
+        self.execute(self.plan_line(at, pitch_deg=pitch_deg, speed=speed))
         self.gripper("open")
         placed = self.detach()
-        self._line(above, pitch_deg, speed)
+        self.execute(self.plan_line(above, pitch_deg=pitch_deg, speed=speed))
         return placed
 
     def pick_verified(self, ref, max_tries=2, **kw):
@@ -168,10 +162,3 @@ def color_name(rgb) -> str:
 def top_down_yaw(o) -> float:
     """Jaw yaw (deg) that closes across an object's narrow side."""
     return o["obb"]["yaw_deg"] + 90.0
-
-
-def footprint(o) -> np.ndarray:
-    """The four corners of an object's box on the table (x, y)."""
-    c, (l, w, _), y = o["obb"]["center"], o["obb"]["size"], math.radians(o["obb"]["yaw_deg"])
-    R = np.array([[math.cos(y), -math.sin(y)], [math.sin(y), math.cos(y)]])
-    return np.array([[-l, -w], [l, -w], [l, w], [-l, w]]) / 2 @ R.T + c[:2]

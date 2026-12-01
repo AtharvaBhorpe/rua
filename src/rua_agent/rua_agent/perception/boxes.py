@@ -122,10 +122,6 @@ def arm_mask(model: CameraModel, T_cam_base: np.ndarray, capsules, shape, grow_p
     return m > 0
 
 
-def _poly_area(p):
-    return 0.5 * abs(np.dot(p[:, 0], np.roll(p[:, 1], 1)) - np.dot(p[:, 1], np.roll(p[:, 0], 1)))
-
-
 def _top_face(img, blob_roi, roi):
     """The lit top face inside a blob: its brighter part, when the blob splits clearly into a bright
     and a darker part (light from above). None when it does not: then the outline alone decides."""
