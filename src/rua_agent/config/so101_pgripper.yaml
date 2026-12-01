@@ -6,7 +6,7 @@ workspace:            # the tool point must stay inside this box, metres, base f
   z: [0.008, 0.35]    # 8 mm above the table at the lowest
 table_z: 0.0          # top of the table in the base frame; a slab below it is a protected object
 max_speed: 0.5        # cap on MoveIt's velocity/acceleration scaling (0..1)
-default_speed: 0.2
+default_speed: 0.3
 plan_ttl_s: 120       # older plans must be re-planned
 start_tolerance_rad: 0.03
 max_tcp_speed: 0.25   # m/s on every plan
