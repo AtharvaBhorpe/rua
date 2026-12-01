@@ -31,3 +31,13 @@ def test_yaml_and_wrapped_offset():
     assert abs(d["joint_1"]["homing_offset"]) <= 2047
     assert "homing_offset" in cal.yaml_text(d, True) and "homing_offset" not in cal.yaml_text(d, False)
     assert "direction: -1, center_tick: 2048" in cal.yaml_text(d, False)
+
+
+def test_roll_stops_across_the_encoder_wrap():
+    # 340 deg of travel (3868 ticks) whose middle sits at tick 100: a sweep would read 0..4095
+    assert cal.roll_range(2262, 2034) == cal.roll_range(2034, 2262) == (2262, 6130)
+    lo, hi = cal.roll_range(2262, 2034)
+    d = cal.to_driver({n: 0 for n in names}, {**{n: 900 for n in names}, "joint_7": lo},
+                      {**{n: 3300 for n in names}, "joint_7": hi}, 900)["joint_7"]
+    assert d["homing_offset"] == 100 - 2048  # the middle of the travel now reads 2048
+    assert 0 <= d["range_min"] < d["range_max"] <= 4095 and abs(d["span_deg"] - 340) < 0.1
