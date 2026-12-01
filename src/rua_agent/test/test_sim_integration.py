@@ -121,3 +121,11 @@ def test_nudge_moves_the_tool_in_a_straight_line():
     a = ep.tcp()
     ep.nudge(dx=0.01, dz=-0.01)
     assert np.abs(ep.tcp() - a - [0.01, 0, -0.01]).max() < 0.004
+
+
+def test_swivel_turns_a_joint_and_holds_the_tool():
+    ep.move_to([0.24, 0.0, 0.2], pitch_deg=45)
+    a, j1 = ep.tcp(), ep.observe()["q"]["joint_1"]
+    ep.execute(ep.plan_swivel("joint_1", 15))
+    assert abs(ep.observe()["q"]["joint_1"] - j1 - 15) < 2
+    assert np.abs(ep.tcp() - a).max() < 0.005

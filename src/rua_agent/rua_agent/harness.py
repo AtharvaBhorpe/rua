@@ -218,6 +218,43 @@ class Harness(SceneMixin):
         traj = self._time_path(np.array(path), sp, min_seg=np.linalg.norm(pos - start) / n / (0.2 * sp))
         return self._register(traj, f"line (own walk, Pilz said {_err(code)}) to {pos.round(3).tolist()}")
 
+    def plan_swivel(self, joint, deg, speed=None):
+        """Turn one joint by `deg` while the other joints hold the tool where it is (7-joint arms: the elbow swings)."""
+        if len(self.arm_joints) < 7:
+            raise HarnessError("only a 7-joint arm can move its joints without moving its tool")
+        if joint not in self.arm_joints:
+            raise HarnessError(f"unknown joint '{joint}'. Arm joints: {self.arm_joints}")
+        q0 = self.q_now()
+        T0 = self.fk(q0)
+        k = self.arm_joints.index(joint)
+        rest = [i for i in range(len(self.arm_joints)) if i != k]
+
+        def err(q):  # tool pose error, 6-vector: position (m) and small rotation (rad)
+            T = self.fk(dict(zip(self.arm_joints, q)))
+            R = T0[:3, :3] @ T[:3, :3].T
+            return np.concatenate([T0[:3, 3] - T[:3, 3], 0.5 * np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])])
+
+        q = np.array([q0[j] for j in self.arm_joints])
+        n = max(2, int(math.ceil(abs(deg) / 2)))  # 2-degree steps
+        path = [q.copy()]
+        quat = G.quat_from_matrix(T0[:3, :3])
+        for i in range(1, n + 1):
+            q[k] += math.radians(deg) / n
+            for _ in range(10):  # damped Newton on the other six joints, steps capped: near-singular poses would fling them
+                e = err(q)
+                D = np.column_stack([(err(q + 1e-4 * np.eye(len(q))[c]) - e) / 1e-4 for c in rest])
+                dq = D.T @ np.linalg.solve(D @ D.T + 1e-4 * np.eye(6), e)
+                q[rest] -= dq * min(1.0, 0.1 / max(np.abs(dq).max(), 1e-12))
+            e = err(q)
+            bad = [j for j, v in zip(self.arm_joints, q) if not self.limits[j][0] <= v <= self.limits[j][1]]
+            if np.linalg.norm(e[:3]) > 0.002 or np.degrees(np.linalg.norm(e[3:])) > 1.0 or bad:
+                raise HarnessError(f"{joint} can turn only {deg * (i - 1) / n:+.0f} deg with the tool held still"
+                                   + (f": {bad} would pass their limits" if bad else ": the other joints cannot make up for it"))
+            if self._ik(T0[:3, 3], quat, dict(zip(self.arm_joints, q)), tries=1, max_jump=0.05) is None:  # collision-free here?
+                raise HarnessError(f"swivel blocked after {deg * (i - 1) / n:+.0f} deg of {joint}: the arm would hit something")
+            path.append(q.copy())
+        return self._register(self._time_path(np.array(path), self._speed(speed)), f"swivel {joint} {deg:+.0f} deg, tool held")
+
     def _ik(self, pos, quat, seed: dict, tries=4, max_jump=None, tol_m=0.003, tol_deg=3.0):
         ps = PoseStamped(pose=self._pose_msg(pos, quat))
         ps.header.frame_id = self.frame
@@ -420,5 +457,5 @@ class Harness(SceneMixin):
 
 # Calls the agent may make over RPC (anything else is refused).
 API = ["observe", "objects", "reperceive", "segment", "define_object", "forget_object", "rgb", "depth", "height_map", "camera", "view",
-       "allow_touch", "attach", "detach", "ik", "plan_pose", "plan_joints", "plan_named", "plan_line", "preview", "execute", "gripper", "stop",
+       "allow_touch", "attach", "detach", "ik", "plan_pose", "plan_joints", "plan_named", "plan_line", "plan_swivel", "preview", "execute", "gripper", "stop",
        "sim_setup", "sim_truth"]

@@ -11,7 +11,7 @@ import numpy as np
 from .rpc import Remote
 
 PRIMITIVES = ["observe", "objects", "reperceive", "segment", "define_object", "forget_object", "rgb", "depth", "height_map", "camera", "view",
-              "allow_touch", "attach", "detach", "ik", "plan_pose", "plan_joints", "plan_named", "plan_line", "preview", "execute", "gripper",
+              "allow_touch", "attach", "detach", "ik", "plan_pose", "plan_joints", "plan_named", "plan_line", "plan_swivel", "preview", "execute", "gripper",
               "stop", "sim_setup", "sim_truth"]
 NUDGE_MAX = 0.03
 
