@@ -1,0 +1,6 @@
+# Limits on the tool for Pilz's straight lines (LIN). The harness scales them down by `speed`.
+cartesian_limits:
+  max_trans_vel: 0.25     # m/s, the harness's own cap on tool speed
+  max_trans_acc: 1.0
+  max_trans_dec: -1.0
+  max_rot_vel: 1.57
