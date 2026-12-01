@@ -54,7 +54,7 @@ Run each command in its own terminal:
 pixi run sim-elrobot        # or: pixi run sim-so101
 pixi run serve-elrobot      # or: pixi run serve-so101
 pixi run kernel
-cd agent && ./rua py 'print(rh.observe()["tcp"]); rh.home()'
+cd agent && ./rua py 'print(ep.observe()["tcp"]); ep.home(); show(ep.view())'
 pixi run sim-test           # 9 end-to-end checks: pick and place, refusals, stale plans
 ```
 

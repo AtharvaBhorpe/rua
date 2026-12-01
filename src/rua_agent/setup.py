@@ -4,7 +4,7 @@ from setuptools import setup
 setup(
     name="rua_agent",
     version="0.1.0",
-    packages=["rua_agent"],
+    packages=["rua_agent", "rua_agent.perception"],
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/rua_agent"]),
         ("share/rua_agent", ["package.xml"]),

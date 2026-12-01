@@ -13,6 +13,7 @@ max_tcp_speed: 0.25   # m/s on every plan
 gripper:
   open: 0.0           # rad on the pgripper's gear joint (SRDF "open")
   closed: 2.2028      # SRDF "close"; on an object the servo stops when the jaws touch it
+  jaw_max_m: 0.0507   # distance between the jaws, fully open
 arm_group: arm
 tcp_link: gripper_frame_link
 touch_links: [pgripper_base_link, pgripper_servo_link, pgripper_gear_link, pgripper_left_jaw_link,
@@ -25,3 +26,18 @@ named_poses:          # arm joints in order shoulder_pan, shoulder_lift, elbow_f
 # (so_arm101_pgripper's kinematics.yaml) only get within a few mm and degrees.
 ik_tol_m: 0.005
 ik_tol_deg: 5.0
+
+perception:
+  backend: none       # none | sim (the practice world; or start with `rua serve --world sim`) | ros (the real camera)
+  segmenter: colour   # colour | sam3
+  fresh_s: 1.5
+
+sim:
+  seed: 0
+  depth: oak
+  camera_deg: 0.3
+  camera_m: 0.002
+  joint_deg: 0.0
+  boxes:
+    - {id: red, color: red, size: [0.03, 0.03, 0.03], xy: [0.20, 0.07], yaw_deg: 20}
+    - {id: green, color: green, size: [0.06, 0.03, 0.025], xy: [0.20, -0.07], yaw_deg: -40}

@@ -13,6 +13,7 @@ max_tcp_speed: 0.25
 gripper:
   open: 2.2028        # rad on the gripper gear joint (wider = larger)
   closed: 0.0
+  jaw_max_m: 0.0507   # distance between the jaws, fully open (each jaw slides 0.0115 m per rad of the gear)
 arm_group: arm
 tcp_link: gripper_frame_link
 touch_links: [Gripper_Base_v1_1, ST3215_8_v1_1, Gripper_Gear_v1_1, Gripper_Jaw_01_v1_1, Gripper_Jaw_02_v1_1,
@@ -23,3 +24,27 @@ named_poses:          # joint_1 .. joint_7, rad
   rest: [0, -0.13, -0.67, 0.43, 0, 1.65, 0]
 ik_tol_m: 0.003       # how far a solved tool pose may be from the asked one along straight lines
 ik_tol_deg: 3.0
+
+# The arm's outline for perception (to keep it out of the objects): link origins joined by tubes.
+capsule_links: [ST3215_1_v1_1, Joint_01_1, ST3215_2_v1_1, Joint_02_1, ST3215_3_v1_1, Joint_03_v1_1, ST3215_4_v1_1, Joint_04_v1_1,
+                ST3215_5_v1_1, Joint_05_v1_1, ST3215_6_v1_1, Joint_06_v1_1, ST3215_7_v1_1, Gripper_Base_v1_1, gripper_frame_link]
+arm_radius: 0.028
+gripper_radius: 0.04
+
+perception:
+  backend: none       # none | sim (the practice world; or start with `rua serve --world sim`) | ros (the real camera)
+  segmenter: colour   # colour | sam3 (needs torch + transformers + a GPU): what segment() uses
+  fresh_s: 1.5        # look again before a motion if the last look is older than this
+
+sim:                  # the practice world (see rua_agent/simworld.py)
+  seed: 0
+  depth: oak          # oak | d435 | ideal: how noisy its depth is
+  camera_deg: 0.3     # how far the camera really is from where calibration says
+  camera_m: 0.002
+  joint_deg: 0.0      # hidden error of each joint's zero (raise it to practise calibration)
+  eye: [0.60, -0.40, 0.55]
+  target: [0.20, 0.0, 0.0]
+  boxes:
+    - {id: red, color: red, size: [0.03, 0.03, 0.03], xy: [0.20, 0.07], yaw_deg: 20}
+    - {id: green, color: green, size: [0.06, 0.03, 0.025], xy: [0.20, -0.07], yaw_deg: -40}
+    - {id: grey, color: grey, size: [0.035, 0.035, 0.035], xy: [0.14, -0.13], yaw_deg: 0}

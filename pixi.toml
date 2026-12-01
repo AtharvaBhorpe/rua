@@ -68,6 +68,7 @@ numpy = ">=2.0,<2.3"
 packaging = ">=24.2,<26"
 pytest = ">=8,<9"
 matplotlib-base = "*"
+py-opencv = "*"          # perception (box fitting) and the practice world
 pyyaml = "*"
 
 [pypi-dependencies]
@@ -92,6 +93,7 @@ sim-elrobot = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot
 sim-so101 = { cmd = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_moveit_config demo.launch.py'", depends-on = ["build"] }
 
 # --- the agent harness (needs one of the robot launches above or below running)
+practice-elrobot = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot elrobot --world sim'"   # with the practice world: boxes, a camera, jaws that hold
 serve-elrobot = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot elrobot'"
 serve-so101 = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot so101_pgripper'"
 kernel = "bash -c 'source install/setup.bash && ros2 run rua_agent rua kernel'"
