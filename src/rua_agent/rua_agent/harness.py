@@ -191,8 +191,13 @@ class Harness(SceneMixin):
                 quat = G.quat_from_matrix(T[:3, :3])
             else:
                 quat = G.tool_orientation(pos, pitch_deg, yaw_deg)
-        # MoveIt's Cartesian planner makes one IK attempt per step, which pick_ik (stochastic)
-        # often misses on this 5-joint arm. So we walk the line ourselves: IK every 5 mm,
+        sp = self._speed(speed)
+        ps = PoseStamped(pose=self._pose_msg(pos, quat))
+        ps.header.frame_id = self.frame
+        code, traj = self.ros.plan_line(self.group, self.tcp, ps, sp)  # Pilz LIN: acceleration-limited, in C++
+        if code == MoveItErrorCodes.SUCCESS:
+            return self._register(traj, f"line to {pos.round(3).tolist()}")
+        # Fallback when Pilz refuses (its one IK answer per step can jump): walk the line ourselves, IK every 5 mm
         # seeded with the previous step, rejecting flips, then time the joint path.
         q0 = self.q_now()
         start = self.fk(q0)[:3, 3]
@@ -206,10 +211,9 @@ class Harness(SceneMixin):
                 raise HarnessError(f"straight line blocked after {100 * (i - 1) / n:.0f}% of the way at {p.round(3).tolist()}: "
                                    "something is in the way, or the arm cannot keep that orientation along the line.")
             path.append(np.array([q[j] for j in self.arm_joints]))
-        sp = self._speed(speed)
         # straight lines are for approaching and leaving contact: cap the tool at 0.2 m/s x speed
         traj = self._time_path(np.array(path), sp, min_seg=np.linalg.norm(pos - start) / n / (0.2 * sp))
-        return self._register(traj, f"line to {pos.round(3).tolist()}")
+        return self._register(traj, f"line (own walk, Pilz said {_err(code)}) to {pos.round(3).tolist()}")
 
     def _ik(self, pos, quat, seed: dict, tries=4, max_jump=None, tol_m=0.003, tol_deg=3.0):
         ps = PoseStamped(pose=self._pose_msg(pos, quat))
@@ -332,8 +336,8 @@ class Harness(SceneMixin):
             raise HarnessError(f"plan {p['id']} is older than {self.cfg['plan_ttl_s']} s; plan again")
         if p["_scene"] != self.scene_version:
             raise HarnessError(f"the scene changed after plan {p['id']} was made (objects defined, forgotten, attached); plan again")
-        if self.cam_model is not None and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
-            self._perceive()  # look before moving: what moved since the plan was made is caught by the check below
+        if self.cam_model is not None and not p["kind"].startswith("line") and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
+            self._perceive()  # look before a big move (not a short line: the arm hides the target then anyway); the check below catches what moved
         q = self.q_now()
         dev = max(abs(q[n] - v) for n, v in zip(p["_names"], p["_qs"][0]))
         if dev > self.cfg["start_tolerance_rad"]:

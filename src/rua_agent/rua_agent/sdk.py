@@ -78,14 +78,17 @@ class Episode:
         bottom = c[2] - h / 2
         gh = grasp_height if grasp_height is not None else min(0.6 * h, 0.025)
         at, err = [c[0], c[1], bottom + gh], None
-        for hv in (hover, 0.035, 0.025):  # straight down only reaches low and close in: hover lower before giving up
+        plan = None
+        # straight down only reaches low and close in, and the IK solver is a random search: hover lower, and
+        # try the jaws turned half a turn (the same grasp), before giving up
+        for hv, turn in ((hover, 90.0), (hover, -90.0), (0.035, 90.0), (0.035, -90.0), (0.025, 90.0), (0.025, -90.0)):
             above = [c[0], c[1], bottom + h + hv]
             try:
-                plan = self.plan_pose(above, pitch_deg=pitch_deg, yaw_deg=yaw + 90.0, speed=speed)  # jaws close across the narrow side
+                plan = self.plan_pose(above, pitch_deg=pitch_deg, yaw_deg=yaw + turn, speed=speed)  # jaws close across the narrow side
                 break
             except HarnessError as e:
                 err = e
-        else:
+        if plan is None:
             raise err
         self.execute(plan)
         self.gripper("open")
