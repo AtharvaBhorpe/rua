@@ -516,7 +516,8 @@
     <child link="Gripper_Jaw_02_v1_1"/> 
     <axis xyz="-0.999697 0.0173 0.017525"/> 
     <limit upper="0.0" lower="-0.0255" effort="2.94" velocity="4.71"/>
-    <mimic joint="gripper" multiplier="-0.0115" offset="0"/>
+    <!-- gripper 0 rad = closed, 2.2028 = open (the CAD pose); the pgripper these jaws come from counts the other way -->
+    <mimic joint="gripper" multiplier="0.0115" offset="-0.02533"/>
   </joint>
   <joint name="gripper_jaw_1" type="prismatic">
     <origin xyz="0.308573 -0.243367 -0.049391" rpy="0 0 0"/>
@@ -524,7 +525,7 @@
     <child link="Gripper_Jaw_01_v1_1"/> 
     <axis xyz="-0.999697 0.0173 0.017525"/> 
     <limit upper="0.0255" lower="0.0" effort="2.94" velocity="4.71"/>
-    <mimic joint="gripper" multiplier="0.0115" offset="0"/>
+    <mimic joint="gripper" multiplier="-0.0115" offset="0.02533"/>
   </joint>
 
   <!-- The wrist camera on its mount, on the parallel gripper: the same mount, in the same place on the same
