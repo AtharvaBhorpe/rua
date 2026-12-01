@@ -17,6 +17,15 @@ arm_controller:
     constraints:
       stopped_velocity_tolerance: 0.05
       goal_time: 1.0
+      # Stall watchdog (decision D8): a joint more than 0.3 rad from where the trajectory wants it (blocked, or
+      # too weak for the load) aborts the motion and the controller holds position. Tune on the arm.
+      joint_1: {trajectory: 0.3, goal: 0.05}
+      joint_2: {trajectory: 0.3, goal: 0.05}
+      joint_3: {trajectory: 0.3, goal: 0.05}
+      joint_4: {trajectory: 0.3, goal: 0.05}
+      joint_5: {trajectory: 0.3, goal: 0.05}
+      joint_6: {trajectory: 0.3, goal: 0.05}
+      joint_7: {trajectory: 0.3, goal: 0.05}
 
 gripper_controller:
   ros__parameters:

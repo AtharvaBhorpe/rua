@@ -28,7 +28,7 @@ def _workdir():
 
 def cmd_serve(a):
     from .harness import API, Harness
-    h = Harness(cfg_path=a.config, workdir=_workdir(), world=a.world, allow_truth=a.truth)
+    h = Harness(cfg_path=a.config, workdir=_workdir(), world=a.world, allow_truth=a.truth, confirm=a.confirm)
     listener, _ = rpc.serve(h, API)
     print(f"rua harness serving on {rpc.SERVER_ADDR[0]}:{rpc.SERVER_ADDR[1]}  (workdir {h.workdir})", flush=True)
     stop = threading.Event()
@@ -109,6 +109,7 @@ def main(argv=None):
     s = sub.add_parser("serve"); s.add_argument("--robot", "--config", dest="config", help="so101_pgripper (default), elrobot, or a path to a harness yaml")
     s.add_argument("--world", choices=["sim", "ros", "none"], help="where pictures come from: sim = the practice world (boxes, a camera, jaws that hold)")
     s.add_argument("--truth", action="store_true", help="practice world only: serve its ground truth (for tests and scoring, not for the agent)")
+    s.add_argument("--confirm", action="store_true", help="ask at this terminal before every motion (Enter = go): for the first days on a real arm")
     s.set_defaults(f=cmd_serve)
     s = sub.add_parser("kernel"); s.set_defaults(f=cmd_kernel)
     s = sub.add_parser("py"); s.add_argument("code", nargs="?"); s.add_argument("-f", "--file"); s.add_argument("--timeout", type=float, default=300); s.set_defaults(f=cmd_py)

@@ -35,7 +35,7 @@ def _err(code):
 
 
 class Harness(SceneMixin):
-    def __init__(self, cfg_path=None, workdir=None, world=None, allow_truth=False):
+    def __init__(self, cfg_path=None, workdir=None, world=None, allow_truth=False, confirm=False):
         cfg_path = self._resolve_cfg(cfg_path or os.environ.get("RUA_CONFIG") or "so101_pgripper")
         self.cfg = yaml.safe_load(Path(cfg_path).read_text())
         self.workdir = Path(workdir or os.environ.get("RUA_WORKDIR", Path.home() / ".rua"))
@@ -49,6 +49,7 @@ class Harness(SceneMixin):
         self.scene_version = 0
         self.log = []
         self.allow_truth = bool(allow_truth)
+        self.confirm = bool(confirm)
         self._init_scene(world or os.environ.get("RUA_WORLD"))
         self._perceive()
 
@@ -349,6 +350,7 @@ class Harness(SceneMixin):
             ok, contacts = self.ros.state_valid(self.group, js)
             if not ok:
                 raise HarnessError(f"plan {p['id']} now collides at t={p['_ts'][i]:.2f}s: {contacts[:3]}. Plan again.")
+        self._ask(f"execute {p['id']}: {p['kind']}, {p['duration']} s, tool ends at {p['end_tcp']}")
         self._record("execute", p["id"], p["kind"])
         del self.plans[p["id"]]  # a plan runs at most once
         try:
@@ -372,6 +374,7 @@ class Harness(SceneMixin):
             pct = float(position)
             if not 0 <= pct <= 100:
                 raise HarnessError("gripper percent must be within 0..100 (0 = closed)")
+        self._ask(f"gripper to {pct:.0f} % open")
         self._record("gripper", position)
         goal = pct
         if self.world is not None:  # the practice world decides where the jaws stop, as a box between them would
@@ -385,6 +388,17 @@ class Harness(SceneMixin):
         if self.world is not None:
             self._sync_world()
         return {"gripper": round(got, 1), "jaw_opening_m": round(g["jaw_max_m"] * got / 100, 4), "stalled": bool(got > pct + 4)}
+
+    def _ask(self, what):
+        """Confirm mode (`rua serve --confirm`): whoever sits at the server's terminal lets each motion go with Enter."""
+        if not self.confirm:
+            return
+        try:
+            no = input(f"\n>>> {what}\n    Enter = go, anything else = refuse: ").strip()
+        except EOFError:
+            no = "no terminal to ask at"
+        if no:
+            raise HarnessError(f"the operator refused this motion ({no}). Ask them why before trying again.")
 
     def stop(self):
         n = self.ros.stop()
