@@ -21,7 +21,7 @@ touch_links: [Gripper_Base_v1_1, ST3215_8_v1_1, Gripper_Gear_v1_1, Gripper_Jaw_0
 named_poses:          # joint_1 .. joint_7, rad
   home: [0, 0, 0, 0, 0, 0, 0]
   ready: [0, -0.13, -0.67, 0.43, 0, 1.65, 0]      # tool pointing down, 14 cm above the table
-  rest: [0, -0.13, -0.67, 0.43, 0, 1.65, 0]
+  rest: [0, -1.571, 0, 1.571, 0, 0, 0]       # folded, as the arm sits at start-up
 ik_tol_m: 0.003       # how far a solved tool pose may be from the asked one along straight lines
 ik_tol_deg: 3.0
 
