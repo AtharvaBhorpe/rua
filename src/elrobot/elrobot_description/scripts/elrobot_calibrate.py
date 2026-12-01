@@ -9,8 +9,9 @@ Steps (torque stays OFF the whole time; support the arm):
      written. `--restore <that file>` writes it back.
   1. Put every joint roughly in the middle of its travel (by eye is enough) and half-close the jaws.
      Press Enter. This only keeps the encoder from wrapping during step 2.
-  2. Move every joint slowly through its whole range, end stop to end stop, and open and close
-     the jaws fully. Press Enter. The ranges are recorded.
+  2. Move every joint except 5 and 7 slowly through its whole range, end stop to end stop, and open
+     and close the jaws fully. Press Enter. The ranges are recorded. Then turn joints 5 and 7 (~340 deg
+     each, so a sweep would wrap the encoder) to one stop and the other, pressing Enter at each.
   3. Close the jaws fully. Press Enter.
   Each joint's zero is then set from the MIDPOINT of its two end stops (repeatable, unlike a pose
   set by eye): the midpoint reads tick 2048, and the URDF's limits say which angle that is. The
@@ -45,6 +46,16 @@ URDF_LIMITS = {
     "joint_7": (-3.2014, 2.7336), "gripper": (0.0, 2.2028),
 }
 MARGIN_TICKS = 8
+ROLL = ("joint_5", "joint_7")  # ~340 deg of travel: their two stops are read one at a time
+GRAVITY = ("joint_2", "joint_3", "joint_4")  # lift the arm: 70 % torque (they came capped at 50 %; at 100 % a lift lost the bus, likely supply sag), P 32 and I 4 hold it on target
+
+
+def roll_range(a: int, b: int) -> tuple[int, int]:
+    """Two stop readings (ticks, either order) -> unwrapped (min, max) of the long arc between them,
+    which is the travel: the short arc is the gap between the stops."""
+    d = (b - a) % 4096
+    lo, span = (a, d) if d >= 2048 else (b, 4096 - d)
+    return lo, lo + span
 
 
 def to_driver(homing: dict[str, int], mins: dict[str, int], maxes: dict[str, int], grip_closed: int) -> dict:
@@ -59,9 +70,7 @@ def to_driver(homing: dict[str, int], mins: dict[str, int], maxes: dict[str, int
         if maxes[name] - mins[name] < 100:
             raise ValueError(f"{name}: no range recorded (move it end to end)")
         shift = (mins[name] + maxes[name]) // 2 - CENTER
-        off = homing[name] + shift  # Present_Position = Actual_Position - Homing_Offset
-        if abs(off) > 2047:
-            off -= int(math.copysign(4096, off))  # a whole turn: the same angle
+        off = (homing[name] + shift + 2048) % 4096 - 2048  # Present_Position = Actual_Position - Homing_Offset; whole turns are the same angle
         lo, hi = mins[name] - shift, maxes[name] - shift
         ulo, uhi = URDF_LIMITS[name]
         if name == "gripper":
@@ -84,7 +93,9 @@ def yaml_text(driver: dict, eeprom: bool) -> str:
         lines += [f"  {name}:", f"    id: {d['id']}", f"    center_tick: {d['center_tick']}", f"    direction: {d['direction']}"]
         if eeprom:
             lines += [f"    homing_offset: {d['homing_offset']}", f"    range_min: {d['range_min']}", f"    range_max: {d['range_max']}",
-                      "    p_coefficient: 16", "    i_coefficient: 0", "    d_coefficient: 32"]
+                      f"    p_coefficient: {32 if name in GRAVITY else 16}", f"    i_coefficient: {4 if name in GRAVITY else 0}", "    d_coefficient: 32"]
+            if name in GRAVITY:
+                lines += ["    max_torque_limit: 700"]
             if name == "gripper":
                 lines += ["    max_torque_limit: 500", "    protection_current: 250", "    overload_torque: 25"]
         if name != "gripper":  # the same stops seen with the servo turning the other way
@@ -146,8 +157,14 @@ def main() -> int:
             bus.write("Operating_Mode", n, 0)  # position mode
         input("1/3  Put every joint roughly mid-travel, jaws half closed, then press Enter: ")
         homing = bus.set_half_turn_homings()
-        print("2/3  Move every joint end stop to end stop, open and close the jaws. Press Enter when done.")
-        mins, maxes = bus.record_ranges_of_motion()
+        print("2/3  Move every joint except 5 and 7 end stop to end stop, open and close the jaws. Press Enter when done.")
+        mins, maxes = bus.record_ranges_of_motion([n for n in motors if n not in ROLL])
+        for n in ROLL:
+            stops = []
+            for side in ("one", "the other"):
+                input(f"     Turn {n} to {side} stop, then press Enter: ")
+                stops.append(int(bus.read("Present_Position", n, normalize=False)))
+            mins[n], maxes[n] = roll_range(*stops)
         input("3/3  Close the jaws fully, then press Enter: ")
         driver = to_driver(homing, mins, maxes, int(bus.read("Present_Position", GRIPPER[0], normalize=False)))
         for n, d in driver.items():

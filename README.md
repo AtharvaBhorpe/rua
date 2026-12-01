@@ -65,8 +65,9 @@ Then start `claude` in `agent/`. `agent/CLAUDE.md` teaches it the SDK.
 Support the arm while you do this, and keep the power plug within reach.
 
 1. `pixi run elrobot-calibrate` (set `RUA_PORT` if the port isn't `/dev/ttyACM0`). Torque stays
-   off. Put the arm in the zero pose: straight out, level, jaws closed. Then sweep every joint from
-   one end stop to the other. This writes `config/elrobot/elrobot.{control,state}.yaml`.
+   off. Put every joint roughly mid-travel, then sweep each one from end stop to end stop. The
+   wrist rolls (joints 5 and 7) are not swept: you turn each to one stop and then the other.
+   Each joint's zero is the midpoint of its stops. This writes `config/elrobot/elrobot.{control,state}.yaml`.
    It replaces any calibration the NormaCore Station wrote to the servos.
 2. `pixi run elrobot-real-rviz`. Torque is still off. Move each joint by hand and check that RViz
    follows in the same direction. If a joint moves the wrong way, set its `direction: -1` in both
