@@ -5,20 +5,24 @@ and write the files the ros2_control driver reads.
   pixi run elrobot-calibrate --port /dev/ttyACM0
 
 Steps (torque stays OFF the whole time; support the arm):
-  1. Put the arm in its ZERO pose: the pose RViz shows with every joint at 0 (`pixi run elrobot-display`):
-     arm straight out and level, jaws closed. Press Enter. Each servo's homing offset is written
-     so that this pose reads tick 2048, which the driver maps to 0 rad.
+  0. Every servo's EEPROM is saved to config/elrobot/eeprom_backup_<time>.yaml before anything is
+     written. `--restore <that file>` writes it back.
+  1. Put every joint roughly in the middle of its travel (by eye is enough) and half-close the jaws.
+     Press Enter. This only keeps the encoder from wrapping during step 2.
   2. Move every joint slowly through its whole range, end stop to end stop, and open and close
      the jaws fully. Press Enter. The ranges are recorded.
-  3. The script writes config/elrobot/elrobot.control.yaml (with the EEPROM values the driver
-     writes at start-up) and elrobot.state.yaml (read-only use).
+  3. Close the jaws fully. Press Enter.
+  Each joint's zero is then set from the MIDPOINT of its two end stops (repeatable, unlike a pose
+  set by eye): the midpoint reads tick 2048, and the URDF's limits say which angle that is. The
+  homing offsets and angle limits are written to the servos, and config/elrobot/elrobot.control.yaml
+  (driver, with torque) and elrobot.state.yaml (read-only) are written.
 
 Then check it before any motion: `pixi run elrobot-real-rviz` (torque off) and move each joint by
-hand; RViz must follow in the same direction. If one goes the wrong way, set its `direction` to -1
-in elrobot.control.yaml and elrobot.state.yaml.
+hand; RViz must follow in the same direction and stop where the arm stops. If a joint goes the
+wrong way, use the values in the comment under it in both yaml files.
 
 Note: this rewrites the servos' EEPROM homing offsets and angle limits. A calibration made with
-the NormaCore Station is replaced.
+the NormaCore Station is replaced (the backup of step 0 has it).
 """
 
 from __future__ import annotations
@@ -33,7 +37,6 @@ from pathlib import Path
 JOINTS = {f"joint_{i}": i for i in range(1, 8)}
 GRIPPER = ("gripper", 8)
 CENTER = 2048
-LEROBOT_CENTER = 2047      # LeRobot's set_half_turn_homings puts the current pose at 2047
 RAD_PER_TICK = 2 * math.pi / 4096
 # URDF limits (rad) from elrobot_follower.urdf; the servo's angle limits are never set wider.
 URDF_LIMITS = {
@@ -44,40 +47,39 @@ URDF_LIMITS = {
 MARGIN_TICKS = 8
 
 
-def to_driver(homing: dict[str, int], mins: dict[str, int], maxes: dict[str, int]) -> dict:
-    """LeRobot readings (zero pose at 2047) -> driver entries (zero pose at 2048).
+def to_driver(homing: dict[str, int], mins: dict[str, int], maxes: dict[str, int], grip_closed: int) -> dict:
+    """Recorded end stops (ticks, with LeRobot's half-turn homing in place) -> driver entries.
 
-    Arm joints: centre 2048 is 0 rad, direction +1; the angle limits are the measured stops,
-    clipped to the URDF limits. Gripper: the closed end is 0 rad and the joint grows as the
-    jaws open, whichever way the servo turns."""
+    Arm joints: the midpoint of the stops is moved to tick 2048, which is the angle halfway between
+    the URDF limits; `center_tick` is where 0 rad then falls. The angle limits are the measured stops,
+    clipped to the URDF limits. Gripper: the closed end is 0 rad and the joint grows as the jaws
+    open, whichever way the servo turns."""
     out = {}
     for name, sid in list(JOINTS.items()) + [GRIPPER]:
-        off = homing[name] - (CENTER - LEROBOT_CENTER)
-        lo, hi = mins[name] + 1, min(4095, maxes[name] + 1)
-        if not lo < hi:
+        if maxes[name] - mins[name] < 100:
             raise ValueError(f"{name}: no range recorded (move it end to end)")
+        shift = (mins[name] + maxes[name]) // 2 - CENTER
+        off = homing[name] + shift  # Present_Position = Actual_Position - Homing_Offset
+        if abs(off) > 2047:
+            off -= int(math.copysign(4096, off))  # a whole turn: the same angle
+        lo, hi = mins[name] - shift, maxes[name] - shift
         ulo, uhi = URDF_LIMITS[name]
         if name == "gripper":
-            # the jaws were closed at the zero pose, so one end of the sweep is near 2048
-            if min(abs(lo - CENTER), abs(hi - CENTER)) > 64:
-                raise ValueError("gripper: close the jaws in the zero pose, then sweep them fully open")
-            opens_up = abs(lo - CENTER) <= abs(hi - CENTER)
-            span = min(abs((hi if opens_up else lo) - CENTER), int(uhi / RAD_PER_TICK))
-            direction = 1 if opens_up else -1
-            rmin, rmax = (CENTER, CENTER + span) if opens_up else (CENTER - span, CENTER)
-            out[name] = dict(id=sid, center_tick=CENTER, direction=direction, homing_offset=off,
-                             range_min=rmin, range_max=rmax)
+            opens_up = abs(grip_closed - shift - lo) < abs(grip_closed - shift - hi)
+            span = min(hi - lo, int(uhi / RAD_PER_TICK))
+            out[name] = dict(id=sid, center_tick=lo if opens_up else hi, direction=1 if opens_up else -1, homing_offset=off,
+                             range_min=lo if opens_up else hi - span, range_max=lo + span if opens_up else hi)
             continue
-        if not lo < CENTER < hi:
-            raise ValueError(f"{name}: the zero pose is outside the recorded range; redo step 1")
-        rmin = max(lo, CENTER + math.ceil(ulo / RAD_PER_TICK)) + MARGIN_TICKS
-        rmax = min(hi, CENTER + math.floor(uhi / RAD_PER_TICK)) - MARGIN_TICKS
-        out[name] = dict(id=sid, center_tick=CENTER, direction=1, homing_offset=off, range_min=rmin, range_max=rmax)
+        center = CENTER - round((ulo + uhi) / 2 / RAD_PER_TICK)
+        out[name] = dict(id=sid, center_tick=center, direction=1, homing_offset=off,
+                         range_min=max(lo, center + math.ceil(ulo / RAD_PER_TICK)) + MARGIN_TICKS,
+                         range_max=min(hi, center + math.floor(uhi / RAD_PER_TICK)) - MARGIN_TICKS,
+                         span_deg=round((hi - lo) * 360 / 4096, 1), urdf_span_deg=round(math.degrees(uhi - ulo), 1))
     return out
 
 
 def yaml_text(driver: dict, eeprom: bool) -> str:
-    lines = ["# Written by elrobot_calibrate. direction: flip to -1 if RViz moves the other way.", "joints:"]
+    lines = ["# Written by elrobot_calibrate.", "joints:"]
     for name, d in driver.items():
         lines += [f"  {name}:", f"    id: {d['id']}", f"    center_tick: {d['center_tick']}", f"    direction: {d['direction']}"]
         if eeprom:
@@ -85,7 +87,26 @@ def yaml_text(driver: dict, eeprom: bool) -> str:
                       "    p_coefficient: 16", "    i_coefficient: 0", "    d_coefficient: 32"]
             if name == "gripper":
                 lines += ["    max_torque_limit: 500", "    protection_current: 250", "    overload_torque: 25"]
+        if name != "gripper":  # the same stops seen with the servo turning the other way
+            lines += [f"    # if RViz moves the other way: direction: -1, center_tick: {4096 - d['center_tick']}"
+                      + (f", range_min: {4096 - d['range_max']}, range_max: {4096 - d['range_min']}" if eeprom else "")]
     return "\n".join(lines) + "\n"
+
+
+def eeprom(bus) -> dict:
+    """Every EEPROM register (addresses below 40, where the RAM area starts) of every servo."""
+    table = bus.model_ctrl_table["sts3215"]
+    return {n: {reg: int(bus.read(reg, n, normalize=False)) for reg, (addr, _) in table.items() if addr < 40} for n in bus.motors}
+
+
+READ_ONLY = ("Firmware_Major_Version", "Firmware_Minor_Version", "Model_Number")
+
+
+def restore(bus, saved: dict):
+    for n, regs in saved.items():
+        for reg, v in regs.items():
+            if reg not in READ_ONLY and reg not in ("ID", "Baud_Rate"):  # never change how the servo is reached
+                bus.write(reg, n, v, normalize=False)
 
 
 def _write(path: Path, text: str):
@@ -100,7 +121,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", required=True)
     ap.add_argument("--out", type=Path, default=Path("config/elrobot"))
+    ap.add_argument("--restore", type=Path, help="write an eeprom_backup_*.yaml back to the servos and stop")
     a = ap.parse_args()
+    import time
+
+    import yaml
     from lerobot.motors import Motor, MotorNormMode
     from lerobot.motors.feetech import FeetechMotorsBus
 
@@ -109,22 +134,36 @@ def main() -> int:
     bus = FeetechMotorsBus(port=a.port, motors=motors)
     bus.connect()
     try:
-        bus.disable_torque()
+        bus.disable_torque()  # also unlocks the EEPROM
+        if a.restore:
+            restore(bus, yaml.safe_load(a.restore.read_text()))
+            print(f"restored {a.restore}")
+            return 0
+        backup = a.out / f"eeprom_backup_{time.strftime('%Y%m%d_%H%M%S')}.yaml"
+        _write(backup, yaml.safe_dump(eeprom(bus)))
+        print(f"0/3  saved every servo's EEPROM to {backup}")
         for n in motors:
             bus.write("Operating_Mode", n, 0)  # position mode
-        input("1/2  Put the arm in the ZERO pose (straight out, level, jaws closed), then press Enter: ")
+        input("1/3  Put every joint roughly mid-travel, jaws half closed, then press Enter: ")
         homing = bus.set_half_turn_homings()
-        print("2/2  Move every joint end stop to end stop, open and close the jaws. Press Enter when done.")
+        print("2/3  Move every joint end stop to end stop, open and close the jaws. Press Enter when done.")
         mins, maxes = bus.record_ranges_of_motion()
+        input("3/3  Close the jaws fully, then press Enter: ")
+        driver = to_driver(homing, mins, maxes, int(bus.read("Present_Position", GRIPPER[0], normalize=False)))
+        for n, d in driver.items():
+            bus.write("Homing_Offset", n, d["homing_offset"], normalize=False)
+            bus.write("Min_Position_Limit", n, d["range_min"], normalize=False)
+            bus.write("Max_Position_Limit", n, d["range_max"], normalize=False)
     finally:
         bus.disconnect(disable_torque=True) if bus.is_connected else None
-    driver = to_driver(homing, mins, maxes)
     _write(a.out / "elrobot.control.yaml", yaml_text(driver, eeprom=True))
     _write(a.out / "elrobot.state.yaml", yaml_text(driver, eeprom=False))
     for n, d in driver.items():
         lo = (d["range_min"] - CENTER) * RAD_PER_TICK * d["direction"]
         hi = (d["range_max"] - CENTER) * RAD_PER_TICK * d["direction"]
-        print(f"  {n:8s} id {d['id']}  {math.degrees(min(lo, hi)):7.1f} .. {math.degrees(max(lo, hi)):6.1f} deg")
+        odd = "span_deg" in d and abs(d["span_deg"] - d["urdf_span_deg"]) > 15
+        print(f"  {n:8s} id {d['id']}  {math.degrees(min(lo, hi)):7.1f} .. {math.degrees(max(lo, hi)):6.1f} deg"
+              + (f"   stops are {d['span_deg']} deg apart, the URDF says {d['urdf_span_deg']}: was a stop missed?" if odd else ""))
     print(f"wrote {a.out}/elrobot.control.yaml and elrobot.state.yaml. Next: pixi run elrobot-real-rviz")
     return 0
 
