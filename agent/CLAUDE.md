@@ -50,6 +50,7 @@ Robot and scene (`ep`):
 | `ep.ik(pos, pitch_deg=90, yaw_deg=None)` | joint angles (deg) for a tool pose, or a refusal saying why |
 | `ep.plan_pose(pos, pitch_deg=90, yaw_deg=None, speed=None)` | collision-free motion ending at pos (any path) |
 | `ep.plan_line(pos, ...)` | straight-line tool motion (approach or retreat) |
+| `ep.plan_swivel(joint, deg)` | ElRobot only: turn one joint while the others hold the tool still (the elbow swings) |
 | `ep.plan_joints([deg] or {name: deg})`, `ep.plan_named("ready"/"home"/"rest")` | joint-space motions |
 | `ep.preview(plan)` | PNG path: top and side views of the plan with the objects and the workspace |
 | `ep.execute(plan)` | **moves the arm** |
