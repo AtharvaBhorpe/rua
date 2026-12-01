@@ -10,7 +10,16 @@ urdf, srdf = sys.argv[1], sys.argv[2]
 txt = open(urdf).read()
 links = re.findall(r'<link name="([^"]+)"', txt)
 coll_links = [l for l in links if re.search(r'<link name="%s">.*?</link>' % l, txt, re.S) and '<collision' in re.search(r'<link name="%s">(.*?)</link>' % l, txt, re.S).group(1)]
-adj = {tuple(sorted(p)) for p in re.findall(r'<parent link="([^"]+)"/>\s*<child link="([^"]+)"/>', txt)}
+joints = re.findall(r'<joint name="[^"]+" type="([^"]+)">.*?<parent link="([^"]+)"/>\s*<child link="([^"]+)"/>', txt, re.S)
+body = {l: l for l in links}  # links bolted together by fixed joints are one rigid body
+def root(l):
+    while body[l] != l: l = body[l]
+    return l
+for t, p, c in joints:
+    if t == "fixed": body[root(c)] = root(p)
+# Adjacent: on the same body, or on two bodies one joint apart (they can only meet at that joint's stop)
+adj = {tuple(sorted((a, b))) for a, b in itertools.combinations(links, 2) if root(a) == root(b)}
+adj |= {tuple(sorted((a, b))) for t, p, c in joints if t != "fixed" for a in links if root(a) == root(p) for b in links if root(b) == root(c)}
 m = RobotModel(urdf_xml_path=urdf, srdf_xml_path=srdf)
 ps = PlanningScene(m); acm = ps.allowed_collision_matrix
 st = RobotState(m)
@@ -25,7 +34,7 @@ def collides(pair, q):
     st.set_joint_group_positions("arm", q); st.update()
     req = CollisionRequest(); res = CollisionResult(); ps.check_self_collision(req, res, st, a); return res.collision
 counts = {}; default=set()
-q0 = np.zeros(5)
+q0 = np.zeros(len(st.get_joint_group_positions("arm")))
 for k in itertools.combinations(sorted(coll_links), 2):
     if k in adj: continue
     counts[k] = sum(collides(k, q) for q in states)
