@@ -124,8 +124,9 @@ def test_nudge_moves_the_tool_in_a_straight_line():
 
 
 def test_swivel_turns_a_joint_and_holds_the_tool():
-    ep.move_to([0.24, 0.0, 0.2], pitch_deg=45)
-    a, j1 = ep.tcp(), ep.observe()["q"]["joint_1"]
-    ep.execute(ep.plan_swivel("joint_1", 15))
-    assert abs(ep.observe()["q"]["joint_1"] - j1 - 15) < 2
+    # a fixed start: move_to's IK can land where joint_3 or joint_6 runs out of range mid-swivel
+    ep.execute(ep.plan_joints({"joint_1": 0, "joint_2": -17, "joint_3": 29, "joint_4": -63, "joint_5": 0, "joint_6": 96, "joint_7": -179}))
+    a, j4 = ep.tcp(), ep.observe()["q"]["joint_4"]
+    ep.execute(ep.plan_swivel("joint_4", 15))  # at this pose the elbow swing is mostly joint_4; joint_1 barely takes part
+    assert abs(ep.observe()["q"]["joint_4"] - j4 - 15) < 2
     assert np.abs(ep.tcp() - a).max() < 0.005
