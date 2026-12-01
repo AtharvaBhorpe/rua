@@ -1,0 +1,95 @@
+# Written by elrobot_calibrate.
+joints:
+  joint_1:
+    id: 1
+    center_tick: 2048
+    direction: 1
+    homing_offset: 1819
+    range_min: 1045
+    range_max: 3051
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 1045, range_max: 3051
+  joint_2:
+    id: 2
+    center_tick: 2048
+    direction: 1
+    homing_offset: -494
+    range_min: 1006
+    range_max: 3090
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+    max_torque_limit: 700
+    # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 1006, range_max: 3090
+  joint_3:
+    id: 3
+    center_tick: 2048
+    direction: 1
+    homing_offset: -1488
+    range_min: 913
+    range_max: 3184
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+    max_torque_limit: 700
+    # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 912, range_max: 3183
+  joint_4:
+    id: 4
+    center_tick: 2048
+    direction: 1
+    homing_offset: 1968
+    range_min: 914
+    range_max: 3182
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+    max_torque_limit: 700
+    # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 914, range_max: 3182
+  joint_5:
+    id: 5
+    center_tick: 1842
+    direction: 1
+    homing_offset: 1748
+    range_min: 151
+    range_max: 3945
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    # if RViz moves the other way: direction: -1, center_tick: 2254, range_min: 151, range_max: 3945
+  joint_6:
+    id: 6
+    center_tick: 1922
+    direction: 1
+    homing_offset: -577
+    range_min: 1039
+    range_max: 3058
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    # if RViz moves the other way: direction: -1, center_tick: 2174, range_min: 1038, range_max: 3057
+  joint_7:
+    id: 7
+    center_tick: 2200
+    direction: 1
+    homing_offset: 1320
+    range_min: 142
+    range_max: 3954
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    # if RViz moves the other way: direction: -1, center_tick: 1896, range_min: 142, range_max: 3954
+  gripper:
+    id: 8
+    center_tick: 1231
+    direction: 1
+    homing_offset: 962
+    range_min: 1231
+    range_max: 2667
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    max_torque_limit: 500
+    protection_current: 250
+    overload_torque: 25
