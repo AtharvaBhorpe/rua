@@ -1,6 +1,6 @@
 """rua: command line for the harness.
 
-  rua serve            start the harness server (needs MoveIt running: ros2 launch so101_moveit_config bringup.launch.py)
+  rua serve            start the harness server (needs MoveIt running; --world sim adds the practice world)
   rua kernel           start the agent's persistent Python kernel
   rua py '<code>'      run a cell in the kernel and print its result (what the coding agent calls)
   rua py -f cell.py    same, from a file
@@ -28,7 +28,7 @@ def _workdir():
 
 def cmd_serve(a):
     from .harness import API, Harness
-    h = Harness(cfg_path=a.config, workdir=_workdir())
+    h = Harness(cfg_path=a.config, workdir=_workdir(), world=a.world, allow_truth=a.truth)
     listener, _ = rpc.serve(h, API)
     print(f"rua harness serving on {rpc.SERVER_ADDR[0]}:{rpc.SERVER_ADDR[1]}  (workdir {h.workdir})", flush=True)
     stop = threading.Event()
@@ -106,7 +106,10 @@ def cmd_status(a):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="rua", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("serve"); s.add_argument("--robot", "--config", dest="config", help="so101_pgripper (default), elrobot, or a path to a harness yaml"); s.set_defaults(f=cmd_serve)
+    s = sub.add_parser("serve"); s.add_argument("--robot", "--config", dest="config", help="so101_pgripper (default), elrobot, or a path to a harness yaml")
+    s.add_argument("--world", choices=["sim", "ros", "none"], help="where pictures come from: sim = the practice world (boxes, a camera, jaws that hold)")
+    s.add_argument("--truth", action="store_true", help="practice world only: serve its ground truth (for tests and scoring, not for the agent)")
+    s.set_defaults(f=cmd_serve)
     s = sub.add_parser("kernel"); s.set_defaults(f=cmd_kernel)
     s = sub.add_parser("py"); s.add_argument("code", nargs="?"); s.add_argument("-f", "--file"); s.add_argument("--timeout", type=float, default=300); s.set_defaults(f=cmd_py)
     s = sub.add_parser("reset"); s.set_defaults(f=cmd_reset)

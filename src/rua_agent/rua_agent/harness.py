@@ -1,8 +1,8 @@
 """The harness: the only thing the agent can call to move the robot.
 
 Every motion goes plan -> (preview) -> execute. A plan comes from MoveIt (collision-checked
-against the robot itself, the table, the objects you registered and, if enabled, the depth
-camera's OctoMap). On top of MoveIt the harness adds its own policy checks (harness.yaml):
+against the robot itself, the table, the scene model's objects (scene.py) and, if enabled, the
+depth camera's OctoMap). The harness looks at the scene before and after every motion. On top of MoveIt the harness adds its own policy checks (harness.yaml):
 the tool must stay inside the workspace box, the tool's speed is capped, and a plan can only be
 executed while it is fresh, the arm is still where it starts and the scene has not changed.
 
@@ -21,27 +21,21 @@ import numpy as np
 import yaml
 
 from geometry_msgs.msg import Point, Pose, PoseStamped, Quaternion
-from moveit_msgs.msg import AttachedCollisionObject, CollisionObject, MoveItErrorCodes, PlanningScene
+from moveit_msgs.msg import MoveItErrorCodes
 from sensor_msgs.msg import JointState
-from shape_msgs.msg import SolidPrimitive
 
 from . import geometry as G
 from .ros_client import MoveItClient, RosError
+from .scene import HarnessError, SceneMixin
 
 ERR = {v: k for k, v in MoveItErrorCodes.__dict__.items() if k.isupper() and isinstance(v, int)}
-PROTECTED = {"table"}
-
-
-class HarnessError(Exception):
-    pass
-
 
 def _err(code):
     return ERR.get(code, str(code))
 
 
-class Harness:
-    def __init__(self, cfg_path=None, workdir=None):
+class Harness(SceneMixin):
+    def __init__(self, cfg_path=None, workdir=None, world=None, allow_truth=False):
         cfg_path = self._resolve_cfg(cfg_path or os.environ.get("RUA_CONFIG") or "so101_pgripper")
         self.cfg = yaml.safe_load(Path(cfg_path).read_text())
         self.workdir = Path(workdir or os.environ.get("RUA_WORKDIR", Path.home() / ".rua"))
@@ -50,13 +44,13 @@ class Harness:
         self.ros = MoveItClient()
         self.ros.wait_ready()
         self._load_model()
-        self.objects = {}          # id -> dict(shape, size, center, yaw_deg, label)
-        self.held = None
         self.plans = {}
         self._ids = itertools.count(1)
         self.scene_version = 0
         self.log = []
-        self._add_table()
+        self.allow_truth = bool(allow_truth)
+        self._init_scene(world or os.environ.get("RUA_WORLD"))
+        self._perceive()
 
     @staticmethod
     def _resolve_cfg(name):
@@ -100,136 +94,29 @@ class Harness:
         return q
 
     # ------------------------------------------------------------------ reading
+    def _pct(self, rad):
+        g = self.cfg["gripper"]
+        return float(np.clip(100.0 * (rad - g["closed"]) / (g["open"] - g["closed"]), 0, 100))
+
     def observe(self):
+        """The robot now. Angles in degrees, lengths in metres, the gripper in percent open."""
         q = self.q_now()
         T = self.fk(q)
+        pct = self._pct(q.get("gripper", float("nan")))
         return {
-            "q": {j: round(q[j], 4) for j in self.arm_joints},
-            "gripper": round(q.get("gripper", float("nan")), 4),
+            "q": {j: round(math.degrees(q[j]), 2) for j in self.arm_joints},
+            "gripper": round(pct, 1), "jaw_opening_m": round(self.cfg["gripper"]["jaw_max_m"] * pct / 100, 4),
+            "jaw_max_m": self.cfg["gripper"]["jaw_max_m"],
             "tcp": {"pos": T[:3, 3].round(4).tolist(), "quat": G.quat_from_matrix(T[:3, :3]).round(4).tolist(),
-                    "approach": T[:3, 2].round(3).tolist()},
+                    "approach": T[:3, 2].round(3).tolist(), "jaw_yaw_deg": round(math.degrees(math.atan2(T[1, 0], T[0, 0])), 1)},
             "held": self.held,
-            "objects": self.list_objects(),
+            "objects": self.objects(),
             "workspace": self.cfg["workspace"],
-            "joint_limits": {j: [round(a, 3), round(b, 3)] for j, (a, b) in self.limits.items()},
+            "joint_limits": {j: [round(math.degrees(a), 1), round(math.degrees(b), 1)] for j, (a, b) in self.limits.items()},
+            "named_poses": sorted(self.cfg["named_poses"]),
             "plans": sorted(self.plans),
+            "notes": list(self.tracker.notes),
         }
-
-    def list_objects(self):
-        return [dict(id=k, **v) for k, v in self.objects.items()]
-
-    # ------------------------------------------------------------------ scene
-    def _co(self, oid, o, op=CollisionObject.ADD):
-        co = CollisionObject(id=oid, operation=op)
-        co.header.frame_id = self.frame
-        if op == CollisionObject.REMOVE:
-            return co
-        if o["shape"] == "box":
-            prim = SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[float(v) for v in o["size"]])
-        elif o["shape"] == "cylinder":
-            prim = SolidPrimitive(type=SolidPrimitive.CYLINDER, dimensions=[float(o["size"][2]), float(o["size"][0]) / 2])
-        else:
-            prim = SolidPrimitive(type=SolidPrimitive.SPHERE, dimensions=[float(o["size"][0]) / 2])
-        qx, qy, qz, qw = G.yaw_quat(math.radians(o.get("yaw_deg", 0.0)))
-        co.primitives = [prim]
-        co.primitive_poses = [Pose(position=Point(x=float(o["center"][0]), y=float(o["center"][1]), z=float(o["center"][2])),
-                                   orientation=Quaternion(x=qx, y=qy, z=qz, w=qw))]
-        return co
-
-    def _add_table(self):
-        z = self.cfg["table_z"]
-        t = {"shape": "box", "size": [1.2, 1.2, 0.05], "center": [0.2, 0.0, z - 0.025 - 0.001], "yaw_deg": 0.0, "label": "table"}
-        self.ros.apply_scene(PlanningScene(world=_world([self._co("table", t)])))
-        self._table = t
-
-    def add_object(self, id, shape="box", size=(0.03, 0.03, 0.03), center=None, yaw_deg=0.0, label=None, on_table=True):
-        """Register an object so MoveIt avoids it. size = [x, y, z] metres (cylinder: [diameter, diameter, height]).
-        center = [x, y, z]; with on_table=True, z may be omitted and is set so it rests on the table."""
-        if id in PROTECTED:
-            raise HarnessError(f"'{id}' is a protected name")
-        if shape not in ("box", "cylinder", "sphere"):
-            raise HarnessError("shape must be box, cylinder or sphere")
-        size = [float(s) for s in size]
-        c = list(map(float, center))
-        if len(c) == 2 or on_table and len(c) == 2:
-            c = c + [self.cfg["table_z"] + size[2] / 2]
-        o = {"shape": shape, "size": size, "center": c, "yaw_deg": float(yaw_deg), "label": label or id}
-        self.ros.apply_scene(PlanningScene(world=_world([self._co(id, o)])))
-        self.objects[id] = o
-        self._bump()
-        return dict(id=id, **o)
-
-    def remove_object(self, id):
-        if id in PROTECTED:
-            raise HarnessError(f"'{id}' is protected and cannot be removed")
-        if self.held and self.held["id"] == id:
-            raise HarnessError(f"'{id}' is held; detach() it first")
-        if id not in self.objects:
-            raise HarnessError(f"no object '{id}'. Known: {sorted(self.objects)}")
-        self.ros.apply_scene(PlanningScene(world=_world([self._co(id, None, CollisionObject.REMOVE)])))
-        del self.objects[id]
-        self._bump()
-        return True
-
-    def allow_touch(self, id, allowed=True):
-        """Let the gripper touch `id` (needed to reach around the object you are about to grasp)."""
-        if id not in self.objects:
-            raise HarnessError(f"no object '{id}'")
-        self.ros.set_allowed(id, self.cfg["touch_links"], bool(allowed))
-        self.objects[id]["touch_allowed"] = bool(allowed)
-        self._bump()
-        return True
-
-    def attach(self, id):
-        """Fix `id` to the gripper: MoveIt then carries it along and checks it against the scene."""
-        if id not in self.objects:
-            raise HarnessError(f"no object '{id}'")
-        if self.held:
-            raise HarnessError(f"already holding '{self.held['id']}'")
-        o = self.objects[id]
-        T_tcp = self.fk(self.q_now())
-        T_obj = np.eye(4)
-        T_obj[:3, :3] = G.matrix_from_quat(G.yaw_quat(math.radians(o["yaw_deg"])))
-        T_obj[:3, 3] = o["center"]
-        rel = np.linalg.inv(T_tcp) @ T_obj
-        if np.linalg.norm(rel[:3, 3]) > 0.08:
-            raise HarnessError(f"'{id}' is {np.linalg.norm(rel[:3, 3]) * 100:.1f} cm from the jaws; move to it before attaching")
-        co = self._co(id, o)
-        co.header.frame_id = self.tcp
-        q = G.quat_from_matrix(rel[:3, :3])
-        co.primitive_poses[0] = Pose(position=Point(x=rel[0, 3], y=rel[1, 3], z=rel[2, 3]), orientation=Quaternion(x=q[0], y=q[1], z=q[2], w=q[3]))
-        aco = AttachedCollisionObject(link_name=self.tcp, object=co, touch_links=list(self.cfg["touch_links"]))
-        ps = PlanningScene()  # MoveIt drops the world copy of `id` itself when it attaches it
-        ps.robot_state.is_diff = True
-        ps.robot_state.attached_collision_objects = [aco]
-        self.ros.apply_scene(ps)
-        self.held = {"id": id, "T_rel": rel.round(5).tolist(), "size": o["size"], "shape": o["shape"]}
-        self._bump()
-        return True
-
-    def detach(self):
-        """Release the held object into the world where it is now (call after opening the gripper)."""
-        if not self.held:
-            raise HarnessError("nothing is attached")
-        id = self.held["id"]
-        o = self.objects[id]
-        T = self.fk(self.q_now()) @ np.array(self.held["T_rel"])
-        o["center"] = T[:3, 3].round(4).tolist()
-        o["yaw_deg"] = round(math.degrees(math.atan2(T[1, 0], T[0, 0])), 1)
-        aco = AttachedCollisionObject(link_name=self.tcp, object=CollisionObject(id=id, operation=CollisionObject.REMOVE))
-        ps = PlanningScene()
-        ps.robot_state.is_diff = True
-        ps.robot_state.attached_collision_objects = [aco]
-        self.ros.apply_scene(ps)
-        self.ros.apply_scene(PlanningScene(world=_world([self._co(id, o)])))
-        self.held = None
-        if o.get("touch_allowed"):
-            self.ros.set_allowed(id, self.cfg["touch_links"], True)
-        self._bump()
-        return dict(id=id, **o)
-
-    def _bump(self):
-        self.scene_version += 1
 
     # ------------------------------------------------------------------ planning
     def _speed(self, speed):
@@ -249,7 +136,7 @@ class Harness:
             raise HarnessError(f"target {np.round(pos, 3).tolist()} is outside the workspace box {ws}")
 
     def solve_ik(self, pos, pitch_deg=90.0, yaw_deg=None, quat=None):
-        """Joint values that put the tool at `pos` with the given approach. Raises if unreachable."""
+        """Joint angles (deg) that put the tool at `pos` with the given approach. Raises if unreachable."""
         pos = np.asarray(pos, float)
         self._check_target(pos)
         quat = G.tool_orientation(pos, pitch_deg, yaw_deg) if quat is None else np.asarray(quat, float)
@@ -261,21 +148,28 @@ class Harness:
                                "so try a lower pitch (45-70), another yaw, or a point nearer the base.")
         return {j: q[j] for j in self.arm_joints}
 
+    def ik(self, pos, pitch_deg=90.0, yaw_deg=None, quat=None):
+        return {j: round(math.degrees(v), 3) for j, v in self.solve_ik(pos, pitch_deg, yaw_deg, quat).items()}
+
     def plan_pose(self, pos, pitch_deg=90.0, yaw_deg=None, quat=None, speed=None):
         """Plan a collision-free motion (any path) that ends with the tool at `pos`."""
         q = self.solve_ik(pos, pitch_deg, yaw_deg, quat)
-        return self.plan_joints(q, speed, _kind=f"pose {np.round(pos, 3).tolist()} pitch={pitch_deg} yaw={yaw_deg}")
+        return self.plan_joints(q, speed, _kind=f"pose {np.round(pos, 3).tolist()} pitch={pitch_deg} yaw={yaw_deg}", _rad=True)
 
-    def plan_joints(self, q, speed=None, _kind=None):
-        """Plan to joint values (dict by name, or list in arm order)."""
+    def plan_joints(self, q, speed=None, _kind=None, _rad=False):
+        """Plan to joint angles in degrees (dict by name, or list in arm order)."""
         if not isinstance(q, dict):
+            if len(q) != len(self.arm_joints):
+                raise HarnessError(f"this arm has {len(self.arm_joints)} joints: {self.arm_joints}")
             q = dict(zip(self.arm_joints, q))
+        if not _rad:
+            q = {j: math.radians(v) for j, v in q.items()}
         for j, v in q.items():
             if j not in self.limits:
                 raise HarnessError(f"unknown joint '{j}'. Arm joints: {self.arm_joints}")
             lo, hi = self.limits[j]
             if not lo <= v <= hi:
-                raise HarnessError(f"{j}={v:.3f} is outside its limits [{lo:.3f}, {hi:.3f}]")
+                raise HarnessError(f"{j}={math.degrees(v):.1f} deg is outside its limits [{math.degrees(lo):.1f}, {math.degrees(hi):.1f}]")
         code, traj = self.ros.plan_joints(self.group, q, self._speed(speed))
         if code != MoveItErrorCodes.SUCCESS:
             raise HarnessError(f"MoveIt could not plan: {_err(code)}. The goal may be in collision or boxed in by obstacles.")
@@ -285,7 +179,7 @@ class Harness:
         named = self.cfg["named_poses"]
         if name not in named:
             raise HarnessError(f"known poses: {sorted(named)}")
-        return self.plan_joints(named[name], speed, _kind=f"named {name}")
+        return self.plan_joints(named[name], speed, _kind=f"named {name}", _rad=True)
 
     def plan_line(self, pos, pitch_deg=90.0, yaw_deg=None, quat=None, speed=None):
         """Plan a straight-line tool motion to `pos` (for approaching and leaving a grasp)."""
@@ -420,7 +314,9 @@ class Harness:
         frames = [self.fk(dict(zip(p["_names"], q)), links) for q in p["_qs"][[0, len(p["_qs"]) // 2, -1]]]
         arms = [np.array([f[l][:3, 3] for l in links]) for f in frames]
         path = Path(path) if path else self.workdir / "images" / f"plan_{p['id']}_{int(time.time())}.png"
-        render_plan(path, p["_tcp"], arms, self.list_objects() + [dict(id="table", **self._table)], self.cfg["workspace"],
+        objs = [{"id": o.id, "size": [float(v) for v in o.size], "center": [float(o.center[0]), float(o.center[1]), float(o.bottom_z + o.size[2] / 2)],
+                 "yaw_deg": float(o.yaw_deg)} for o in self.tracker.all() + [self._table]]
+        render_plan(path, p["_tcp"], arms, objs, self.cfg["workspace"],
                     title=f"{p['id']}: {p['kind']} ({p['duration']} s)", issues=p["issues"])
         return str(path)
 
@@ -435,7 +331,9 @@ class Harness:
         if time.time() - p["_t"] > self.cfg["plan_ttl_s"]:
             raise HarnessError(f"plan {p['id']} is older than {self.cfg['plan_ttl_s']} s; plan again")
         if p["_scene"] != self.scene_version:
-            raise HarnessError(f"the scene changed after plan {p['id']} was made (objects added, moved, attached); plan again")
+            raise HarnessError(f"the scene changed after plan {p['id']} was made (objects defined, forgotten, attached); plan again")
+        if self.cam_model is not None and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
+            self._perceive()  # look before moving: what moved since the plan was made is caught by the check below
         q = self.q_now()
         dev = max(abs(q[n] - v) for n, v in zip(p["_names"], p["_qs"][0]))
         if dev > self.cfg["start_tolerance_rad"]:
@@ -453,28 +351,36 @@ class Harness:
             code = self.ros.execute(p["_traj"], timeout=p["duration"] + 15)
         except RosError as e:
             raise HarnessError(str(e))
+        self._perceive()  # and look after: the model is fresh for the next plan
         if code != MoveItErrorCodes.SUCCESS:
             raise HarnessError(f"execution ended with {_err(code)} (stopped, or the controller fell behind). Call observe().")
         return {"done": True, "tcp": self.fk(self.q_now())[:3, 3].round(4).tolist()}
 
     def gripper(self, position="open", duration=1.0):
-        """'open', 'close' or a joint value in rad."""
+        """'open', 'close', or percent open (0 = closed, 100 = fully open). Returns where the jaws stopped:
+        `stalled` means they stopped short of what was asked, which is how a held object shows."""
         g = self.cfg["gripper"]
         if isinstance(position, str):
             if position not in ("open", "close", "closed"):
-                raise HarnessError("gripper takes 'open', 'close' or a number")
-            v = g["open"] if position == "open" else g["closed"]
+                raise HarnessError("gripper takes 'open', 'close' or percent open (0..100)")
+            pct = 100.0 if position == "open" else 0.0
         else:
-            v = float(position)
-            lo, hi = min(g["open"], g["closed"]), max(g["open"], g["closed"])
-            if not lo - 0.2 <= v <= hi + 0.2:
-                raise HarnessError(f"gripper value must be within [{lo}, {hi}]")
+            pct = float(position)
+            if not 0 <= pct <= 100:
+                raise HarnessError("gripper percent must be within 0..100 (0 = closed)")
         self._record("gripper", position)
+        goal = pct
+        if self.world is not None:  # the practice world decides where the jaws stop, as a box between them would
+            self._sync_world()
+            goal = 100.0 * self.world.set_jaws(g["jaw_max_m"] * pct / 100)["opening"] / g["jaw_max_m"]
         try:
-            self.ros.move_gripper(v, duration=float(duration))
+            self.ros.move_gripper(g["closed"] + (g["open"] - g["closed"]) * goal / 100, duration=float(duration))
         except RosError as e:
             raise HarnessError(str(e))
-        return {"gripper": round(self.q_now().get("gripper", float("nan")), 3)}
+        got = self._pct(self.q_now().get("gripper", float("nan")))
+        if self.world is not None:
+            self._sync_world()
+        return {"gripper": round(got, 1), "jaw_opening_m": round(g["jaw_max_m"] * got / 100, 4), "stalled": bool(got > pct + 4)}
 
     def stop(self):
         n = self.ros.stop()
@@ -485,11 +391,7 @@ class Harness:
         self.log.append((round(time.time(), 2),) + a)
 
 
-def _world(cos):
-    from moveit_msgs.msg import PlanningSceneWorld
-    return PlanningSceneWorld(collision_objects=cos)
-
-
 # Calls the agent may make over RPC (anything else is refused).
-API = ["observe", "list_objects", "add_object", "remove_object", "allow_touch", "attach", "detach", "solve_ik", "plan_pose",
-       "plan_joints", "plan_named", "plan_line", "preview", "execute", "gripper", "stop"]
+API = ["observe", "objects", "reperceive", "segment", "define_object", "forget_object", "rgb", "depth", "height_map", "camera", "view",
+       "allow_touch", "attach", "detach", "ik", "plan_pose", "plan_joints", "plan_named", "plan_line", "preview", "execute", "gripper", "stop",
+       "sim_setup", "sim_truth"]

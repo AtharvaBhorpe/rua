@@ -37,7 +37,7 @@ def serve(harness, api, address=SERVER_ADDR):
     from .harness import HarnessError
 
     lock = threading.Lock()
-    nolock = {"stop", "observe", "list_objects", "preview"}
+    nolock = {"stop", "observe", "objects", "preview", "camera"}
     listener = Listener(address, authkey=authkey())
 
     def handle(conn):

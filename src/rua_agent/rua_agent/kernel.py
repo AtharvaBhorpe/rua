@@ -1,5 +1,5 @@
 """The agent's persistent Python kernel: a child process that keeps its variables between cells,
-with `rh` (the SDK), `np` and `show` preloaded. The agent runs cells with `rua py '<code>'`.
+with `ep` (the robot and its scene), `rh` (helpers), `np` and `show` preloaded. The agent runs cells with `rua py '<code>'`.
 
 The kernel is started with ROS discovery switched off and a different ROS domain, so even if the
 agent's code imports rclpy it cannot find the controllers: the harness server is its only door to
@@ -34,9 +34,10 @@ def show(x, caption=None):
     print(f"[shown {p}{': ' + caption if caption else ''}]")
     return p
 
-G = {"rh": rh, "np": np, "show": show, "__name__": "__main__"}
+ep = rh.Episode()
+G = {"rh": rh, "ep": ep, "np": np, "show": show, "__name__": "__main__"}
 try:
-    rh.connect(retries=int(os.environ.get("RUA_CONNECT_RETRIES", "60")))
+    ep.connect(retries=int(os.environ.get("RUA_CONNECT_RETRIES", "60")))
 except Exception as e:
     print(f"could not reach the harness server yet: {e}", file=sys.stderr)
 signal.signal(signal.SIGINT, signal.default_int_handler)
