@@ -12,7 +12,9 @@ Errors the agent should react to are raised as HarnessError with a message that 
 import itertools
 import math
 import os
+import sys
 import tempfile
+import termios
 import threading
 import time
 from pathlib import Path
@@ -399,6 +401,8 @@ class Harness(SceneMixin):
         if not self.confirm:
             return
         try:
+            if sys.stdin.isatty():
+                termios.tcflush(sys.stdin, termios.TCIFLUSH)  # drop keys typed before the prompt: a queued Enter would approve this motion
             no = input(f"\n>>> {what}\n    Enter = go, anything else = refuse: ").strip()
         except EOFError:
             no = "no terminal to ask at"
