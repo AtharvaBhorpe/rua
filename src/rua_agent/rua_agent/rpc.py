@@ -10,7 +10,7 @@ import traceback
 from multiprocessing.connection import Client, Listener
 from pathlib import Path
 
-SERVER_ADDR = ("127.0.0.1", int(os.environ.get("RUA_PORT", "6021")))
+SERVER_ADDR = ("127.0.0.1", int(os.environ.get("RUA_SERVER_PORT", "6021")))  # RUA_PORT is the arm's serial port (pixi tasks)
 KERNEL_ADDR = ("127.0.0.1", int(os.environ.get("RUA_KERNEL_PORT", "6022")))
 
 
