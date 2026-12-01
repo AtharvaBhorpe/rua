@@ -65,10 +65,11 @@ ros-jazzy-image-proc = ">=5.0.11,<6"
 semver = ">=3.1.0,<4"
 # Python
 numpy = ">=2.0,<2.3"
+pillow = "<13"          # lerobot 0.6.1 needs pillow<13
 packaging = ">=24.2,<26"
 pytest = ">=8,<9"
 matplotlib-base = "*"
-py-opencv = "*"          # perception (box fitting) and the practice world
+py-opencv = "<4.14"     # perception (box fitting) and the practice world; lerobot 0.6.1 needs <4.14
 pyyaml = "*"
 
 [pypi-dependencies]
@@ -101,7 +102,7 @@ rua = "bash -c 'source install/setup.bash && ros2 run rua_agent rua \"$@\"' rua"
 sim-test = "bash -c 'source install/setup.bash && python -m pytest -v src/rua_agent/test'"
 
 # --- ElRobot hardware (servos straight on the Feetech bus; no NormaCore Station)
-elrobot-calibrate = "python src/elrobot/elrobot_description/scripts/elrobot_calibrate.py --port ${RUA_PORT:-/dev/ttyACM0}"
+elrobot-calibrate = "bash -c 'python src/elrobot/elrobot_description/scripts/elrobot_calibrate.py --port ${RUA_PORT:-/dev/ttyACM0}'"
 elrobot-real-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=real read_only:=true rviz:=true usb_port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/config/elrobot/elrobot.state.yaml'", depends-on = ["build"] }
 elrobot-real = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=real usb_port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/config/elrobot/elrobot.control.yaml confirm_hardware:=MOVE_REAL_ARM octomap:=${RUA_OCTOMAP:-false} rviz:=true'", depends-on = ["build"] }
 
