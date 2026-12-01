@@ -384,7 +384,12 @@ class Harness(SceneMixin):
             self.ros.move_gripper(g["closed"] + (g["open"] - g["closed"]) * goal / 100, duration=float(duration))
         except RosError as e:
             raise HarnessError(str(e))
-        got = self._pct(self.q_now().get("gripper", float("nan")))
+        got, t_end = None, time.time() + 2.0  # the servo trails the 1 s trajectory by ~0.5 s: read once the jaws stop
+        while True:
+            prev, got = got, self._pct(self.q_now().get("gripper", float("nan")))
+            if (prev is not None and abs(got - prev) < 0.5) or time.time() > t_end:
+                break
+            time.sleep(0.1)
         if self.world is not None:
             self._sync_world()
         return {"gripper": round(got, 1), "jaw_opening_m": round(g["jaw_max_m"] * got / 100, 4), "stalled": bool(got > pct + 4)}
