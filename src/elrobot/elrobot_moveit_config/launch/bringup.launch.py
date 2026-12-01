@@ -53,13 +53,11 @@ def _setup(context):
     rsp = Node(package="robot_state_publisher", executable="robot_state_publisher", parameters=[mc.robot_description])
     cm = Node(package="controller_manager", executable="ros2_control_node", output="screen",
               parameters=[mc.robot_description, os.path.join(cfg, "config", "ros2_controllers.yaml")])
-    rviz = Node(package="rviz2", executable="rviz2", condition=IfCondition(LaunchConfiguration("rviz")),
-                arguments=["-d", os.path.join(cfg, "config", "moveit.rviz")],
-                parameters=[mc.robot_description, mc.robot_description_semantic, mc.robot_description_kinematics,
-                            mc.planning_pipelines, mc.joint_limits])
-    if read_only:  # torque off: watch the real joints in RViz to check calibration
+    if read_only:  # torque off: watch the real joints in RViz to check calibration (no move_group, so a TF-driven RobotModel)
+        rviz = Node(package="rviz2", executable="rviz2", condition=IfCondition(LaunchConfiguration("rviz")),
+                    arguments=["-d", os.path.join(cfg, "config", "check.rviz")])
         return [rsp, cm, rviz, Node(package="controller_manager", executable="spawner",
-                                    arguments=["joint_state_broadcaster", "--controller-manager", "/controller_manager"])]
+                                     arguments=["joint_state_broadcaster", "--controller-manager", "/controller_manager"])]
     return [
         Node(package="robot_state_publisher", executable="robot_state_publisher", parameters=[mc.robot_description]),
         Node(package="controller_manager", executable="ros2_control_node", output="screen",
