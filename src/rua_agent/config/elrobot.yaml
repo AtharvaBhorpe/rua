@@ -6,7 +6,7 @@ workspace:            # the tool point must stay inside this box, metres, world 
   z: [0.008, 0.40]
 table_z: 0.0
 max_speed: 0.5
-default_speed: 0.2
+default_speed: 0.3
 plan_ttl_s: 120
 start_tolerance_rad: 0.03
 max_tcp_speed: 0.25

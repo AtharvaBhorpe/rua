@@ -65,7 +65,7 @@ and improve them): `ep.move_to(pos, ...)`, `ep.home()`, `ep.nudge(dx, dy, dz)` (
 object left its place), `ep.place_verified([x, y])` (looks afterwards: is it where it was meant to go).
 Helpers: `rh.color_name(rgb)`, `rh.top_down_yaw(obj)`, `rh.footprint(obj)`.
 
-Speed is a fraction of the joint speed limits: 0.2 by default, at most 0.5.
+Speed is a fraction of the joint speed limits: 0.3 by default, at most 0.5.
 
 ## A typical pick
 ```python
