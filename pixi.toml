@@ -94,7 +94,7 @@ sim-so101 = { cmd = "bash -c 'source install/setup.bash && ros2 launch so_arm101
 
 # --- the agent harness (needs one of the robot launches above or below running)
 practice-elrobot = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot elrobot --world sim'"   # with the practice world: boxes, a camera, jaws that hold
-serve-elrobot = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot elrobot'"
+serve-elrobot = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot elrobot --confirm'"   # asks before every motion; drop --confirm after gate 3
 serve-so101 = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot so101_pgripper'"
 kernel = "bash -c 'source install/setup.bash && ros2 run rua_agent rua kernel'"
 rua = "bash -c 'source install/setup.bash && ros2 run rua_agent rua \"$@\"' rua"
