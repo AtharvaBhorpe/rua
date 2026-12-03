@@ -22,6 +22,7 @@ joints:
     i_coefficient: 4
     d_coefficient: 32
     max_torque_limit: 700
+    overload_torque: 60
     # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 1006, range_max: 3090
   joint_3:
     id: 3
@@ -34,6 +35,7 @@ joints:
     i_coefficient: 4
     d_coefficient: 32
     max_torque_limit: 700
+    overload_torque: 60
     # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 912, range_max: 3183
   joint_4:
     id: 4
@@ -46,6 +48,7 @@ joints:
     i_coefficient: 4
     d_coefficient: 32
     max_torque_limit: 700
+    overload_torque: 60
     # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 914, range_max: 3182
   joint_5:
     id: 5

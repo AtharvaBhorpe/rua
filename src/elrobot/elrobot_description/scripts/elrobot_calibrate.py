@@ -95,7 +95,9 @@ def yaml_text(driver: dict, eeprom: bool) -> str:
             lines += [f"    homing_offset: {d['homing_offset']}", f"    range_min: {d['range_min']}", f"    range_max: {d['range_max']}",
                       f"    p_coefficient: {32 if name in GRAVITY else 16}", f"    i_coefficient: {4 if name in GRAVITY else 0}", "    d_coefficient: 32"]
             if name in GRAVITY:
-                lines += ["    max_torque_limit: 700"]
+                # overload 60 %: at the shipped 25 % a lift of the outstretched arm (about 33 %) put the shoulder into
+                # protection (20 % torque) after 2 s and it stalled; under the 70 % cap, so a real jam still trips it
+                lines += ["    max_torque_limit: 700", "    overload_torque: 60"]
             if name == "gripper":
                 lines += ["    max_torque_limit: 500", "    protection_current: 250", "    overload_torque: 25"]
         if name != "gripper":  # the same stops seen with the servo turning the other way
