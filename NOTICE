@@ -3,7 +3,8 @@ Copyright 2026 Atharva Bhorpe
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
-src/rua_agent/rua_agent/perception and simworld.py are ported from so101-amp
+src/rua_agent/rua_agent/perception, calibration.py, assist.py, view.py, simworld.py, the drawing code in render.py
+and scripts/rerun_mcp.py are ported from so101-amp
 (github.com/AtharvaBhorpe/so101-amp, Apache-2.0, Copyright 2026 Atharva Bhorpe).
 .claude/skills/ponytail* is vendored from github.com/dietrichgebert/ponytail (MIT, see its LICENSE there).
 src/so_arm101_pgripper is a git submodule with its own licence.

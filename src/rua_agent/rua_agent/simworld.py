@@ -23,6 +23,7 @@ import numpy as np
 
 from .perception import geom
 from .perception.camera import CameraModel
+from .perception.markers import DICT, Board, square_corners
 
 DEPTH = {  # sigma_z = k * z^2 (m); blur: edge smoothing (px); bias: slow error across the table (m)
     "ideal": dict(k=0.0, blur=0, bias=0.0),
@@ -47,6 +48,11 @@ class Box:
 class SimWorld:
     TABLE = (176, 196, 214)
     ARM = (40, 40, 44)
+    has_depth = True
+    # the calibration targets, drawn when `targets` is on (sim_setup(targets=True)): a printed marker grid on the table and one marker on the gripper
+    calibration = {"board": dict(rows=3, cols=4, size=0.05, sep=0.02, first_id=0), "gripper_marker": {"id": 40, "size": 0.03, "normal_tcp": [0, 0.76, -0.65]}}
+    T_world_board = geom.make_T(geom.rpy(0, 0, 0.05), [0.08, -0.13, 0.0005])
+    T_tcp_marker = geom.make_T(np.column_stack([[1, 0, 0], np.cross(geom.unit([0, 0.76, -0.65]), [1, 0, 0]), geom.unit([0, 0.76, -0.65])]), [0, 0.05, -0.06])
 
     def __init__(self, seed=0, depth="d435", camera_deg=0.3, camera_m=0.002, joint_deg=0.0, n_joints=7, jaw_max=0.05,
                  eye=(0.60, -0.40, 0.55), target=(0.20, 0.0, 0.0), size=(1280, 720), table_z=0.0):
@@ -65,6 +71,7 @@ class SimWorld:
         self.T_tcp = np.eye(4)
         self.capsules = []
         self._rays = None
+        self.targets = False
 
     # ------------------------------------------------------------------ setup
     def add_box(self, id, color, size, xy, yaw_deg=0.0, z=0.0) -> Box:
@@ -157,8 +164,15 @@ class SimWorld:
                     items.append((np.linalg.norm(o - ctr), "poly", (pts, tuple(int(min(255, v * shade)) for v in b.color))))
         for p0, p1, r, _ in self.capsules:
             items.append((np.linalg.norm(o - (p0 + p1) / 2), "capsule", (p0, p1, r)))
+        if self.targets:
+            board, gm = Board(**self.calibration["board"]), self.calibration["gripper_marker"]
+            items += [(1e9, "marker", (i, geom.apply(self.T_world_board, board.corners(i)))) for i in board.ids]  # flat on the table: under everything
+            c = geom.apply(self.T_tcp @ self.T_tcp_marker, square_corners(gm["size"]))
+            items.append((np.linalg.norm(o - c.mean(axis=0)) - 0.02, "marker", (gm["id"], c)))
         for _, kind, p in sorted(items, key=lambda it: -it[0]):
-            if kind == "poly":
+            if kind == "marker":
+                self._marker(img, *p, o)
+            elif kind == "poly":
                 uv, z = self._project(p[0])
                 if np.all(z > 0.02):
                     cv2.fillConvexPoly(img, np.round(uv * 16).astype(np.int32), p[1], cv2.LINE_AA, shift=4)
@@ -168,6 +182,19 @@ class SimWorld:
                     th = max(2, int(self.model.K[0, 0] * p[2] * 2 / max(z.mean(), 0.05)))
                     cv2.line(img, tuple(np.round(uv[0]).astype(int)), tuple(np.round(uv[1]).astype(int)), self.ARM, th, cv2.LINE_AA)
         return np.clip(cv2.GaussianBlur(img, (3, 3), 0) + self.rng.normal(0, 3, img.shape), 0, 255).astype(np.uint8)
+
+    def _marker(self, img, marker_id, corners, eye):
+        """A printed ArUco marker with its white margin; `corners` (4, 3) top-left first. Seen from its front only."""
+        uv, z = self._project(corners)
+        if np.any(z < 0.02) or np.cross(corners[3] - corners[0], corners[1] - corners[0]) @ (eye - corners[0]) <= 0:
+            return
+        n = 200
+        k = n // 6
+        tex = cv2.copyMakeBorder(cv2.cvtColor(cv2.aruco.generateImageMarker(DICT, marker_id, n), cv2.COLOR_GRAY2BGR), k, k, k, k, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+        H = cv2.getPerspectiveTransform(np.float32([[k, k], [k + n, k], [k + n, k + n], [k, k + n]]), uv.astype(np.float32))
+        warped = cv2.warpPerspective(tex, H, self.model.size, flags=cv2.INTER_LINEAR)
+        mask = cv2.warpPerspective(np.full(tex.shape[:2], 255, np.uint8), H, self.model.size)
+        img[mask > 128] = warped[mask > 128]
 
     def depth(self) -> np.ndarray:
         """The depth image aligned to the colour image: metres along the optical axis."""

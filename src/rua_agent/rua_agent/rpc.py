@@ -37,7 +37,7 @@ def serve(harness, api, address=SERVER_ADDR):
     from .harness import HarnessError
 
     lock = threading.Lock()
-    nolock = {"stop", "observe", "objects", "preview", "camera"}
+    nolock = {"stop", "observe", "objects", "preview", "camera", "annotate"}
     listener = Listener(address, authkey=authkey())
 
     def handle(conn):
@@ -51,7 +51,14 @@ def serve(harness, api, address=SERVER_ADDR):
                     conn.send((False, f"HarnessError: '{name}' is not part of the API: {api}"))
                     continue
                 try:
-                    if name in nolock:
+                    if name == "view_state":  # the viewer's poll never waits for a motion, and looks again only while nothing else runs
+                        idle = lock.acquire(blocking=False)
+                        try:
+                            val = harness.view_state(*args, **{**kwargs, "perceive": bool(kwargs.get("perceive")) and idle})
+                        finally:
+                            if idle:
+                                lock.release()
+                    elif name in nolock:
                         val = getattr(harness, name)(*args, **kwargs)
                     else:
                         with lock:

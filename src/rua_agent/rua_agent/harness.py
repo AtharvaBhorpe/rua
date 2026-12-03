@@ -19,6 +19,7 @@ import threading
 import time
 from pathlib import Path
 
+import cv2
 import numpy as np
 import yaml
 
@@ -28,7 +29,11 @@ from sensor_msgs.msg import JointState
 
 from . import geometry as G
 from .ros_client import MoveItClient, RosError
+from .assist import AssistMixin
+from .calibration import CalibMixin
 from .scene import HarnessError, SceneMixin
+
+cv2.setNumThreads(2)  # OpenCV otherwise wakes a thread on every core for each small call: they belong to the arm's control loop
 
 ERR = {v: k for k, v in MoveItErrorCodes.__dict__.items() if k.isupper() and isinstance(v, int)}
 
@@ -36,10 +41,10 @@ def _err(code):
     return ERR.get(code, str(code))
 
 
-class Harness(SceneMixin):
+class Harness(SceneMixin, CalibMixin, AssistMixin):
     def __init__(self, cfg_path=None, workdir=None, world=None, allow_truth=False, confirm=False):
         cfg_path = self._resolve_cfg(cfg_path or os.environ.get("RUA_CONFIG") or "so101_pgripper")
-        self.cfg = yaml.safe_load(Path(cfg_path).read_text())
+        self.cfg, self.cfg_name = yaml.safe_load(Path(cfg_path).read_text()), Path(cfg_path).stem
         self.workdir = Path(workdir or os.environ.get("RUA_WORKDIR", Path.home() / ".rua"))
         (self.workdir / "images").mkdir(parents=True, exist_ok=True)
         self.group, self.tcp = self.cfg["arm_group"], self.cfg["tcp_link"]
@@ -47,6 +52,7 @@ class Harness(SceneMixin):
         self.ros.wait_ready()
         self._load_model()
         self.plans = {}
+        self._view_maps = {}  # camera -> what view() needs to undistort its picture
         self._ids = itertools.count(1)
         self.scene_version = 0
         self.log = []
@@ -121,6 +127,46 @@ class Harness(SceneMixin):
             "notes": list(self.tracker.notes),
         }
 
+    def view_state(self, perceive=False, urdf=False):
+        """Everything the Rerun viewer (`rua view`) draws, in one call. Not for the agent: it changes nothing, except
+        that `perceive` looks at the scene again (the server only passes it on while no other call is running)."""
+        if perceive:
+            self._perceive()
+        q = self._q_cal(self.q_now())  # with the calibrated joint offsets: the twin then lies on the arm in the pictures
+        T = self.fk(q)
+        cams = {}
+        for name, src, Tc in (("scene", self.cam, self.T_base_cam), ("overhead", self.overhead, self.T_base_overhead), ("wrist", self.wrist, None)):
+            if src is None:
+                continue
+            if name == "wrist":  # until calibrate_wrist() has run: where the URDF mounts it, good to about a centimetre
+                Tc = self._cam_pose("wrist")[1]
+            if name not in self._view_maps:
+                # the viewer draws through a plain pinhole: one cached remap takes the lens distortion out and brings the picture
+                # down to 1280 wide at most (full-size undistorting eight times a second kept eleven cores busy)
+                m, s = src.model, min(1.0, 1280 / src.model.size[0])
+                K, size = m.K * [[s], [s], [1]], (round(m.size[0] * s), round(m.size[1] * s))
+                self._view_maps[name] = (K, size, *cv2.initUndistortRectifyMap(m.K, m.dist, None, K, size, cv2.CV_16SC2))
+            K, size, m1, m2 = self._view_maps[name]
+            img = cv2.remap(self.rgb(name, fresh=False), m1, m2, cv2.INTER_LINEAR)
+            d = self.depth(name, fresh=False)
+            cams[name] = {"jpeg": cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes(), "K": K.tolist(), "size": list(size),
+                          "T_world_cam": None if Tc is None else np.asarray(Tc).tolist(), "depth": None if d is None else d[::2, ::2].astype(np.float16),
+                          "nominal": name == "wrist" and self.T_tcp_wrist is None}
+        plan = None
+        if self.plans:  # the newest plan is drawn until it has run (a plan that ran is forgotten)
+            p = list(self.plans.values())[-1]
+            n = len(p.get("_qs", []))
+            plan = {"id": p["id"], "ok": bool(p["ok"]), "kind": p["kind"], "steps": [int(i) for i in np.unique(np.linspace(0, n - 1, min(40, n)).astype(int))] if n else [], "n": n,
+                    "issues": [i["message"] for i in p["issues"]], "tcp": [t.tolist() for t in self._plan_poses(p)]}
+        ws = self.cfg["workspace"]
+        out = {"robot": self.cfg_name, "q": {j: float(v) for j, v in q.items()}, "tcp": T.tolist(), "gripper": self._pct(q.get("gripper", float("nan"))) / 100,
+               "jaw_max": self.cfg["gripper"]["jaw_max_m"], "box": [*ws["x"], *ws["y"]], "table_z": self.cfg["table_z"], "objects": self.objects(), "held": self.held and self.held["id"],
+               "plan": plan, "grasp": self._grasp, "last": [str(x) for x in self.log[-1]] if self.log else [], "notes": list(self.tracker.notes), "cams": cams,
+               "board": None if self.T_base_board is None else self.T_base_board.tolist(), "gripper_tag": (self.cfg.get("calibration") or {}).get("gripper_marker", {}).get("id")}
+        if urdf:
+            out["urdf"] = self.ros.urdf
+        return out
+
     # ------------------------------------------------------------------ planning
     def _speed(self, speed):
         s = self.cfg["default_speed"] if speed is None else float(speed)
@@ -173,6 +219,8 @@ class Harness(SceneMixin):
             lo, hi = self.limits[j]
             if not lo <= v <= hi:
                 raise HarnessError(f"{j}={math.degrees(v):.1f} deg is outside its limits [{math.degrees(lo):.1f}, {math.degrees(hi):.1f}]")
+        now = self.q_now()
+        q = {**{j: now[j] for j in self.arm_joints}, **q}  # joints not named stay where they are: MoveIt would put them anywhere
         code, traj = self.ros.plan_joints(self.group, q, self._speed(speed))
         if code != MoveItErrorCodes.SUCCESS:
             raise HarnessError(f"MoveIt could not plan: {_err(code)}. The goal may be in collision or boxed in by obstacles.")
@@ -255,7 +303,7 @@ class Harness(SceneMixin):
             path.append(q.copy())
         return self._register(self._time_path(np.array(path), self._speed(speed)), f"swivel {joint} {deg:+.0f} deg, tool held")
 
-    def _ik(self, pos, quat, seed: dict, tries=4, max_jump=None, tol_m=0.003, tol_deg=3.0):
+    def _ik(self, pos, quat, seed: dict, tries=4, max_jump=None, tol_m=0.003, tol_deg=3.0, collisions=True):
         ps = PoseStamped(pose=self._pose_msg(pos, quat))
         ps.header.frame_id = self.frame
         z_goal = G.matrix_from_quat(quat)[:, 2]
@@ -265,7 +313,7 @@ class Harness(SceneMixin):
         for k in range(tries):
             sd = seeds[k % len(seeds)]
             js = JointState(name=list(sd), position=[float(v) for v in sd.values()])
-            code, sol = self.ros.ik(self.group, self.tcp, ps, js, avoid_collisions=True)
+            code, sol = self.ros.ik(self.group, self.tcp, ps, js, avoid_collisions=collisions)
             if code != MoveItErrorCodes.SUCCESS:
                 continue
             q = dict(zip(sol.name, sol.position))
@@ -376,7 +424,7 @@ class Harness(SceneMixin):
             raise HarnessError(f"plan {p['id']} is older than {self.cfg['plan_ttl_s']} s; plan again")
         if p["_scene"] != self.scene_version:
             raise HarnessError(f"the scene changed after plan {p['id']} was made (objects defined, forgotten, attached); plan again")
-        if self.cam_model is not None and not p["kind"].startswith("line") and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
+        if self.T_base_cam is not None and not p["kind"].startswith("line") and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
             self._perceive()  # look before a big move (not a short line: the arm hides the target then anyway); the check below catches what moved
         q = self.q_now()
         dev = max(abs(q[n] - v) for n, v in zip(p["_names"], p["_qs"][0]))
@@ -458,4 +506,5 @@ class Harness(SceneMixin):
 # Calls the agent may make over RPC (anything else is refused).
 API = ["observe", "objects", "reperceive", "segment", "define_object", "forget_object", "rgb", "depth", "height_map", "camera", "view",
        "allow_touch", "attach", "detach", "ik", "plan_pose", "plan_joints", "plan_named", "plan_line", "plan_swivel", "preview", "execute", "gripper", "stop",
-       "sim_setup", "sim_truth"]
+       "sim_setup", "sim_truth",
+       "calibrate_scene", "calibrate_depth", "calibrate_wrist", "relocalize_camera", "check_calibration", "annotate", "grasps", "view_state"]

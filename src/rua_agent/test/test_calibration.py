@@ -1,0 +1,127 @@
+"""Calibration maths on made-up views (no ROS, no camera): a toy arm, the practice world's camera and markers."""
+
+import cv2
+import numpy as np
+
+from rua_agent.perception import geom, solve
+from rua_agent.perception.markers import Board, TagField, detect, print_sheets, square_corners
+from rua_agent.simworld import SimWorld
+
+FLIP = geom.rpy(np.pi, 0, 0)  # tool pointing down
+
+
+def fk(q, off):
+    """A 4-joint toy arm: base yaw, shoulder, elbow, wrist roll."""
+    q = np.asarray(q) + off
+    return (geom.make_T(geom.rpy(0, 0, q[0]), [0, 0, 0.10]) @ geom.make_T(geom.rpy(0, q[1], 0)) @ geom.make_T(None, [0.15, 0, 0])
+            @ geom.make_T(geom.rpy(0, q[2], 0)) @ geom.make_T(None, [0.12, 0, 0]) @ geom.make_T(FLIP @ geom.rpy(0, 0, q[3])))
+
+
+def test_scene_camera_and_joint_offsets_are_found():
+    rng = np.random.default_rng(1)
+    w = SimWorld(camera_deg=0, camera_m=0)
+    T_cw = geom.inv(w.T_world_cam)
+    true_off = np.radians([0, 1.5, -2.0, 0])
+    size, samples = 0.03, []
+    while len(samples) < 24:
+        q = rng.uniform([-0.8, -1.0, 0.2, -1.0], [0.8, -0.2, 1.4, 1.0])
+        T_m = fk(q, true_off) @ w.T_tcp_marker
+        uv, z = w.model.project(T_cw, geom.apply(T_m, square_corners(size)))
+        if T_m[:3, 2] @ geom.unit(w.T_world_cam[:3, 3] - T_m[:3, 3]) > 0.4 and np.all(z > 0) and np.all((uv > 20) & (uv < np.array(w.model.size) - 20)):
+            samples.append({"q": q, "corners": uv + rng.normal(0, 0.2, uv.shape)})
+    out = solve.eye_to_hand(w.model, fk, samples, size, np.zeros(4), free=[1, 2])
+    assert out["rms_px"] < 1.0, out["rms_px"]
+    assert np.linalg.norm(out["T_base_cam"][:3, 3] - w.T_world_cam[:3, 3]) < 0.004
+    assert np.abs(np.degrees(out["joint_offsets"] - true_off)).max() < 0.5, np.degrees(out["joint_offsets"])
+    fixed = solve.eye_to_hand(w.model, fk, samples, size, np.zeros(4))
+    assert fixed["rms_px"] > 2 * out["rms_px"]  # without the offsets the same views do not fit
+
+
+def test_board_is_read_from_the_picture_and_places_the_camera():
+    w = SimWorld(camera_deg=0, camera_m=0)
+    w.targets = True
+    board = Board(**w.calibration["board"])
+    dets = detect(w.rgb())
+    assert sum(i in dets for i in board.ids) >= 10
+    T, rms, n = solve.relocalize(w.model, board, dets, w.T_world_board)
+    assert rms < 1.0 and np.linalg.norm(T[:3, 3] - w.T_world_cam[:3, 3]) < 0.005
+    table = solve.table_from_board(w.T_world_board)
+    assert abs(table["table_z"]) < 0.001 and table["tilt_deg"] < 0.1
+
+
+def test_checkerboard_corners_are_numbered_the_same_from_either_side():
+    sq, pat = 40, (9, 6)
+    img = np.full((sq * 9, sq * 12), 255, np.uint8)
+    for r in range(7):
+        for c in range(10):
+            if (r + c) % 2 == 0:
+                img[sq + r * sq:sq + (r + 1) * sq, sq + c * sq:sq + (c + 1) * sq] = 0
+    a, b = detect(img, Board(chess=pat)), detect(cv2.rotate(img, cv2.ROTATE_180), Board(chess=pat))
+    assert len(a) == len(b) == 54
+    back = lambda p: np.array([img.shape[1] - 1, img.shape[0] - 1]) - p
+    assert all(np.allclose(a[k], back(b[k]), atol=1.0) for k in a)
+
+
+def test_wrist_camera_mount_is_found_from_tags_on_the_table():
+    rng = np.random.default_rng(2)
+    w = SimWorld()
+    T_tcp_cam = geom.make_T(geom.rpy(0.3, 0, 0.1), [0.0, -0.04, -0.05])
+    field = TagField({100 + i: geom.apply(geom.make_T(geom.rpy(0, 0, rng.uniform(0, 3)), [rng.uniform(0.1, 0.3), rng.uniform(-0.1, 0.1), 0]), square_corners(0.019)) for i in range(10)})
+    samples = []
+    while len(samples) < 15:
+        q = rng.uniform([-0.8, -1.0, 0.2, -1.0], [0.8, -0.2, 1.4, 1.0])
+        T_cb = geom.inv(fk(q, np.zeros(4)) @ T_tcp_cam)
+        dets = {}
+        for k, c in field.tags.items():
+            uv, z = w.model.project(T_cb, c)
+            if np.all(z > 0.05) and np.all((uv > 0) & (uv < np.array(w.model.size))):
+                dets[k] = uv + rng.normal(0, 0.3, uv.shape)
+        if len(dets) >= 2:
+            samples.append({"q": q, "dets": dets})
+    out = solve.eye_in_hand(w.model, fk, np.zeros(4), field, samples)
+    assert out["rms_px"] < 1.0 and np.linalg.norm(out["T_tcp_cam"][:3, 3] - T_tcp_cam[:3, 3]) < 0.002
+
+
+def test_charuco_board_is_read_when_half_covered_and_places_the_camera():
+    w = SimWorld(camera_deg=0, camera_m=0)
+    board = Board(charuco=(9, 6), size=0.030, marker=0.022)
+    tex = board.cv()[0].generateImage((1800, 1200))
+    T_wb = geom.make_T(geom.rpy(np.pi, 0, 0.3), [0.10, 0.12, 0.0])  # face up: OpenCV's board frame has z into the table
+    uv, _ = w.model.project(geom.inv(w.T_world_cam), geom.apply(T_wb, [[0, 0, 0], [0.27, 0, 0], [0.27, 0.18, 0], [0, 0.18, 0]]))
+    H = cv2.getPerspectiveTransform(np.float32([[0, 0], [1800, 0], [1800, 1200], [0, 1200]]), uv.astype(np.float32))
+    img = cv2.warpPerspective(tex, H, w.model.size, borderValue=200)
+    img[:, : int(uv[:, 0].mean())] = 90  # the arm covers the left half
+    dets = detect(img, board)
+    assert 12 <= len(dets) < 40
+    T, rms, _ = solve.relocalize(w.model, board, dets, T_wb)
+    assert rms < 1.0 and np.linalg.norm(T[:3, 3] - w.T_world_cam[:3, 3]) < 0.005
+
+
+def test_printed_sheets_are_true_size():
+    cal = {"board": dict(charuco=[9, 6], size=0.030, marker=0.022), "gripper_marker": {"id": 102, "size": 0.0191}}
+    pages = print_sheets(cal, dpi=300)
+    board = Board(**cal["board"])
+    dets = detect(pages["board"], board)
+    assert len(dets) == 40
+    px = np.linalg.norm(dets[2000][0] - dets[2001][0])  # neighbouring corners: one square apart
+    assert abs(px / 300 * 25.4 - 30.0) < 0.1
+    tag = detect(pages["gripper_tag"])[102]
+    assert abs(np.linalg.norm(tag[0] - tag[1]) / 300 * 25.4 - 19.1) < 0.15
+
+
+def test_grasp_poses_and_the_jaws_drawn_on_a_picture():
+    from rua_agent import assist, render
+    T = assist.tool_pose([0.2, 0.05, 0.03], 90, [0, 1, 0])
+    assert np.allclose(T[:3, 2], [0, 0, -1]) and np.allclose(T[:3, 0], [0, 1, 0]) and np.allclose(T[:3, 3], [0.2, 0.05, 0.03])
+    out, back = assist.tool_pose([0.2, 0.0, 0.03], 60, [0, 1, 0]), assist.tool_pose([0.2, 0.0, 0.03], -60, [0, 1, 0])
+    assert out[0, 2] > 0.4 and back[0, 2] < -0.4 and out[2, 2] < -0.8 and abs(np.linalg.det(out[:3, :3]) - 1) < 1e-9   # leaning out, leaning back, both downwards
+    w = SimWorld(camera_deg=0, camera_m=0)
+    img = w.rgb()
+    d = render.Drawer(img, w.model, w.T_world_cam)
+    d.gripper(T, 0.04, render.ORANGE, "grasp z=30mm")
+    d.path([[0.1, 0, 0], [0.3, 0, 0]], render.BLUE)
+    changed = cv2.absdiff(img, d.img).max(axis=2) > 60
+    uv = w.model.project(geom.inv(w.T_world_cam), [T[:3, 3]])[0][0]
+    assert changed.sum() > 300 and changed[int(uv[1]) - 40:int(uv[1]) + 40, int(uv[0]) - 40:int(uv[0]) + 40].sum() > 100   # drawn, and at the tool point
+    z = render.closeup(d.img, uv)
+    assert z.shape[0] == z.shape[1] >= 780

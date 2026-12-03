@@ -35,6 +35,21 @@ perception:
   backend: none       # none | sim (the practice world; or start with `rua serve --world sim`) | ros (the real camera)
   segmenter: colour   # colour | sam3 (needs torch + transformers + a GPU): what segment() uses
   fresh_s: 1.5        # look again before a motion if the last look is older than this
+  # the scene camera, for perception: the RealSense D435 (pixi run camera-d435), colour plus depth aligned to colour
+  scene: {rgb_topic: /camera/camera/color/image_raw, info_topic: /camera/camera/color/camera_info, depth_topic: /camera/camera/aligned_depth_to_color/image_raw}
+  # the overhead UGREEN webcam (pixi run elrobot-camera-scene), only for calibrate_scene: it watches the gripper tag, and the D435 is placed from the board.
+  # Must be running before serve with --world ros; comment out to calibrate with the scene camera itself
+  overhead: {rgb_topic: /elrobot/scene_camera/image_raw, info_topic: /elrobot/scene_camera/camera_info}
+  wrist: {rgb_topic: /elrobot/wrist_camera/image_raw, info_topic: /elrobot/wrist_camera/camera_info}   # must be running (pixi run elrobot-camera-wrist) before serve with --world ros; comment out to go without
+
+calibration:          # the targets, measured with a ruler (see README "Calibration"). Ids: ArUco 4x4 = id, AprilTag 25h9 = 100 + id
+  gripper_marker: {id: 103, size: 0.0191, normal_tcp: [-0.08, -0.31, -0.95]}     # the tag on the back of the wrist camera mount; size = side of its black square.
+                                              # normal_tcp: the way it faces in the tool frame, to about 10 deg (measured 2 Dec 2026): fewer wasted poses. Remove if the tag is moved
+  # the board on the table, for both cameras. `rua markers` writes it and the gripper tag as PDFs; after printing, measure a square and a marker
+  board: {charuco: [9, 6], size: 0.0289, marker: 0.021, thickness: 0.003}   # ChArUco: squares along and across, square side, marker side, what it is glued on
+  # a checkerboard instead (the wrist camera then needs table_tags): board: {chess: [9, 6], size: 0.025, thickness: 0.0}   # inner corners: one count odd, one even
+  # table_tags: {size: 0.0191}                # loose AprilTags taped flat on the table: the wrist camera's targets when the board is a checkerboard
+  offset_joints: [joint_2, joint_3, joint_4, joint_5, joint_6]   # joint zeros solved by calibrate_scene (not the first joint or the last roll: a camera cannot see those)
 
 sim:                  # the practice world (see rua_agent/simworld.py)
   seed: 0
