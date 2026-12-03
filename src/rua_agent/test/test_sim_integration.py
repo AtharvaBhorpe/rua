@@ -130,3 +130,48 @@ def test_swivel_turns_a_joint_and_holds_the_tool():
     ep.execute(ep.plan_swivel("joint_4", 15))  # at this pose the elbow swing is mostly joint_4; joint_1 barely takes part
     assert abs(ep.observe()["q"]["joint_4"] - j4 - 15) < 2
     assert np.abs(ep.tcp() - a).max() < 0.005
+
+
+def test_calibration_finds_the_camera_the_joints_and_the_board():
+    ep.sim_setup([], targets=True)
+    before = np.array(ep.camera()["T_world_cam"])
+    r = ep.calibrate_scene(n_poses=12)
+    after = np.array(ep.camera()["T_world_cam"])
+    assert r["rms_px"] < 2.0 and r["views_used"] >= 6 and r["board_views"] > 0, r
+    assert np.linalg.norm(after[:3, 3] - before[:3, 3]) < 0.01, r
+    assert abs(r["table"]["table_z"]) < 0.003 and max(abs(d) for d in r["joint_offsets_deg"].values()) < 1.0, r
+    assert ep.check_calibration()["ok"] is not False
+    assert ep.relocalize_camera()["moved_mm"] < 5.0
+    refused(lambda: ep.calibrate_wrist(), "wrist")
+
+
+def test_a_joint_goal_for_one_joint_leaves_the_others_where_they_are():
+    q0 = ep.observe()["q"]
+    ep.execute(ep.plan_joints({"joint_1": q0["joint_1"] + 15.0}))
+    q1 = ep.observe()["q"]
+    assert abs(q1["joint_1"] - q0["joint_1"] - 15.0) < 2.0
+    assert all(abs(q1[j] - q0[j]) < 2.0 for j in q0 if j != "joint_1"), (q0, q1)
+
+
+def test_the_viewer_gets_the_arm_the_picture_and_the_newest_plan_in_one_call():
+    from rua_agent.rpc import Remote
+    p = ep.plan_named("ready")
+    v = Remote().view_state(urdf=True)
+    assert v["urdf"].lstrip().startswith("<") and set(ep.observe()["q"]) <= set(v["q"])
+    assert v["cams"]["scene"]["jpeg"][:2] == b"\xff\xd8" and v["cams"]["scene"]["depth"] is not None and v["cams"]["scene"]["T_world_cam"]
+    assert v["plan"]["id"] == p["id"] and len(v["objects"]) == 3
+
+
+def test_look_before_you_move_draws_the_grasp_and_the_plan_on_the_picture():
+    import cv2
+    o, _ = seen("red")
+    r = ep.grasps(o["id"])
+    g = r["best"]
+    assert g and g["ok"] and g["pitch"] == 90, r["message"] or r["candidates"]
+    assert np.hypot(*(np.array(g["pos"][:2]) - o["obb"]["center"][:2])) < 0.002 and g["hover"][2] > g["pos"][2] + 0.02
+    assert 30 < g["open"] <= 100 and abs(g["width"] - 0.03) < 0.006
+    plain, drawn = cv2.imread(ep.annotate("scene", objects=False)), cv2.imread(ep.annotate("scene", grasp=g, plan=ep.plan_pose(g["hover"], quat=g["quat"])))
+    assert drawn.shape == plain.shape and (cv2.absdiff(plain, drawn).max(axis=2) > 60).sum() > 400   # the boxes, the path and two pairs of jaws
+    assert cv2.imread(ep.annotate("scene", grasp=g, zoom=True)).shape[0] > 500
+    refused(lambda: ep.annotate("wrist"), "no camera")
+    assert ep.pick(o["id"], grasp=g)["holding"]

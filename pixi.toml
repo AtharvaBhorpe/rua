@@ -75,6 +75,7 @@ pyyaml = "*"
 [pypi-dependencies]
 lerobot = { version = "==0.6.1", extras = ["feetech"] }   # servo calibration (both arms)
 scipy = ">=1.11,<2"
+rerun-sdk = ">=0.44.0, <0.45"
 
 [activation.env]
 ROS_DISTRO = "jazzy"
@@ -96,7 +97,9 @@ sim-so101 = { cmd = "bash -c 'source install/setup.bash && ros2 launch so_arm101
 # --- the agent harness (needs one of the robot launches above or below running)
 practice-elrobot = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot elrobot --world sim'"   # with the practice world: boxes, a camera, jaws that hold
 serve-elrobot = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot elrobot --confirm'"   # asks before every motion; drop --confirm after gate 3
+serve-elrobot-ros = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot elrobot --world ros'"   # with the real cameras (all three running), no questions asked; to be asked before every motion: RUA_WORLD=ros pixi run serve-elrobot
 serve-so101 = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot so101_pgripper'"
+view = "bash -c 'source install/setup.bash && ros2 run rua_agent rua view'"   # the Rerun window; start it once and leave it: it follows every restart of the server
 kernel = "bash -c 'source install/setup.bash && ros2 run rua_agent rua kernel'"
 rua = "bash -c 'source install/setup.bash && ros2 run rua_agent rua \"$@\"' rua"
 sim-test = "bash -c 'source install/setup.bash && python -m pytest -v src/rua_agent/test'"
@@ -104,11 +107,22 @@ sim-test = "bash -c 'source install/setup.bash && python -m pytest -v src/rua_ag
 # --- ElRobot hardware (servos straight on the Feetech bus; no NormaCore Station)
 elrobot-calibrate = "bash -c 'python src/elrobot/elrobot_description/scripts/elrobot_calibrate.py --port ${RUA_PORT:-/dev/ttyACM0}'"
 elrobot-real-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=real read_only:=true rviz:=true usb_port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/config/elrobot/elrobot.state.yaml'", depends-on = ["build"] }
-elrobot-real = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=real usb_port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/config/elrobot/elrobot.control.yaml confirm_hardware:=MOVE_REAL_ARM octomap:=${RUA_OCTOMAP:-false} rviz:=true'", depends-on = ["build"] }
+elrobot-real = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=real usb_port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/config/elrobot/elrobot.control.yaml confirm_hardware:=MOVE_REAL_ARM octomap:=${RUA_OCTOMAP:-false} rviz:=${RUA_RVIZ:-false}'", depends-on = ["build"] }
 
 # --- SO-101 hardware: the so_arm101_pgripper workspace's own launches and calibration
 so101-real-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_description real.launch.py port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.state.yaml joint_limits_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.joint_limits.yaml read_only:=true'", depends-on = ["build"] }
 so101-real = { cmd = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_moveit_config real.launch.py port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.control.yaml joint_limits_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.joint_limits.yaml confirm_hardware:=MOVE_REAL_ARM'", depends-on = ["build"] }
+
+# --- ElRobot cameras for perception (then: RUA_WORLD=ros pixi run serve-elrobot). Lens calibrations: config/elrobot/*_camera_calibration.yaml
+elrobot-markers = "bash -c 'source install/setup.bash && ros2 run rua_agent rua markers --robot elrobot --out markers/elrobot'"   # the calibration targets to print
+elrobot-camera-scene = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config camera.launch.py camera:=scene calibration_file:=$PWD/config/elrobot/scene_camera_calibration.yaml'"
+elrobot-camera-wrist = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config camera.launch.py camera:=wrist calibration_file:=$PWD/config/elrobot/wrist_camera_calibration.yaml'"
+# the wrist camera's lens, with the printed ChArUco board (sizes as in src/rua_agent/config/elrobot.yaml); COMMIT writes config/elrobot/wrist_camera_calibration.yaml
+elrobot-wrist-intrinsics = "bash -c 'source install/setup.bash && python src/elrobot/elrobot_description/scripts/charuco_calibrator.py --pattern charuco --size 9x6 --square 0.0289 --charuco_marker_size 0.021 --aruco_dict 5x5_100 --camera_name elrobot_wrist_camera --ros-args -r image:=/elrobot/wrist_camera/image_raw -r camera/set_camera_info:=/elrobot/wrist_camera/usb_cam/set_camera_info'"
+
+# --- SO-101 cameras (the so_arm101_pgripper workspace's own launches and lens calibrations)
+so101-camera-scene = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_cameras external_camera.launch.py'"
+so101-camera-wrist = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_cameras gripper_camera.launch.py'"
 
 # --- depth camera for the planning scene (edit src/rua_agent/config/camera_extrinsics.yaml first)
 camera-oak = "bash -c 'source install/setup.bash && ros2 launch rua_agent camera.launch.py camera:=oak'"

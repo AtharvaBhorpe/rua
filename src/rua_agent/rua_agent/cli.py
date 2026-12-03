@@ -7,6 +7,8 @@
   rua reset            restart the kernel (variables are lost)
   rua stop             cancel the running motion (works while a cell is moving the arm)
   rua status           print observe() as JSON
+  rua view             the Rerun window: the arm's twin, the cameras, depth points and the scene model (waits for `rua serve`)
+  rua markers          write the calibration targets of a robot's config as PDFs to print (A4, true size)
 """
 
 import argparse
@@ -103,6 +105,23 @@ def cmd_status(a):
     print(json.dumps(rpc.Remote().observe(), indent=1))
 
 
+def cmd_view(a):
+    from .view import run
+    run(a.hz, not a.no_perceive)
+
+
+def cmd_markers(a):
+    import yaml
+    from PIL import Image
+    from .harness import Harness
+    from .perception.markers import print_sheets
+    cal = yaml.safe_load(Path(Harness._resolve_cfg(a.config or os.environ.get("RUA_CONFIG") or "so101_pgripper")).read_text())["calibration"]
+    Path(a.out).mkdir(parents=True, exist_ok=True)
+    for name, page in print_sheets(cal).items():
+        Image.fromarray(page).save(Path(a.out) / f"{name}.pdf", resolution=600)  # 600 dpi: the page comes out at its true size
+        print(Path(a.out) / f"{name}.pdf")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="rua", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -116,6 +135,8 @@ def main(argv=None):
     s = sub.add_parser("reset"); s.set_defaults(f=cmd_reset)
     s = sub.add_parser("stop"); s.set_defaults(f=cmd_stop)
     s = sub.add_parser("status"); s.set_defaults(f=cmd_status)
+    s = sub.add_parser("view"); s.add_argument("--hz", type=float, default=8.0); s.add_argument("--no-perceive", action="store_true", help="do not look at the scene again twice a second while the arm is idle"); s.set_defaults(f=cmd_view)
+    s = sub.add_parser("markers"); s.add_argument("--robot", "--config", dest="config"); s.add_argument("--out", default="markers"); s.set_defaults(f=cmd_markers)
     a = p.parse_args(argv)
     sys.exit(a.f(a) or 0)
 

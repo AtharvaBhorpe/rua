@@ -16,11 +16,15 @@ so you can look at it. `./rua stop` (from a second shell) stops a running motion
 ## Ground rules
 - The harness checks every motion: collisions through MoveIt, a workspace box and speed caps. If it
   refuses, read the message: it says what to change. Do not try to get around it.
-- Plan, look, then execute: `p = ep.plan_pose(...)`, `show(ep.preview(p))`, then `ep.execute(p)`.
+- Look before you move. Draw every plan on a fresh camera picture and look at it before you run it:
+  `p = ep.plan_pose(...)`, `show(ep.annotate("scene", plan=p))`, then `ep.execute(p)`. Before a pick:
+  `g = ep.grasps(id)["best"]`, `show(ep.annotate("scene", grasp=g, zoom=True))`. If a box is not on its
+  object, a jaw pad would land on something, or the jaws drawn "now" are not on the real jaws, fix the
+  model (or run `ep.check_calibration()`) before anything moves.
   A plan runs once. It is refused if the arm moved or you changed the scene since you made it.
 - MoveIt only avoids what is in the scene model. The harness looks through the scene camera before
   and after every motion and keeps the model up to date, but it can miss things (thin, black, shiny,
-  hidden) and mis-measure them. `show(ep.view())` draws the model on the camera picture: check it
+  hidden) and mis-measure them. `show(ep.annotate("scene"))` draws the model on the camera picture: check it
   before you move near anything, and correct it with `segment`, `define_object`, `forget_object`.
 - Go slowly near objects (`speed=0.1`). Use straight lines (`plan_line`, `nudge`) for the last few cm.
 
@@ -42,7 +46,8 @@ Robot and scene (`ep`):
 | `ep.observe()` | `q` (deg), `gripper` (% open), `jaw_opening_m`, `tcp` {pos, quat, approach, jaw_yaw_deg}, `held`, `objects`, `workspace`, `joint_limits`, `named_poses`, `notes` |
 | `ep.objects()` / `ep.obj(id)` / `ep.find(label, color, state)` | the scene model: `id, label, color, obb {center, size [long, short, height], yaw_deg}, aabb, top, state (visible/hidden/held), source (perception/agent), on, note` |
 | `ep.reperceive()` | look again now, return `objects()` |
-| `ep.view()` | PNG path: the camera picture with the model's boxes and ids drawn on it |
+| `ep.annotate(cam="scene", plan=None, grasp=None, grasps=[], points=[], zoom=None)` | PNG path: a fresh picture from `"scene"`, `"overhead"` or `"wrist"` with the object boxes (id, label, height), the workspace, the base axes and the jaws "now" drawn on it; plus a plan's path and end jaws, a grasp's "hover" and "grasp" jaws, grasp candidates g0, g1, ..., your points. `zoom=True` (or an id, or `[x, y, z]`): a 3x close-up |
+| `ep.grasps(id)` | grasp proposals, checked for reach and collisions: `best`, `feasible`, `candidates` (each: `pos`, `quat`, `hover`, `open`, `pitch`, `yaw_deg`, `width`, `ok`, `notes`) and a `message` when none works |
 | `ep.rgb("scene")`, `ep.depth("scene")`, `ep.height_map("scene")`, `ep.camera("scene")` | the picture (BGR array), depth (m), height above the table (m), and the camera's K, dist, size, T_world_cam |
 | `ep.segment("scene", u, v, label=None)` | add the object under a pixel, as a box on the table (for what perception missed) |
 | `ep.define_object(obb={"center", "size", "yaw_deg"} or aabb=[[lo],[hi]], label, shape="box", replace=[ids], id=None)` | add an object from numbers (a 2-value centre stands it on the table) |
@@ -58,6 +63,9 @@ Robot and scene (`ep`):
 | `ep.allow_touch(id)` | let the jaws touch `id` (needed before closing around it) |
 | `ep.attach(id)` / `ep.detach()` | the object now moves with the gripper / is released where it is |
 | `ep.stop()` | cancel motion |
+| `ep.check_calibration()` | is the scene camera still where calibration put it? Compares the gripper tag in the model and in the picture (no motion) |
+| `ep.relocalize_camera()` | the tripod was bumped: find the camera again from the table board (no motion; the board must be uncovered) |
+| `ep.calibrate_scene()`, `ep.calibrate_depth()`, `ep.calibrate_wrist()` | full calibration; **scene and wrist move the arm for minutes**: only when the operator asks |
 
 Skills, written in plain Python on top of these (read `src/rua_agent/rua_agent/sdk.py`, then copy
 and improve them): `ep.move_to(pos, ...)`, `ep.home()`, `ep.nudge(dx, dy, dz)` (at most 3 cm),
@@ -69,12 +77,10 @@ Speed is a fraction of the joint speed limits: 0.3 by default, at most 0.5.
 
 ## A typical pick
 ```python
-show(ep.view())                                   # is the model right?
+show(ep.annotate("scene"))                        # is the model right? are the jaws "now" on the real jaws?
 o = ep.find(color="red")[0]
-c, (l, w, h) = o["obb"]["center"], o["obb"]["size"]
-p = ep.plan_pose([c[0], c[1], h + 0.04], yaw_deg=rh.top_down_yaw(o)); show(ep.preview(p), "hover"); ep.execute(p)
-ep.gripper("open"); ep.allow_touch(o["id"])
-ep.execute(ep.plan_line([c[0], c[1], 0.6 * h], speed=0.1))   # keeps the jaw yaw it has
-if ep.gripper("close")["stalled"]: ep.attach(o["id"])
-ep.execute(ep.plan_line([c[0], c[1], h + 0.04]))
+g = ep.grasps(o["id"])["best"]                    # None: read ["message"], it says why
+show(ep.annotate("scene", grasp=g, zoom=True))    # the jaws at "hover" and "grasp": do the pads straddle it, clear of its neighbours?
+r = ep.pick(o["id"], grasp=g)                     # hover, open, straight in, close, attach, straight out
+p = ep.plan_pose([0.20, -0.10, 0.12]); show(ep.annotate("scene", plan=p)); ep.execute(p)   # every other move: draw the plan, look, run
 ```

@@ -10,9 +10,9 @@ import numpy as np
 
 from .rpc import Remote
 
-PRIMITIVES = ["observe", "objects", "reperceive", "segment", "define_object", "forget_object", "rgb", "depth", "height_map", "camera", "view",
+PRIMITIVES = ["observe", "objects", "reperceive", "segment", "define_object", "forget_object", "rgb", "depth", "height_map", "camera", "view", "annotate", "grasps",
               "allow_touch", "attach", "detach", "ik", "plan_pose", "plan_joints", "plan_named", "plan_line", "plan_swivel", "preview", "execute", "gripper",
-              "stop", "sim_setup", "sim_truth"]
+              "stop", "sim_setup", "sim_truth", "calibrate_scene", "calibrate_depth", "calibrate_wrist", "relocalize_camera", "check_calibration"]
 NUDGE_MAX = 0.03
 
 
@@ -67,41 +67,29 @@ class Episode:
         t = self.observe()["tcp"]
         return self.execute(self.plan_line((np.array(t["pos"]) + d).tolist(), quat=t["quat"], speed=speed))
 
-    def pick(self, ref, hover=0.05, grasp_height=None, speed=None, pitch_deg=90.0):
-        """Top-down pick: hover above, open, descend in a straight line, close, attach, lift.
-        grasp_height: tool height above the object's bottom (default: 60% of its height, at most 2.5 cm).
+    def pick(self, ref, grasp=None, speed=None):
+        """Pick with a planned grasp (default: grasps(ref)["best"]): to the hover pose, open, straight in, close, attach,
+        straight back out. Look first: show(ep.annotate("scene", grasp=g, zoom=True)).
         Returns {"holding": bool, ...}: holding is False when the jaws closed on nothing."""
         o = self.obj(ref)
-        c, (l, w, h), yaw = np.array(o["obb"]["center"]), o["obb"]["size"], o["obb"]["yaw_deg"]
-        if w > self.observe()["jaw_max_m"] - 0.004:
-            raise HarnessError(f"'{o['id']}' is {w * 100:.1f} cm across its narrow side: too wide for the jaws")
-        bottom = c[2] - h / 2
-        gh = grasp_height if grasp_height is not None else min(0.6 * h, 0.025)
-        at, err = [c[0], c[1], bottom + gh], None
-        plan = None
-        # straight down only reaches low and close in, and the IK solver is a random search: hover lower, and
-        # try the jaws turned half a turn (the same grasp), before giving up
-        for hv, turn in ((hover, 90.0), (hover, -90.0), (0.035, 90.0), (0.035, -90.0), (0.025, 90.0), (0.025, -90.0)):
-            above = [c[0], c[1], bottom + h + hv]
-            try:
-                plan = self.plan_pose(above, pitch_deg=pitch_deg, yaw_deg=yaw + turn, speed=speed)  # jaws close across the narrow side
-                break
-            except HarnessError as e:
-                err = e
-        if plan is None:
-            raise err
-        self.execute(plan)
-        self.gripper("open")
+        g = grasp
+        if g is None:
+            r = self.grasps(o["id"])
+            g = r["best"]
+            if g is None:
+                raise HarnessError(f"'{o['id']}': {r['message']}")
+        self.execute(self.plan_pose(g["hover"], quat=g["quat"], speed=speed))
+        self.gripper(g["open"])
         self.allow_touch(o["id"], True)
-        self.execute(self.plan_line(at, pitch_deg=pitch_deg, speed=speed))  # straight down, keeping the jaw orientation reached at the hover
-        g = self.gripper("close")
-        if not g["stalled"]:  # the jaws met: nothing between them
+        self.execute(self.plan_line(g["pos"], quat=g["quat"], speed=speed))  # straight in along the approach
+        r = self.gripper("close")
+        if not r["stalled"]:  # the jaws met: nothing between them
             self.gripper("open")
-            self.execute(self.plan_line(above, pitch_deg=pitch_deg, speed=speed))
-            return {"holding": False, "id": o["id"], "gripper": g, "why": "the jaws closed fully: the object was not between them"}
+            self.execute(self.plan_line(g["hover"], quat=g["quat"], speed=speed))
+            return {"holding": False, "id": o["id"], "gripper": r, "grasp": g, "why": "the jaws closed fully: the object was not between them"}
         self.attach(o["id"])
-        self.execute(self.plan_line(above, pitch_deg=pitch_deg, speed=speed))
-        return {"holding": True, "id": o["id"], "gripper": g, "held": self.observe()["held"]}
+        self.execute(self.plan_line(g["hover"], quat=g["quat"], speed=speed))
+        return {"holding": True, "id": o["id"], "gripper": r, "grasp": g, "held": self.observe()["held"]}
 
     def place(self, pos, hover=0.05, speed=None, yaw_deg=None, pitch_deg=90.0):
         """Top-down place of the held object so its bottom rests at height pos[2] (default: the table)."""

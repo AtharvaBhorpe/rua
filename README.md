@@ -54,8 +54,8 @@ Run each command in its own terminal:
 pixi run sim-elrobot        # or: pixi run sim-so101
 pixi run serve-elrobot      # or: pixi run serve-so101
 pixi run kernel
-cd agent && ./rua py 'print(ep.observe()["tcp"]); ep.home(); show(ep.view())'
-pixi run sim-test           # 9 end-to-end checks: pick and place, refusals, stale plans
+cd agent && ./rua py 'print(ep.observe()["tcp"]); ep.home(); show(ep.annotate("scene"))'
+pixi run sim-test           # 12 end-to-end checks: pick and place, refusals, stale plans, calibration, look before you move
 ```
 
 Then start `claude` in `agent/`. `agent/CLAUDE.md` teaches it the SDK.
@@ -83,6 +83,109 @@ Feetech driver, the MoveIt config, Servo, the cameras and the calibration. Run
 `pixi run so101-real-rviz` and then `pixi run so101-real` (both read `RUA_PORT`), followed by
 `pixi run serve-so101`.
 
+## Cameras and perception on the real arm
+
+`rua serve --world ros` (or `RUA_WORLD=ros pixi run serve-elrobot`) reads the scene camera from the
+topics in the robot's yaml (`perception.scene`). The ElRobot's is the RealSense D435
+(`pixi run camera-d435`), with `depth_topic` its depth aligned to colour. Its overhead UGREEN webcam
+(`perception.overhead`, `pixi run elrobot-camera-scene`) is for calibration only: `calibrate_scene`
+watches the gripper tag with it and then places the D435 from the board, which both must see. The
+SO-101's scene camera is the webcam. A webcam has no depth, so heights come from the
+outlines. `perception.wrist` adds the wrist camera as `ep.rgb("wrist")`.
+
+Each arm has its own camera launches, topics and lens calibration files; neither reads the other's:
+
+| | ElRobot | SO-101 |
+|---|---|---|
+| scene webcam | `pixi run elrobot-camera-scene` | `pixi run so101-camera-scene` |
+| wrist camera | `pixi run elrobot-camera-wrist` | `pixi run so101-camera-wrist` |
+| topics | `/elrobot/scene_camera`, `/elrobot/wrist_camera` | `/external_camera`, `/gripper_camera` |
+| lens calibrations | `config/elrobot/*_camera_calibration.yaml` | in the `so_arm101_pgripper` workspace |
+
+To recalibrate the ElRobot's wrist camera lens: with `elrobot-camera-wrist` running, run
+`pixi run elrobot-wrist-intrinsics` and show it the printed ChArUco board all over the picture;
+COMMIT overwrites `config/elrobot/wrist_camera_calibration.yaml`, then restart the harness.
+`perception.wrist` is on in `src/rua_agent/config/elrobot.yaml`, so with `--world ros` the wrist
+camera must be running before the harness starts. The same webcam serves both arms, so
+`config/elrobot/scene_camera_calibration.yaml` starts as a copy of the SO-101 workspace's.
+
+Until the scene camera is calibrated the harness starts without perception and says so.
+
+## Look before you move
+
+As in so101-amp, the agent draws what it is about to do on a fresh camera picture and looks at it
+first. `ep.annotate(cam, plan=p)` draws the plan's path and the jaws at its end; `ep.grasps(id)`
+proposes grasps checked with MoveIt for reach and collisions, and `ep.annotate(cam, grasp=g, zoom=True)`
+draws the jaws at "hover" and "grasp" in a 3x close-up. Every picture also carries the object boxes
+with id, label and height, the workspace, the base axes, and the jaws where the model thinks they
+are "now": if those are not on the real jaws, the calibration is off by that much. `ep.pick(id)` uses
+the best proposed grasp. `ep.place` still assumes a top-down grasp.
+
+## The Rerun viewer
+
+```bash
+pixi run view        # once; leave the window open
+```
+
+One window on the harness, laid out as in so101-amp. It polls the harness server (8 Hz) and never
+touches the arm or the cameras itself. The window outlives `rua view` and the server: when the
+server restarts, the viewer waits, reconnects and starts the picture afresh in the same window.
+
+- **Scene camera with the model drawn on it:** object boxes, the newest plan and the recent tool path.
+- **Wrist and overhead cameras**, drawn on the same way. The overhead view outlines the tags it sees.
+  Until `calibrate_wrist` has run, the wrist camera is placed by the URDF's mount.
+- **The scene model in 3D:** the arm's twin from its URDF, object boxes (green: from the camera,
+  yellow: added by the agent, orange: held), and the plan with the jaws drawn at every step.
+- **Obstacle map from above** in millimetres, **live depth points**, and a **table of the objects**
+  with the waiting plan and the last motion.
+
+While nothing else is running, the viewer also makes the harness look at the scene again twice a
+second (`rua view --no-perceive` turns that off). `pixi run elrobot-real` no longer opens RViz;
+`RUA_RVIZ=true pixi run elrobot-real` brings it back.
+
+Rerun's own MCP server (`rerun mcp`) works with the window; `scripts/rerun_mcp.py` is a small client
+that takes screenshots of it: `pixi run python scripts/rerun_mcp.py call viewer_save_screenshot '{"file_path": "/tmp/view.png"}'`.
+
+## Calibration
+
+The workflow of [so101-amp](https://github.com/AtharvaBhorpe/so101-amp/blob/main/docs/calibration.md),
+with every move planned by MoveIt. Run each step from the kernel, for example
+`./rua py --timeout 900 'print(ep.calibrate_scene())'`. Results are saved in
+`~/.rua/calib/<robot>/`; back that folder up before redoing a step.
+
+**Targets** (sizes and ids go in the robot's yaml under `calibration`; measure them with a ruler):
+
+- one AprilTag 25h9 (or ArUco 4x4) stuck flat on the back of the wrist camera mount, on the
+  gripper body and not on a jaw;
+- a ChArUco board glued flat on something stiff and taped to the table in the camera's view. It
+  serves the scene camera, relocalizing and the wrist camera, and works when the arm covers part
+  of it. A checkerboard works for the scene camera too, but the wrist camera then needs 8 to 12
+  loose tags taped flat around the workspace (`table_tags`).
+
+`pixi run elrobot-markers` writes `markers/elrobot/board.pdf` and `gripper_tag.pdf` from the ElRobot's
+config (for the SO-101: `pixi run rua markers --robot so101_pgripper --out markers/so101`). Print
+them on A4 at 100 % ("actual size", never "fit to page"), check the 100 mm bar with a ruler, and
+put the measured square and marker sizes in the config if they differ.
+
+| step | call | moves the arm | finds |
+|---|---|---|---|
+| motors | `pixi run elrobot-calibrate` | by hand | servo zeros and ranges |
+| scene | `ep.calibrate_scene()` | yes, about 30 poses | the camera's pose, the joint zero offsets, the table plane |
+| depth | `ep.calibrate_depth()` | no | what stereo depth reads too far on the bare table (depth cameras only) |
+| wrist | `ep.calibrate_wrist()` | yes, about 20 poses | the wrist camera's mount |
+| check | `ep.check_calibration()` | no | the model's gripper tag against the camera's, in pixels and mm |
+| tripod bumped | `ep.relocalize_camera()` | no | the camera again, from one picture of the board |
+
+`calibrate_scene` reports the joint offsets it solved. The harness uses them for what it sees, but
+MoveIt still moves by the encoders. If one is over a degree, fold it into the servo zero as the
+report says (`center_tick` in `config/elrobot/elrobot.*.yaml`), restart the arm and calibrate again.
+
+Perception takes anything on the table for an object, the board and loose tags included: cover or
+remove them after calibrating, and uncover the board to relocalize.
+
+Try it without an arm: `ep.sim_setup([], targets=True)` puts a marker board and a gripper marker
+in the practice world, and `calibrate_scene`, `check_calibration` and `relocalize_camera` run there.
+
 ## Depth camera (OAK-D Lite now, RealSense D435 later)
 
 1. Measure where the camera is and enter it in `src/rua_agent/config/camera_extrinsics.yaml`.
@@ -104,14 +207,15 @@ To check the extrinsics, look in RViz: the table's points should lie at z = 0.
 
 ## Known gaps
 
-- **Real hardware is untested.** The ElRobot driver path runs on the same Feetech STS plugin as
-  the SO-101, but nothing has run on a real ElRobot yet. That plugin refuses servos that don't report
-  as STS series. If your 12 V ST3215s report a different model number, that check is the first
-  thing to look at.
-- **No perception yet.** The agent registers objects itself. The depth camera only provides
-  unlabeled obstacles. so101-amp's perception (SAM3, `segment`) is the next thing to port.
-- **Previews are drawings of the plan, not camera overlays.** Overlays need the camera extrinsics
-  first.
+- **The real calibration is not yet good enough to pick with.** `calibrate_scene` has run once on
+  the real ElRobot (24 views, 4.9 px). Afterwards the fingertip measured 2 to 3 cm below where the
+  model put it. `calibrate_depth` and `calibrate_wrist` have not run on real hardware, and nothing
+  here has run on a real SO-101.
+- **Solved joint offsets are not applied to motion.** The harness uses them for what it sees;
+  MoveIt still moves by the encoders until they are folded into the servo zeros.
+- **`ep.place` assumes a top-down grasp.** A pick at a tilted pitch followed by a place will be off.
+- **The OctoMap camera pose is separate.** `camera_extrinsics.yaml` is still measured by hand and
+  is not updated by `calibrate_scene`.
 - **MoveIt Servo (live jogging) is not exposed to the agent.**
 
 ## Licences
