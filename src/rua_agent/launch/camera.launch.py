@@ -33,10 +33,10 @@ def _setup(context):
         return [
             IncludeLaunchDescription(PythonLaunchDescriptionSource(launch), launch_arguments={
                 "camera_namespace": "camera", "camera_name": "camera", "pointcloud.enable": "true",
-                "align_depth.enable": "true"}.items()),
+                "align_depth.enable": "true", "tf_prefix": "d435_"}.items()),  # the arm's URDF has its own camera_link
             Node(package="tf2_ros", executable="static_transform_publisher",
                  arguments=["--x", e["x"], "--y", e["y"], "--z", e["z"], "--roll", e["roll"], "--pitch", e["pitch"],
-                            "--yaw", e["yaw"], "--frame-id", "world", "--child-frame-id", "camera_link"]),
+                            "--yaw", e["yaw"], "--frame-id", "world", "--child-frame-id", "d435_camera_link"]),
         ]
     raise RuntimeError("camera must be oak or d435")
 
