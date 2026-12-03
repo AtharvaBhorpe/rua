@@ -22,7 +22,7 @@ as part of the work, not afterwards.
   measurements (calibration fit, hover test, pick trials) go in the same file with the date.
 - **Pictures in everything.** Save them to `docs/images/` as JPEG, at most 1280 wide: `ep.annotate`
   pictures, Rerun screenshots (`scripts/rerun_mcp.py call viewer_save_screenshot ...`), camera
-  frames. Look at a picture before you put it in: no faces.
+  frames, photos of the setup. Photos with people in them are fine: the user says which to take out.
 - **Record the Rerun window.** Before a real-arm run, a benchmark or a demo, run
   `scripts/record_view.sh start <label>` and `stop` afterwards (it records the monitor the window is
   on into `recordings/`, which is not in git). If it says the window is not showing, ask the user to
