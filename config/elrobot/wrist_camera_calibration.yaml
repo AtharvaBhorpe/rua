@@ -1,0 +1,28 @@
+image_width: 1280
+image_height: 720
+camera_name: elrobot_wrist_camera
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [799.28014372919267, 0, 632.33811970748889, 0, 796.11272231862779, 334.13478617189099, 0, 0, 1]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [-0.44498796173386224, 0.2523529188409957, 0.0047471577087178701, -0.00033573270360962422, -0.083721187739422998]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [799.28014372919267, 0, 632.33811970748889, 0, 0, 796.11272231862779, 334.13478617189099, 0, 0, 0, 1, 0]
+binning_x: 0
+binning_y: 0
+roi:
+  x_offset: 0
+  y_offset: 0
+  height: 0
+  width: 0
+  do_rectify: false
