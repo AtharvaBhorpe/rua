@@ -1,0 +1,124 @@
+# How RUA works, from first principles
+
+One section per feature: the problem, the idea, and where the code is. History and decisions
+are in [timeline.md](timeline.md); measurements in [benchmarks.md](benchmarks.md).
+
+## 1. An agent that writes code, behind one safe door
+
+**Problem.** A language model that moves an arm one tool call at a time is slow, and a model that
+can publish to the motors directly can break things.
+
+**Idea.** The agent writes ordinary Python in a persistent kernel (`./rua py '...'`). Its code can
+loop, compute and check, so one turn can do a whole pick. The kernel runs with ROS discovery off:
+the only way to the arm is the harness server, and the harness only moves the arm along plans
+that MoveIt has checked against the scene. On top it enforces its own policy: a workspace box, a
+tool speed cap, and a plan runs once, only while the arm and scene are as they were when it was made.
+
+Code: `rua_agent/harness.py`, `rpc.py`, `kernel.py`, `sdk.py`.
+
+## 2. The scene model
+
+**Problem.** MoveIt avoids only what it has been told about, and an agent needs stable names for
+things.
+
+**Idea.** One store of objects, each an upright box with an id that survives being hidden, pushed
+or carried. Boxes come from the camera (colour blobs, things standing up in the depth image,
+segmenter masks) or from the agent (`segment`, `define_object`). Depth is used only for an
+object's height against the table beside it, because stereo depth on a plain table is wrong by up
+to a centimetre while the outline in the colour picture is good to a few millimetres. The store is
+mirrored into MoveIt's planning scene, and the harness looks before and after every motion.
+
+Code: `rua_agent/scene.py`, `perception/boxes.py`.
+
+## 3. Where is the camera? Calibration from a tag on the gripper
+
+**Problem.** A pixel only becomes a point on the table if the camera's pose in the robot's frame
+is known to a few millimetres. A ruler does not get there.
+
+**Idea.** Stick one tag on the gripper and show it to the camera at many arm poses. For each
+pose `i` there are two ways round the same loop:
+
+```
+base --(arm, from the joint angles: G_i)--> tool --(unknown: Z)--> tag
+base --(unknown: Y)--> camera --(seen in the picture: C_i)--> tag
+so   G_i Z = Y C_i   for every pose
+```
+
+`Y` is the camera's pose and `Z` is where the tag sits on the gripper; neither needs measuring.
+Two poses give `G_j^-1 G_i Z = Z C_j^-1 C_i`, the classic `A X = X B`, solved in closed form
+(Park and Martin) for a first guess. Then every unknown is refined together so the tag's corners
+land on the pixels where they were seen (bundle adjustment).
+
+**Joint zeros come out of the same data.** If a joint reads half a degree off, the tag is not
+where the arm model says, in a way that varies with the pose, so each joint's offset can be added
+to the unknowns. Two cannot be seen: an offset of the first joint only turns the whole robot
+frame, and an offset of the last roll only turns the tag. They are held at zero.
+
+**The table.** A board lying on the table is seen in the same pictures. Its pose gives the
+table's height and tilt, and afterwards finds the camera again from one picture if the tripod is
+bumped (`relocalize_camera`), or places a second camera that sees the board.
+
+**Aiming.** Random 7-joint poses rarely turn the tag towards the camera. After four sightings a
+rough camera position is fitted, and the next poses are chosen to face it.
+
+Code: `rua_agent/calibration.py` (procedures), `perception/solve.py` (maths), `perception/markers.py`.
+
+## 4. The ChArUco board and the lens
+
+**Problem.** A plain checkerboard must be seen whole and looks the same turned half a turn. The
+arm covers it, and a wrist camera close up never sees all of it.
+
+**Idea.** A ChArUco board is a checkerboard with a small coded marker in every white square. Any
+visible part identifies its own corners, so a half-covered board still gives a pose, and the
+chessboard corners keep their sub-pixel accuracy. The same board calibrates a camera's lens:
+many views of known corners give the focal length, centre and distortion.
+
+Measure the printed board. Ours came out 4 % small, which would have scaled every distance.
+
+Code: `perception/markers.py`, `elrobot_description/scripts/charuco_calibrator.py`, `rua markers`.
+
+## 5. Look before you move
+
+**Problem.** A plan that is valid in the model can still be wrong in the world: the box is not
+quite on the object, a jaw pad lands on a neighbour, or the calibration has drifted. Numbers hide
+this; a picture shows it, and vision models read pictures well.
+
+**Idea.** Draw the model on a fresh camera picture and make the agent look before every move.
+`ep.annotate` projects 3D things through the calibrated camera: the object boxes with id, colour
+and height, the workspace, the base axes, a plan's path, and the jaws as two pads. The jaws drawn
+"now" are a free calibration check: if they are not on the real jaws, everything else in the
+picture is off by the same amount.
+
+`ep.grasps(id)` proposes where to hold an object. For each side the jaws could close across, and
+for approach angles from straight down to leaning, it asks MoveIt whether the tool reaches the
+grasp pose and a hover pose 6 cm back along the approach without touching anything but the object
+itself. The best proposal is drawn as yellow jaws at "hover" and orange jaws at "grasp".
+
+![Hover and grasp jaws drawn on the picture, 3x close-up](images/annotate_zoom.jpg)
+
+Code: `rua_agent/assist.py`, the `Drawer` in `render.py`, `sdk.py` (`pick`).
+
+## 6. The Rerun viewer
+
+**Problem.** Watching a session needed RViz, opened anew at every launch, with camera displays
+added by hand, and it cannot draw the model on a picture.
+
+**Idea.** A separate process polls the harness eight times a second for one snapshot (joint
+angles, objects, newest plan and grasp, pictures) and logs it to a Rerun window: the arm's twin
+from its URDF, the cameras as pinholes so 3D things project onto their pictures, depth as points.
+It only reads, so it cannot disturb the arm. The window is its own process: it outlives the viewer
+and the server, and the picture starts afresh when a server comes back.
+
+Code: `rua_agent/view.py`, `Harness.view_state`, `scripts/rerun_mcp.py` (screenshots).
+
+## 7. Servo protection and the stall watchdog
+
+**Problem.** A blocked joint must stop pushing, but a normal lift must not be mistaken for one.
+
+**Idea.** Two layers. The servo itself drops to 20 % torque after 2 s above its overload
+threshold. The trajectory controller aborts a move when a joint falls 0.3 rad behind. The servos
+shipped with the threshold at 25 % of full load; lifting the outstretched arm takes about 33 %,
+so the shoulder protected itself in the middle of ordinary lifts. The lifting joints now use 60 %,
+still under their 70 % torque cap, so a real jam trips both layers.
+
+Code: `config/elrobot/elrobot.control.yaml`, `elrobot_moveit_config/config/ros2_controllers.yaml`.
