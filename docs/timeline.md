@@ -79,6 +79,8 @@ trust the agent's code to be careful. A guard against mistakes, not a security b
 | False self-collisions between parts one joint apart | those pairs are no longer checked |
 | `RUA_PORT=/dev/ttyACM1` crashed the harness (it also read it as its TCP port) | TCP port renamed `RUA_SERVER_PORT` |
 
+![Where things stood on the evening of 1 Dec: what was waiting at the arm, and what was left to build](images/plan_1dec.jpg)
+
 ## 2 December: cameras, calibration, a viewer, and looking before moving (PR #8)
 
 ### What was built
@@ -90,6 +92,12 @@ trust the agent's code to be careful. A guard against mistakes, not a security b
 5. **Look before you move**: `ep.annotate`, `ep.grasps`, and a `pick` that uses the planned grasp.
 
 ![The setup from the overhead camera: arm, ChArUco board, D435 on its tripod](images/setup_overhead.jpg)
+
+![The overhead camera's first view of the table](images/overhead_first_view.jpg)
+
+![The wrist camera's first picture: the D435 on its tripod, the board, the fingertips](images/wrist_first_view.jpg)
+
+![The D435's view of the ChArUco board, 37 cm away](images/d435_board_view.jpg)
 
 ### Decisions
 
@@ -123,6 +131,12 @@ trust the agent's code to be careful. A guard against mistakes, not a security b
 | 3 Dec, 00:02 | The arm's driver lost the bus again | the USB hub shared by the serial adapter and two cameras dropped off and reconnected | open: give the serial adapter its own laptop port |
 | 3 Dec, 00:04 | A test cleanup command killed the real arm's launch | it matched on `rviz:=false`, which the real launch also carried | test processes are now run in their own process group and killed by group |
 
+![ROS's lens calibrator crashing on CALIBRATE with 49 samples collected](images/calibrator_crash.jpg)
+
+![A hand on the table, seen by the overhead camera just before a requested run: the run was not started](images/hand_in_reach.jpg)
+
+![Putting the D435 back after the arm knocked it](images/d435_put_back.jpg)
+
 ![The shoulder stalled on the way up from the hover test and the gripper came down on the board](images/stall_after_hover.jpg)
 
 The stall, as logged from the shoulder servo during a lift of the shoulder alone: it lifts for
@@ -136,6 +150,10 @@ position control itself was tracking; the flat current is the servo limiting its
 
 ![The gripper tag (AprilTag 25h9, id 3) seen by the overhead camera](images/gripper_tag.jpg)
 
+![The tag as first mounted: seen almost edge-on, and unreadable](images/tag_zoom.jpg)
+
+![All five processes up before the run: wrist camera, overhead camera, D435, harness server, kernel](images/terminals_all_up.jpg)
+
 | | result |
 |---|---|
 | tag views used | 24, from 39 moves |
@@ -148,7 +166,11 @@ position control itself was tracking; the flat current is the servo limiting its
 and the wrist camera, which sees both the fingertips and the board, measured where the tip really
 was.
 
+![The arm at the hover pose, from the overhead camera](images/hover_overhead.jpg)
+
 ![The wrist camera's view at the hover pose: fingertips over the board](images/hover_wrist_view.jpg)
+
+![The same moment from the D435: colour, brightened, and its depth](images/depth_at_hover.jpg)
 
 | fingertip against the joint angles | |
 |---|---|
@@ -163,6 +185,8 @@ of printed parts, backlash and flex under gravity, and a calibration that only c
 set of poses.
 
 ### The viewer and the annotated pictures
+
+![Before: RViz, with the two camera panels added by hand after every launch](images/rviz_before_rerun.jpg)
 
 ![The Rerun viewer after a server restart](images/rerun_viewer.jpg)
 
