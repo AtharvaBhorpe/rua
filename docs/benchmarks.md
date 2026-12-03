@@ -1,0 +1,125 @@
+# Benchmarks
+
+What we measure, how to repeat it, and every result so far. The rule: run the practice-world
+benchmark before and after any change to perception, planning or the skills, and write down real-arm
+measurements the day they are taken. Raw rows are in [benchmarks/results.jsonl](benchmarks/results.jsonl).
+
+## The practice-world benchmark
+
+```bash
+pixi run sim-elrobot                                   # the mock arm and MoveIt
+ros2 run rua_agent rua serve --robot elrobot --world sim --truth
+python scripts/bench.py --trials 12 --note "what changed"
+```
+
+Each trial lays out three random boxes within the arm's top-down reach, looks, picks one with
+`pick_verified` and places it on a random free spot with `place_verified`. The seed is fixed, so two
+code versions face the same twelve layouts. It scores:
+
+- **found all:** the look found all three boxes;
+- **picked:** `pick_verified` reported success;
+- **placed:** the box really ended within 15 mm of the target (from the practice world's ground truth);
+- **place error:** median distance from the target, over the placed trials;
+- **time per trial:** median, pick and place together.
+
+### Results
+
+| when | commit | what | found all | picked | placed | place error | time per trial |
+|---|---|---|---|---|---|---|---|
+| 3 Dec 06:39 | `9852a2f` | main before PR #8: `pick` tries fixed hover heights and jaw turns | 9 / 12 | 12 / 12 | 9 / 12 | 4.2 mm | 27 s |
+| 3 Dec 06:33 | `660caae` | PR #8: `pick` uses the grasp planner (`ep.grasps`) | 9 / 12 | 12 / 12 | 9 / 12 | 3.0 mm | 33 s |
+
+**What this says.** The grasp planner did not raise the success rate here: both versions fail the
+same three trials, and the planner costs about 6 s more per trial for its reach and collision
+checks. The placement error is slightly lower (3.0 against 4.2 mm), which twelve trials cannot
+separate from chance. The practice world's boxes stand apart on a clear table, where the old
+fixed-pose pick already works; the planner's checks are for neighbours and awkward reach, which
+this benchmark does not yet contain.
+
+**Where the failures come from, in both versions:**
+
+| trials | what happened | cause |
+|---|---|---|
+| 5, 10 | the look missed one of the three boxes, the wrong box was picked, and the target box stayed where it was (81 and 169 mm off) | perception |
+| 4 | one box missed by the look, but not the one to pick: still placed | perception |
+| 7 | the place target at x 0.15, y 0.13 has no straight-down pose | `place` only tries straight down |
+
+So the next gains in this benchmark are in perception (3 of 12 looks miss a box) and in `place`
+trying other approach angles, not in grasping.
+
+**Still to add:** layouts with boxes close together, the agent in the loop with and without
+`annotate` pictures (the look-before-you-move claim is not measured yet), and the same trials on
+the real arm.
+
+## One-off measurements
+
+### Calibration in the practice world (2 Dec)
+
+The practice world can hide an error in each joint's zero. With 1.5 degrees hidden:
+
+| | before `calibrate_scene` | after |
+|---|---|---|
+| tool position error, median over 548 poses | 8.8 mm | 1.4 mm |
+| solved joint offsets against the hidden ones (joints 2 to 6) | | within 0.1 degree |
+| camera position error | | 4.0 mm (the first joint's hidden 0.3 degrees turns the whole frame) |
+| tag seen | 3 of 13 random poses | 24 of 33 with aiming |
+
+With the overhead camera watching the tag and the scene camera placed from the board: both
+cameras within 3 mm, 24 tag views in 25 poses.
+
+### Calibration on the real ElRobot (2 Dec, 23:05)
+
+| | result |
+|---|---|
+| tag views used / moves | 24 / 39 |
+| tag fit | 4.9 px, about 2.6 mm (so101-amp reached 2.4 px at a lower resolution) |
+| board fit, overhead and scene cameras | 0.34 px (0.2 mm) and 0.60 px (0.3 mm) |
+| table height, tilt | -1.5 mm, 1.4 degrees |
+| D435 height map over the table | median 1.5 mm, 10th to 90th percentile -6.0 to 5.1 mm |
+
+Hover test, 6 cm above the board's centre, fingertip measured by the wrist camera against the
+board:
+
+| fingertip against the joint angles | measured | predicted by the solved offsets |
+|---|---|---|
+| forward | 14 to 20 mm short | 9 mm |
+| sideways | 11 mm | 8 mm |
+| height | 19 to 29 mm low | 10 to 12 mm |
+
+![The fingertip against two predictions at the hover pose: red from the joint angles, green with the solved offsets](images/hover_marks.jpg)
+
+### Lens calibration, ElRobot wrist camera (2 Dec)
+
+69 samples of the ChArUco board. Checked afterwards against the board: 0.2 to 0.3 px on live views
+with 9 corners at 54 cm; 0.86 px (worst 1.8) on one view with 21 corners. Not yet proven at the
+picture's edges.
+
+### Cameras on USB 2 (2 Dec)
+
+| D435 setting | colour | aligned depth |
+|---|---|---|
+| driver defaults, 640x480 | 13 fps | 2.6 fps |
+| 640x480 at 15 fps, set by hand | 15 fps | 10.5 fps |
+| 1280x720 colour at 6 fps, depth 640x480 | 4.7 fps | 1.9 fps |
+
+![The D435's colour, depth and overlay of the arm](images/d435_colour_depth.jpg)
+
+### Shoulder servo during a lift (2 Dec, 23:21)
+
+| time | shoulder | motor current | lag behind the trajectory |
+|---|---|---|---|
+| 0 to 2 s | starts lifting | up to 42 mA | under 1 degree |
+| 3 to 5 s | lifting | 157 to 205 mA | about 1 degree |
+| 6 s on | stopped | flat 125 mA | grows to 10 degrees, then the move aborts |
+
+### Cost of the Rerun viewer (2 Dec)
+
+| | CPU |
+|---|---|
+| first version: full-size undistort on every poll | 11 cores |
+| cached remap to 1280 wide, OpenCV limited to two threads | 0.2 of a core in the server, 0.1 in the viewer |
+| one snapshot call | 13 ms (was 120 ms) |
+
+### Test suite
+
+26 tests pass at `660caae` (14 offline, 12 against the mock arm and practice world), in 3.5 minutes.

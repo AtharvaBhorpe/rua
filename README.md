@@ -111,6 +111,14 @@ camera must be running before the harness starts. The same webcam serves both ar
 
 Until the scene camera is calibrated the harness starts without perception and says so.
 
+## The record
+
+[docs/timeline.md](docs/timeline.md) is the development history: what was built, what broke and
+how it was fixed, each decision with its alternatives. [docs/how-it-works.md](docs/how-it-works.md)
+explains each feature from first principles, and [docs/benchmarks.md](docs/benchmarks.md) holds
+every measurement. `python scripts/bench.py` runs the pick-and-place benchmark in the practice
+world; `scripts/record_view.sh start|stop` records the screen while the Rerun window is showing.
+
 ## Look before you move
 
 As in so101-amp, the agent draws what it is about to do on a fresh camera picture and looks at it

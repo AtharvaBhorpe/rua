@@ -1,0 +1,204 @@
+# RUA development timeline
+
+The running record of the hackathon build: what was built when, what broke and how it was fixed,
+which decisions were made against which alternatives, and what the measurements said. It is the
+source for the final presentation. How each feature works is in [how-it-works.md](how-it-works.md);
+the numbers are in [benchmarks.md](benchmarks.md).
+
+**Keeping it up to date** (also in the repo's `CLAUDE.md`): after every feature, fix or real-arm
+session, add an entry under its date with what changed, what went wrong, the decision and its
+alternatives, the measurement, and a picture or recording. Say what was not tested.
+
+Sources: 30 Nov and 1 Dec are reconstructed from git history and pull requests #1 to #7. The
+decision numbers quoted there (D6, D7, D8, D10, D13, D17, D20) come from the project's planning
+document, which is not in this repository. 2 Dec onwards was written as the work happened.
+
+## At a glance
+
+| when | milestone | PR |
+|---|---|---|
+| 30 Nov | First commit: agent harness on ROS 2 Jazzy and MoveIt 2 for the ElRobot and the SO-101 | |
+| 1 Dec, morning | Scene model, perception and a practice world; ElRobot motor calibration; straight lines by Pilz; confirm mode and a stall watchdog | #1 to #5 |
+| 1 Dec, evening | First motion of the real ElRobot: driver fixes, gains, `plan_swivel` | #6, #7 |
+| 2 Dec | Real cameras, the so101-amp calibration workflow, a ChArUco board, the Rerun viewer, look before you move | #8 |
+| 2 Dec, 23:05 | First camera-to-arm calibration on the real arm: 4.9 px over 24 views | #8 |
+
+## What works, and what does not yet (3 Dec)
+
+| | state | evidence |
+|---|---|---|
+| Planned, collision-checked motion of the real ElRobot | works | moves to named poses and through 39 calibration poses without a collision the planner knew about |
+| Perception, pick and place in the practice world | works, 9 of 12 in the benchmark | 12 end-to-end tests pass; see [benchmarks.md](benchmarks.md) |
+| Three real cameras read by the harness (D435, UGREEN overhead, wrist) | works | colour and aligned depth at about 15 fps (USB 2), all visible in the Rerun viewer |
+| Wrist camera lens calibration | works | 0.2 to 0.3 px on live views, 0.86 px over 21 corners |
+| Camera-to-arm calibration on the real arm | runs, not yet accurate enough | 4.9 px; fingertip measured 2 to 3 cm below the model |
+| Rerun viewer | works | survives server restarts; costs about 0.3 of a CPU core |
+| Look before you move (`annotate`, `grasps`) | works in the practice world | not yet used on the real arm |
+| Picking a real object | not attempted | blocked by the calibration error above |
+| `calibrate_depth`, `calibrate_wrist` on real hardware | not run | |
+| D435 on USB 3 | not working | every cable tried links at USB 2 |
+
+## 30 November: the starting point
+
+One commit: an agent harness in which a coding agent writes Python against a small robot SDK,
+and every motion is planned and collision-checked by MoveIt 2 before anything moves.
+
+**Decision: the agent writes code, not single tool calls.** Loops, maths and checks run in a
+persistent Python kernel, so one model turn can do a whole pick. Alternative: one tool call per
+motion, which costs a model turn per step. This is the "code as policy" idea of AMP1 and of
+so101-amp.
+
+**Decision: MoveIt is the only door to the arm.** The agent's kernel runs with ROS discovery off,
+so its code cannot publish to the controllers; everything goes through the harness. Alternative:
+trust the agent's code to be careful. A guard against mistakes, not a security boundary.
+
+## 1 December: a scene to act in, then the real arm
+
+**Morning (PRs #1 to #5), all on the mock stack.**
+
+- Perception ported from so101-amp: boxes fitted to colour blobs, depth blobs and segmenter
+  masks, with depth used for height only. A tracker gives every object an id that survives being
+  hidden, pushed and carried.
+- A practice world (`--world sim`): boxes, a camera with noisy depth, jaws that hold a box. The
+  arm still runs through ros2_control and MoveIt, so the same code path is tested.
+- ElRobot motor calibration from end-stop midpoints, with an EEPROM backup first.
+- Straight lines by MoveIt's Pilz LIN planner. Measured: a 5 cm line takes 1.3 s instead of
+  1.8 s; a verified pick about 24 s instead of 25 to 26 s.
+- Confirm mode (the operator presses Enter for each move) and a stall watchdog: a joint more
+  than 0.3 rad behind its trajectory aborts the move. Chosen over a Python watcher thread because
+  it is one config block running in the C++ control loop.
+
+**Evening (PRs #6, #7): the real ElRobot.** What went wrong on first contact, and the fixes:
+
+| problem | fix |
+|---|---|
+| Wrist rolls (joints 5, 7) turn about 340 degrees, so a sweep wrapped the encoder | read their two stops one at a time |
+| The tool settled about 16 mm low under load | joints 2 to 4 get P 32, I 4 and 70 % torque |
+| At 100 % torque a lift lost the servo bus, probably supply sag | capped at 70 % |
+| EEPROM writes timed out at startup | driver keeps the EEPROM locked and writes the live torque limit |
+| False self-collisions between parts one joint apart | those pairs are no longer checked |
+| `RUA_PORT=/dev/ttyACM1` crashed the harness (it also read it as its TCP port) | TCP port renamed `RUA_SERVER_PORT` |
+
+## 2 December: cameras, calibration, a viewer, and looking before moving (PR #8)
+
+### What was built
+
+1. **Real camera backend.** `rua serve --world ros` reads cameras from ROS topics.
+2. **so101-amp's calibration workflow**, with every move planned by MoveIt.
+3. **A ChArUco board** in place of a checkerboard plus loose tags.
+4. **The Rerun viewer** from so101-amp, adapted to three cameras and the ElRobot's URDF.
+5. **Look before you move**: `ep.annotate`, `ep.grasps`, and a `pick` that uses the planned grasp.
+
+![The setup from the overhead camera: arm, ChArUco board, D435 on its tripod](images/setup_overhead.jpg)
+
+### Decisions
+
+| decision | alternatives considered | why | what it gave |
+|---|---|---|---|
+| Solve the camera pose from a tag on the gripper seen at many poses | measure the camera by hand; touch board points with the tool | needs no hand measurement, and the same data gives the joint zero errors | in the practice world, tool error 8.8 mm to 1.4 mm with hidden 1.5 degree joint errors |
+| ChArUco board, not checkerboard plus loose tags | keep so101-amp's checkerboard and AprilTags | a checkerboard must be seen whole, so every view the arm covers is lost; ChArUco works from any part and serves the wrist camera too | all 40 corners found; 27 found with the arm over the board |
+| Measure the printed board with a ruler | trust the PDF's sizes | the print came out 4 % small (28.9 mm squares, not 30) | removed a 3 to 4 % error in every camera distance |
+| An overhead camera for calibration, the D435 for perception | calibrate with the D435 alone | on USB 2 the D435 gives 640x480, where the 19.1 mm tag is about 16 px wide; the overhead webcam sees it at about 43 px | 24 tag views in 39 moves; the D435 is then placed from the board alone |
+| Aim poses at the camera after the first four sightings | random poses only | random 7-joint poses showed the tag in 3 of 13 | 24 of 33 in the practice world |
+| Keep-out boxes and a narrowed workspace for the first real run | clear the table completely | the table could not be cleared; MoveIt plans around boxes it is told about | 39 moves, no contact |
+| Separate launch, topics and calibration files for the ElRobot's cameras | reuse the SO-101 workspace's camera launch | that launch loads the SO-101's lens file, and a calibration COMMIT would overwrite it | the two arms cannot corrupt each other's calibration |
+| Rerun viewer that polls the harness | RViz with camera displays added by hand each launch | one persistent window, no manual setup, and it draws the model on the pictures | survives server restarts; RViz no longer opens on every launch |
+| Draw plans and grasps on the real camera picture | the top-and-side diagram (`ep.preview`) | a diagram cannot show a jaw pad landing on a neighbour, or a calibration that has drifted | not measured yet: it needs the agent in the loop |
+| Grasp planner inside the harness, checked with MoveIt | port so101-amp's own kinematics and collision checks | MoveIt already holds the scene and the robot; one source of truth | no gain on the first benchmark: 9 of 12 placed with it and without it |
+| Servo overload threshold 60 % on the lifting joints | leave 25 %; remove the protection | at 25 % a normal lift trips it; 60 % stays under the 70 % torque cap, so a jam still trips | not yet confirmed on the arm |
+
+### What went wrong, and how it was corrected
+
+| when | what happened | cause | correction |
+|---|---|---|---|
+| 2 Dec | D435 refused to open | no udev rule for the D435 (only for the D405) | udev rule with `uaccess`, numbered below 73 |
+| 2 Dec | D435 and OAK only ever link at USB 2 | the laptop's ports do link hubs at 10 Gbit/s, so the cables are the suspects; unresolved | run at 640x480; use the overhead webcam for calibration |
+| 2 Dec | ROS's lens calibrator crashed on CALIBRATE | it reads `CharucoBoard.chessboardCorners`, removed in OpenCV 4.8 | `charuco_calibrator.py` runs it with the faults patched |
+| 2 Dec | The harness reader got 8 pictures in 12 s | best-effort subscription drops most full-size pictures | reliable subscription: 23 fps |
+| 2 Dec, 21:12 | The arm's driver stopped reporting joints; the harness kept using stale angles | a servo bus read error; cause unknown | restart the arm launch. Open: the harness should refuse stale joint readings |
+| 2 Dec, 22:50, 23:14, 23:21 | The shoulder stalled mid-lift and the move aborted | servo overload protection: above 25 % load for 2 s it drops to 20 % torque; a stretched lift needs about 33 % | overload threshold 60 % on joints 2 to 4 |
+| 2 Dec, 23:21 | The arm swung sideways and knocked the D435 | a joint goal for one joint let MoveIt choose the other six; the keep-out boxes had just been removed | unnamed joints now stay where they are |
+| 2 Dec, 23:40 | The test server used 11 CPU cores | the viewer's data call undistorted 1080p pictures 8 times a second, and OpenCV woke a thread per core | one cached remap to 1280 wide; OpenCV limited to two threads: 0.2 of a core |
+| 2 Dec | The Rerun twin was drawn in scattered pieces | a clear on the whole recording took the meshes off their links | clear only the drawn items |
+| 3 Dec, 00:02 | The arm's driver lost the bus again | the USB hub shared by the serial adapter and two cameras dropped off and reconnected | open: give the serial adapter its own laptop port |
+| 3 Dec, 00:04 | A test cleanup command killed the real arm's launch | it matched on `rviz:=false`, which the real launch also carried | test processes are now run in their own process group and killed by group |
+
+![The shoulder stalled on the way up from the hover test and the gripper came down on the board](images/stall_after_hover.jpg)
+
+The stall, as logged from the shoulder servo during a lift of the shoulder alone: it lifts for
+three seconds at 157 to 205 mA, then stops dead at a flat 125 mA while its lag behind the
+trajectory grows to 10 degrees. A lag of about 1 degree while it was still lifting shows the
+position control itself was tracking; the flat current is the servo limiting its own torque.
+
+![The Rerun twin drawn in scattered pieces, before the fix](images/rerun_twin_scattered.jpg)
+
+### The first real calibration (23:05)
+
+![The gripper tag (AprilTag 25h9, id 3) seen by the overhead camera](images/gripper_tag.jpg)
+
+| | result |
+|---|---|
+| tag views used | 24, from 39 moves |
+| tag fit in the overhead camera | 4.9 px, about 2.6 mm |
+| table height and tilt from the board | -1.5 mm, 1.4 degrees |
+| both cameras against the board | under 0.4 mm |
+| solved joint offsets | joint 3: +3.7 degrees, joint 5: -3.6 degrees, others under 1 degree |
+
+**The check that mattered: a hover test.** The tool was sent to 6 cm above the board's centre
+and the wrist camera, which sees both the fingertips and the board, measured where the tip really
+was.
+
+![The wrist camera's view at the hover pose: fingertips over the board](images/hover_wrist_view.jpg)
+
+| fingertip against the joint angles | |
+|---|---|
+| forward | 14 to 20 mm short |
+| sideways | 11 mm |
+| height | 19 to 29 mm too low |
+
+The solved offsets point the right way (they predict 16 mm) but do not explain all of it. A pick
+aims a few millimetres above the table, so this error would drive the jaws into it. **Picking on
+the real arm is on hold until this is fixed.** Suspects: joint zeros taken from end-stop midpoints
+of printed parts, backlash and flex under gravity, and a calibration that only covered a narrow
+set of poses.
+
+### The viewer and the annotated pictures
+
+![The Rerun viewer after a server restart](images/rerun_viewer.jpg)
+
+![What the agent sees before a pick: the jaws at hover (yellow) and grasp (orange), drawn on the camera picture](images/annotate_grasp.jpg)
+
+## 3 December: a benchmark, and this record
+
+**A benchmark that can be repeated** (`scripts/bench.py`): twelve seeded pick-and-place trials in
+the practice world, scored against its ground truth. It was run on main as it was before PR #8 and
+on PR #8.
+
+| | found all boxes | picked | placed | place error | time per trial |
+|---|---|---|---|---|---|
+| before PR #8 | 9 / 12 | 12 / 12 | 9 / 12 | 4.2 mm | 27 s |
+| PR #8, grasp planner | 9 / 12 | 12 / 12 | 9 / 12 | 3.0 mm | 33 s |
+
+**What it showed.** The grasp planner did not raise the success rate: both fail the same three
+trials, two because the look missed a box and one because `place` only tries a straight-down
+approach. So the next work on success rate belongs in perception and in `place`, not in grasping.
+The benchmark does not yet have boxes close together, which is what the planner's collision checks
+are for, and it does not measure the agent looking at annotated pictures.
+
+**Decision: keep a written record and benchmark every change.** This file, `how-it-works.md` and
+`benchmarks.md` are kept up to date as part of each change, and runs are screen-recorded
+(`scripts/record_view.sh`). Alternative: reconstruct it all before the presentation. The first
+benchmark already paid for itself by contradicting an assumption.
+
+## Open items
+
+1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
+   the table, recalibrate over the full pose range, repeat the hover test.
+2. Confirm the overload setting with a stretched-arm lift.
+3. Put the arm's serial adapter on its own USB port.
+4. Make the harness refuse joint readings older than about a second.
+5. Re-place the D435 (`relocalize_camera`), then `calibrate_depth` and `calibrate_wrist`.
+6. First real pick, recorded, with `annotate` pictures at each step.
+7. Perception misses a box in 3 of 12 benchmark looks: find out which boxes and why.
+8. `place` should try leaning approaches when straight down is out of reach.
+9. Extend the benchmark: crowded layouts, the agent in the loop with and without `annotate`.
