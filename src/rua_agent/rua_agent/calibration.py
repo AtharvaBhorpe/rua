@@ -29,7 +29,6 @@ from .scene import HarnessError, _quad
 class CalibMixin:
     # ------------------------------------------------------------------ state and files
     def _init_calib(self):
-        self.joint_offsets = np.zeros(len(self.arm_joints))  # rad, added to the encoders' angles: where the joints really are
         self.T_tcp_marker = self.T_base_board = self.depth_bias = self.T_tcp_wrist = None
         self.calib_dir = self.workdir / "calib" / self.cfg_name
         if self.world is not None:  # the practice world hands over its own (imperfect) calibration
@@ -40,7 +39,7 @@ class CalibMixin:
         if "overhead_camera" in got:
             self.T_base_overhead = np.array(got["overhead_camera"]["T_base_cam"])
         if "robot" in got:
-            self.joint_offsets, self.T_tcp_marker = np.array(got["robot"]["joint_offsets_rad"]), np.array(got["robot"]["T_tcp_marker"])
+            self.arm.offsets, self.T_tcp_marker = np.array(got["robot"]["joint_offsets_rad"]), np.array(got["robot"]["T_tcp_marker"])
         if "table" in got:
             self.T_base_board, self.cfg["table_z"] = np.array(got["table"]["T_base_board"]), got["table"]["table_z"]
         if "depth_bias" in got:
@@ -74,30 +73,22 @@ class CalibMixin:
 
     def _q_arr(self):
         q = self.q_now()
-        return np.array([q[j] for j in self.arm_joints])
-
-    def _fk_off(self, q, offsets):
-        """The tool's pose for encoder angles q (arm order) with joint offsets added: what solve.py calls `fk`."""
-        return self.fk(dict(zip(self.arm_joints, np.asarray(q) + offsets)))
-
-    def _q_cal(self, q: dict) -> dict:
-        """Joint angles with the calibrated offsets added."""
-        return {**q, **{j: q[j] + o for j, o in zip(self.arm_joints, self.joint_offsets)}}
+        return np.array([q[j] for j in self.arm.joints])
 
     def _wrist_nominal(self):
         """The wrist camera's mount as the URDF has it: the first guess for calibrate_wrist."""
         link = self.cfg["perception"]["wrist"].get("link", "camera_optical_frame")
         q = self.q_now()
-        return geom.inv(self.fk(q)) @ self.fk(q, [link])[link]
+        return geom.inv(self.arm.pose(q)) @ self.arm.pose(q, links=[link])[link]
 
     # ------------------------------------------------------------------ poses
     def _candidates(self, rng, n):
         """Joint poses spread over the workspace with the tool well above the table, for calibration views."""
-        lo, hi = np.array([self.limits[j] for j in self.arm_joints]).T * 0.9
+        lo, hi = np.array([self.arm.limits[j] for j in self.arm.joints]).T * 0.9
         ws, tz, m = self.cfg["workspace"], self.cfg["table_z"], 0.02  # inside the box: the arm sags a little, and a plan may not start outside it
         for _ in range(n):
             q = rng.uniform(lo, hi)
-            p = self._fk_off(q, self.joint_offsets)[:3, 3]
+            p = self.arm.pose(q)[:3, 3]
             if tz + 0.08 < p[2] < tz + 0.32 and max(0.05, ws["x"][0] + m) < p[0] < ws["x"][1] - m and ws["y"][0] + m < p[1] < ws["y"][1] - m and 0.10 < np.hypot(*p[:2]) < 0.36:
                 yield q
 
@@ -128,7 +119,7 @@ class CalibMixin:
         gm = c["gripper_marker"]
         rng = np.random.default_rng(seed)
         samples, boards, visited = [], [], 0
-        zero = np.zeros(len(self.arm_joints))
+        zero = np.zeros(len(self.arm.joints))
         old, self.T_base_cam = self.T_base_cam, None  # no perception through a pose that is being replaced
         try:
             self.execute(self.plan_named("ready", speed))
@@ -148,12 +139,12 @@ class CalibMixin:
             for q in self._candidates(rng, n_poses * 3000):
                 if len(samples) >= 0.8 * n_poses or visited >= 3 * n_poses:
                     break
-                T = self._fk_off(q, zero)
+                T = self.arm.pose(q, zero)
                 if len(samples) >= 4:
                     # the camera's rough place is known: choose poses that turn the gripper marker towards it and keep it in the picture
                     if len(samples) != aimed:
                         aimed = len(samples)
-                        T_bc, n = solve.rough_camera(model, [self._fk_off(s["q"], zero) for s in samples], [s["corners"] for s in samples], gm["size"])
+                        T_bc, n = solve.rough_camera(model, [self.arm.pose(s["q"], zero) for s in samples], [s["corners"] for s in samples], gm["size"])
                     uv, z = model.project(geom.inv(T_bc), T[:3, 3][None])
                     if (T[:3, :3] @ n) @ geom.unit(T_bc[:3, 3] - T[:3, 3]) < 0.45 or z[0] <= 0 or not (40 < uv[0, 0] < model.size[0] - 40 and 40 < uv[0, 1] < model.size[1] - 40):
                         continue
@@ -163,9 +154,9 @@ class CalibMixin:
                     visited += 1
                     look()
             self.execute(self.plan_named("ready", speed))
-            free = [self.arm_joints.index(j) for j in c.get("offset_joints", [])] if solve_offsets else []
+            free = [self.arm.joints.index(j) for j in c.get("offset_joints", [])] if solve_offsets else []
             try:
-                out = solve.eye_to_hand(model, self._fk_off, samples, gm["size"], zero, free)
+                out = solve.eye_to_hand(model, self.arm.pose, samples, gm["size"], zero, free)
             except ValueError as e:
                 raise HarnessError(f"{e}. The camera saw the gripper marker in {len(samples)} of {visited + 1} poses: move the tripod so it sees the marker from the front, "
                                    "and check gripper_marker (id, size) in the config.")
@@ -180,9 +171,9 @@ class CalibMixin:
         finally:
             self.T_base_cam = old
         T_cam = out["T_base_cam"]
-        self.joint_offsets, self.T_tcp_marker = out["joint_offsets"], out["T_tcp_marker"]
+        self.arm.offsets, self.T_tcp_marker = out["joint_offsets"], out["T_tcp_marker"]
         report = {"rms_px": round(out["rms_px"], 2), "views_used": out["views_used"], "views_given": out["views_given"], "poses_visited": visited + 1,
-                  "joint_offsets_deg": dict(zip(self.arm_joints, np.degrees(out["joint_offsets"]).round(2).tolist())),
+                  "joint_offsets_deg": dict(zip(self.arm.joints, np.degrees(out["joint_offsets"]).round(2).tolist())),
                   "camera": name, "camera_pos": T_cam[:3, 3].round(4).tolist(), "board_views": len(boards)}
         self._save(f"{name}_camera", {"T_base_cam": T_cam, "rms_px": out["rms_px"], "views": out["views_used"]})
         self._save("robot", {"joint_offsets_rad": out["joint_offsets"], "T_tcp_marker": out["T_tcp_marker"]})
@@ -217,8 +208,9 @@ class CalibMixin:
         big = {j: d for j, d in r["joint_offsets_deg"].items() if abs(d) > 1.0}
         if big:
             ticks = {j: round(d * 4096 / 360) for j, d in big.items()}
-            return (f"good, but joints read off by more than 1 deg: {big}. The harness now uses these for what it sees, but MoveIt still moves by the "
-                    f"encoders, so the tool lands off by that much. Fold them into the servo zeros: in the arm's control and state yaml, subtract "
+            return (f"good, but joints read off by more than 1 deg: {big}. The harness now allows for these wherever it places the tool, seen or moved, "
+                    f"but MoveIt still checks collisions by the encoders, and named poses and joint goals are the encoders' angles. Better to fold "
+                    f"them into the servo zeros: in the arm's control and state yaml, subtract "
                     f"direction x {ticks} from each joint's center_tick, restart the arm and run this again (the offsets should then read near 0)")
         return "good"
 
@@ -254,7 +246,7 @@ class CalibMixin:
         dets = detect(self.rgb(name))
         if gm["id"] not in dets:
             return {"ok": None, "why": "the gripper marker is not in view; move the arm so it faces the camera"}
-        pts = geom.apply(self._fk_off(self._q_arr(), self.joint_offsets) @ self.T_tcp_marker, square_corners(gm["size"]))
+        pts = geom.apply(self.arm.pose(self.q_now()) @ self.T_tcp_marker, square_corners(gm["size"]))
         uv, z = src.model.project(geom.inv(self.T_base_overhead if name == "overhead" else self.T_base_cam), pts)
         err = float(np.sqrt(np.mean(np.sum((uv - dets[gm["id"]]) ** 2, axis=1))))
         mm = 1000 * err * float(z.mean()) / src.model.K[0, 0]
@@ -275,7 +267,7 @@ class CalibMixin:
         uv = np.column_stack([c.ravel() for c in np.meshgrid(np.arange(w), np.arange(h))]).astype(float)
         table = geom.apply(geom.inv(T), m.to_plane(T, uv, self.cfg["table_z"]))[:, 2].reshape(h, w)  # depth the bare table should read
         err = d - table
-        ok = np.isfinite(err) & (np.abs(err - np.nanmedian(err)) < 0.015) & ~P.arm_mask(m, geom.inv(T), self.capsules(self._q_cal(self.q_now())), d.shape, 40)
+        ok = np.isfinite(err) & (np.abs(err - np.nanmedian(err)) < 0.015) & ~P.arm_mask(m, geom.inv(T), self.capsules(self.q_now()), d.shape, 40)
         if ok.mean() < 0.2:
             raise HarnessError("too little bare table in the depth image")
         A = _quad(h, w)
@@ -331,7 +323,7 @@ class CalibMixin:
         for q in self._candidates(rng, n_poses * 4000):
             if visited >= n_poses:
                 break
-            T_cb = geom.inv(self._fk_off(q, self.joint_offsets) @ guess)
+            T_cb = geom.inv(self.arm.pose(q) @ guess)
             pc = geom.apply(T_cb, centres)
             near = (pc[:, 2] > 0.08) & (pc[:, 2] < 0.30)
             if near.sum() < want:
@@ -343,7 +335,7 @@ class CalibMixin:
             samples.append({"q": self._q_arr(), "dets": detect(self.rgb("wrist"), None if tt else board)})
         self.execute(self.plan_named("ready", speed))
         try:
-            out = solve.eye_in_hand(m, self._fk_off, self.joint_offsets, field, samples)
+            out = solve.eye_in_hand(m, self.arm.pose, self.arm.offsets, field, samples)
         except ValueError as e:
             raise HarnessError(str(e))
         self.T_tcp_wrist = out["T_tcp_cam"]

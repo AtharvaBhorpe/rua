@@ -3,18 +3,12 @@
 import cv2
 import numpy as np
 
+from rua_agent.arm import Arm, ToyArm
 from rua_agent.perception import geom, solve
 from rua_agent.perception.markers import Board, TagField, detect, print_sheets, square_corners
 from rua_agent.simworld import SimWorld
 
-FLIP = geom.rpy(np.pi, 0, 0)  # tool pointing down
-
-
-def fk(q, off):
-    """A 4-joint toy arm: base yaw, shoulder, elbow, wrist roll."""
-    q = np.asarray(q) + off
-    return (geom.make_T(geom.rpy(0, 0, q[0]), [0, 0, 0.10]) @ geom.make_T(geom.rpy(0, q[1], 0)) @ geom.make_T(None, [0.15, 0, 0])
-            @ geom.make_T(geom.rpy(0, q[2], 0)) @ geom.make_T(None, [0.12, 0, 0]) @ geom.make_T(FLIP @ geom.rpy(0, 0, q[3])))
+fk = Arm(ToyArm()).pose  # the arm as solve.py takes it, fk(q, offsets): the same seam calibration.py hands it
 
 
 def test_scene_camera_and_joint_offsets_are_found():
