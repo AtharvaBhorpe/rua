@@ -122,3 +122,53 @@ so the shoulder protected itself in the middle of ordinary lifts. The lifting jo
 still under their 70 % torque cap, so a real jam trips both layers.
 
 Code: `config/elrobot/elrobot.control.yaml`, `elrobot_moveit_config/config/ros2_controllers.yaml`.
+
+## 8. One answer to "where is the tool": the arm model
+
+**Problem.** `calibrate_scene` finds that each joint's zero is a little off (section 3). The
+harness added those joint offsets by hand in the seven places where it draws or masks the arm,
+and not where it solves a pose, checks the workspace or reports the tool. So the picture showed the
+tool in one place and MoveIt sent it to another: about 16 mm apart on the real arm. And every such
+question went straight to MoveIt, so nothing that needs a tool pose could be tested without the
+whole ROS stack.
+
+**Idea.** One module answers both questions, and it is the only place the offsets appear:
+
+```
+pose(q):       encoder angles --(+ offsets)--> true angles --(forward kinematics)--> true pose
+reach(pose):   true pose --(inverse kinematics)--> true angles --(- offsets)--> encoder angles
+```
+
+Encoder angles are what the servos report and what a trajectory commands. A true pose is where
+the tool really is. Every tool pose the harness takes, reports or draws is a true pose: the goal
+of `plan_pose` and `plan_line`, `observe()["tcp"]`, a plan's `start_tcp`, `end_tcp` and `min_z`,
+the workspace and tool-speed checks, a grasp, the jaws in an `annotate` picture. Joint goals and
+named poses stay encoder angles, as typed. With all offsets zero, nothing changes.
+
+MoveIt plans in encoder angles. A pose goal is therefore solved for the true angles, the offsets
+are taken out, and MoveIt plans to those joint angles. A straight line by Pilz is straight in
+MoveIt's angles, which with offsets is not where the tool really goes, so while any offset is not
+zero the harness walks the line itself: a `reach` every 5 mm, each seeded with the one before.
+
+**The seam.** `Arm` is the interface: `pose`, `reach`, `true` (the true angles, for the viewer's
+twin), and the joints' names, limits and link chain. Behind it sits an adapter that knows one
+arm's kinematics and nothing about offsets. `MoveItArm` is the real one (MoveIt's robot model for
+forward kinematics, its IK service for the inverse). `ToyArm` is four joints in plain Python, so
+the arm model, and what the harness builds on it (plan checks, grasp reach, calibration views), is
+tested in seconds without ROS. Calibration hands `arm.pose` to `solve.py` as its `fk(q, offsets)`,
+which is how it tries offsets while it is still solving them.
+
+**What it gave.** In the practice world with 1.5 degrees hidden in each joint's zero, after
+`calibrate_scene`, the tool sent to twelve poses landed 8.2 mm from where it was asked (median)
+before, and 2.0 mm with the arm model. What is left is the first joint's error, which calibration
+cannot see (section 3), and the solver's tolerance.
+
+![The tool asked to [0.18, 0, 0.09] in the practice world with hidden joint errors: before, it lands 8 mm from the point asked; with the arm model, on it](images/arm_model_landing.jpg)
+
+**What it does not do.** MoveIt still plans and checks collisions with the arm at its encoder
+angles, a few millimetres from where the links really are: `reach` checks its answer for
+collisions at the true angles, the path to it is checked at the encoders'. Folding large offsets
+into the servo zeros remains the cure for that.
+
+Code: `rua_agent/arm.py`; tests in `test/test_arm.py`; the measurement is `scripts/landing.py`; the
+terms in [GLOSSARY.md](../GLOSSARY.md).

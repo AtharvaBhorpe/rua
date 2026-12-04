@@ -22,6 +22,7 @@ document, which is not in this repository. 2 Dec onwards was written as the work
 | 1 Dec, evening | First motion of the real ElRobot: driver fixes, gains, `plan_swivel` | #6, #7 |
 | 2 Dec | Real cameras, the so101-amp calibration workflow, a ChArUco board, the Rerun viewer, look before you move | #8 |
 | 2 Dec, 23:05 | First camera-to-arm calibration on the real arm: 4.9 px over 24 views | #8 |
+| 4 Dec | The arm model: one module says where the tool is, and the solved joint offsets now move the arm as well as the drawing | #10 |
 
 ## What works, and what does not yet (3 Dec)
 
@@ -214,6 +215,78 @@ are for, and it does not measure the agent looking at annotated pictures.
 (`scripts/record_view.sh`). Alternative: reconstruct it all before the presentation. The first
 benchmark already paid for itself by contradicting an assumption.
 
+## 4 December: one answer to "where is the tool" (PR #10)
+
+**What changed.** A new module, `rua_agent/arm.py`, is the arm model
+([how it works, section 8](how-it-works.md)). Its interface is `pose(q)` (the tool's true pose
+for encoder angles), `reach(pos, quat, seed)` (encoder angles whose true pose is the one asked
+for) and `true(q)`, with the joints' names, limits and link chain. The calibrated joint offsets
+are applied inside it and nowhere else. Behind the seam are two adapters: `MoveItArm` (MoveIt's
+robot model and IK service) and `ToyArm` (four joints in plain Python, for tests without ROS).
+The harness's own `fk`, `_ik`, `_fk_off`, `_q_cal` and `_q_true` are gone: every caller asks the
+arm model.
+
+**What was wrong before.** "Where is the tool" had two answers. The offsets that `calibrate_scene`
+solves were added by hand in seven places (what is drawn and what perception masks), and not in
+planning, IK, the workspace check, `observe()` or the tool position a plan reports. The picture
+showed the tool in one place and MoveIt moved it to another, about 16 mm apart on the real arm.
+And the harness could not be built without MoveIt, so none of this could be tested offline.
+
+| decision | alternatives considered | why | what it gave |
+|---|---|---|---|
+| `reach` compensates for the offsets: solve for the true angles, subtract the offsets, command that | apply the offsets only to what is drawn, as before, and fold them into the servo zeros by hand | the picture and the motion must agree, and a pick aims a few millimetres above the table | landing error 8.2 mm to 2.0 mm (below) |
+| On a calibrated arm the harness walks a straight line itself, a `reach` every 5 mm; Pilz only while all offsets are zero | start Pilz from the true angles and take the offsets out of its trajectory (needs a start state in `ros_client.plan_line`); send Pilz a shifted goal (the line bends, and a 7-joint arm need not end where asked) | every step of the walk is an exact `reach`, and the walk already existed as the fallback | line error 5.1 mm to 1.9 mm |
+| Named poses and joint goals stay encoder angles | shift them by the offsets too | they name a joint configuration, not a tool pose | unchanged |
+| A toy arm as the second adapter | a mock of MoveIt | a real second adapter proves the seam, and its kinematics are 10 lines | 7 offline tests with no ROS running |
+
+**The measurement** (`scripts/landing.py`): the practice world with 1.5 degrees hidden in each
+joint's zero, `calibrate_scene`, then the tool sent to twelve poses and down a 3 cm line from
+each. Error is the practice world's true tool position against the position asked.
+
+| | before (`cb44f28`) | with the arm model |
+|---|---|---|
+| pose goal, 12 poses: median, worst | 8.2 mm, 12.8 mm | 2.0 mm, 3.7 mm |
+| 3 cm line down, 10 lines: median, worst | 5.1 mm, 10.7 mm | 1.9 mm, 2.8 mm |
+| `observe()`'s tool position against the truth: median, worst | 5.7 mm, 11.6 mm | 1.0 mm, 1.3 mm |
+
+What is left is the first joint's hidden 0.3 degrees, which calibration cannot see, and the IK
+tolerance. Two of the twelve lines were out of reach in both runs.
+
+![The tool asked to a point (cyan) in the practice world with hidden joint errors: before, it lands 8 mm away; with the arm model, on it](images/arm_model_landing.jpg)
+
+**Tests.** 21 offline (14 before; 7 new in `test_arm.py` on the toy arm) and 33 with the stack
+(26 before), all passing.
+
+**Benchmark** (offsets are zero in this world, so it only checks that nothing else changed): 8 of
+12 placed against 9 of 12 on the base, run in the same session. The one trial that differs
+(trial 4) is **not explained**. Replaying its layout, the base found a hover pose in 4 of 4 tries
+and the arm model in 0 of 6, but the base's hover plan also failed once in 5, and the laptop's
+battery was at 5 % by then, with a 0.2 s limit on each IK call. Until this is replayed on mains
+power, "zero offsets means identical behaviour" is not proven. See [benchmarks.md](benchmarks.md).
+
+**What went wrong.**
+
+| what | cause | correction |
+|---|---|---|
+| The work was stopped half-way (a background agent was stopped) and resumed by a second one | | saved as a WIP commit; the second agent kept the design and finished it |
+| A grasp that hits something reported its contacts at the encoder angles, although the reach before it had been checked at the true ones | left over from the first half | `_reach` asks at `arm.true(q)` |
+| The first benchmark run with the change gave 7 of 12 at 43 s per trial | run on a MoveIt that had served the test suite before, and on battery | discarded; every run on a fresh stack; the base run again in the same session (39 s per trial for both) |
+| The first target set for the landing measurement had four poses out of reach | chosen by eye | probed for reach first |
+| No screen recording of the benchmark | no Rerun window was open, and the agent ran in the background and could not ask | none: there is no clip for this entry |
+| The benchmark with hidden joint errors after calibration, and the replay of trial 4, were not done | the laptop's battery ran out | open items 10 and 11 |
+
+**Not tested.**
+
+- **Nothing here ran on the real arm.** With a saved calibration (`~/.rua/calib/<robot>/robot.json`)
+  the real arm's motion is now shifted by the solved offsets, and every straight line is the
+  harness's own walk, not Pilz. The first real calibration's offsets (joint 3: +3.7 degrees,
+  joint 5: -3.6 degrees) were judged suspicious: **recalibrate, or delete that file, before
+  trusting a motion.**
+- MoveIt still plans and checks collisions at the encoder angles. `reach` checks its answer at
+  the true angles, so near the table the two can disagree and a plan can be refused. Not measured.
+- Pick and place with hidden joint errors after calibration (only tool landing was measured).
+- `plan_swivel` and the wrist camera's pose with offsets that are not zero.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
@@ -226,3 +299,8 @@ benchmark already paid for itself by contradicting an assumption.
 7. Perception misses a box in 3 of 12 benchmark looks: find out which boxes and why.
 8. `place` should try leaning approaches when straight down is out of reach.
 9. Extend the benchmark: crowded layouts, the agent in the loop with and without `annotate`.
+10. Replay benchmark trial 4 on mains power, base against the arm model, to settle whether the
+    arm model changes anything while the offsets are zero.
+11. Run the benchmark with hidden joint errors after `calibrate_scene`, base against the arm model.
+12. Before the next real motion: recalibrate (or delete `~/.rua/calib/elrobot/robot.json`), since
+    the solved offsets now move the arm.
