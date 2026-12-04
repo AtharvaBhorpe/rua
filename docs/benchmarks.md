@@ -28,6 +28,19 @@ code versions face the same twelve layouts. It scores:
 |---|---|---|---|---|---|---|---|
 | 3 Dec 06:39 | `9852a2f` | main before PR #8: `pick` tries fixed hover heights and jaw turns | 9 / 12 | 12 / 12 | 9 / 12 | 4.2 mm | 27 s |
 | 3 Dec 06:33 | `660caae` | PR #8: `pick` uses the grasp planner (`ep.grasps`) | 9 / 12 | 12 / 12 | 9 / 12 | 3.0 mm | 33 s |
+| 4 Dec 12:58 | `cb44f28` | main before the arm model | 9 / 12 | 12 / 12 | 9 / 12 | 3.8 mm | 29 s |
+| 4 Dec 21:41 | `f285456` | the arm model (PR #10); laptop on battery | 9 / 12 | 11 / 12 | 8 / 12 | 4.1 mm | 39 s |
+| 4 Dec 21:51 | `cb44f28` | main again, same session as the row above | 9 / 12 | 12 / 12 | 9 / 12 | 3.8 mm | 39 s |
+
+**The arm model (4 Dec).** All joint offsets are zero in this world, so this run only checks
+that nothing else changed. Time per trial is the same as the base in the same session (39 s; the
+laptop was on battery, hence slower than the 29 s at midday). One trial differs: in trial 4 the
+arm model's run failed with "MoveIt could not plan" on the way to the hover pose, in two runs out
+of two, where the base picked and placed in two out of two. Replaying that layout did not settle
+it: the base found the hover pose in 4 of 4 tries but its plan failed once in 5; the arm model
+found none in 6, with the battery at 5 % and a 0.2 s limit on each IK call. **So an unchanged
+benchmark is not shown yet**: replay trial 4 on mains power. An earlier run with the change (7 of
+12, 43 s per trial) was discarded: it ran on a MoveIt that the test suite had used before.
 
 **What this says.** The grasp planner did not raise the success rate here: both versions fail the
 same three trials, and the planner costs about 6 s more per trial for its reach and collision
@@ -52,6 +65,22 @@ trying other approach angles, not in grasping.
 the real arm.
 
 ## One-off measurements
+
+### Where the tool lands with hidden joint errors (4 Dec)
+
+`python scripts/landing.py` with the mock arm running: the practice world hides 1.5 degrees in
+each joint's zero, `calibrate_scene` runs (24 views, 0.5 px; offsets of joints 2 to 6 solved
+within 0.2 degree), then the tool is sent to twelve poses and down a 3 cm line from each. Error:
+the practice world's true tool position against the position asked.
+
+| | main before (`cb44f28`) | the arm model (PR #10) |
+|---|---|---|
+| pose goal, 12 poses: median, worst | 8.2 mm, 12.8 mm | 2.0 mm, 3.7 mm |
+| 3 cm line down, 10 lines: median, worst | 5.1 mm, 10.7 mm | 1.9 mm, 2.8 mm |
+| `observe()`'s tool position against the truth: median, worst | 5.7 mm, 11.6 mm | 1.0 mm, 1.3 mm |
+
+Before, calibration only moved the drawing; now the same offsets are taken out of every pose
+goal. Not measured on the real arm.
 
 ### Calibration in the practice world (2 Dec)
 
