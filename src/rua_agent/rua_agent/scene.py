@@ -63,7 +63,7 @@ class SceneMixin:
             from .simworld import SimWorld
             s = dict(self.cfg.get("sim", {}))
             boxes = s.pop("boxes", [])
-            self.world = SimWorld(n_joints=len(self.arm_joints), jaw_max=self.cfg["gripper"]["jaw_max_m"], table_z=self.cfg["table_z"], **s)
+            self.world = SimWorld(n_joints=len(self.arm.joints), jaw_max=self.cfg["gripper"]["jaw_max_m"], table_z=self.cfg["table_z"], **s)
             self.cam, self.cam_model, self.T_base_cam = self.world, self.world.model, self.world.T_world_cam_believed
             for b in boxes:
                 self.world.add_box(**b)
@@ -86,23 +86,19 @@ class SceneMixin:
         self.ros.apply_scene(PlanningScene(world=PlanningSceneWorld(collision_objects=[self._co(self._table)])))
 
     # ------------------------------------------------------------------ the arm's outline
-    def capsules(self, q: dict) -> list:
+    def capsules(self, q: dict, offsets=None) -> list:
         """The arm as line segments with a radius: (p0, p1, radius, name). For masking it out of the picture."""
-        links = self.cfg.get("capsule_links") or self.link_chain
-        F = self.fk(q, links)
+        links = self.cfg.get("capsule_links") or self.arm.links
+        F = self.arm.pose(q, offsets, links)
         r = self.cfg.get("arm_radius", 0.028)
         caps = [(F[a][:3, 3], F[b][:3, 3], r, b) for a, b in zip(links, links[1:])]
         caps[-1] = (*caps[-1][:2], self.cfg.get("gripper_radius", 0.04), "gripper")
         return caps
 
-    def _q_true(self, q: dict) -> dict:
-        """Practice world only: where the joints really are (each encoder reads a little off)."""
-        return {j: q[j] + o for j, o in zip(self.arm_joints, self.world.joint_offsets)}
-
     def _sync_world(self):
-        if self.world is not None:
-            qt = self._q_true(self.q_now())
-            self.world.set_arm(self.fk(qt), self.capsules(qt))
+        if self.world is not None:  # the practice world's arm is where its own hidden joint offsets put it, whatever calibration has found
+            q, off = self.q_now(), self.world.joint_offsets
+            self.world.set_arm(self.arm.pose(q, off), self.capsules(q, off))
 
     # ------------------------------------------------------------------ cameras
     def _cam(self, cam, posed=True):
@@ -152,8 +148,8 @@ class SceneMixin:
         img, depth = self.rgb(), self.depth()
         m, Tbc, tz = self.cam_model, self.T_base_cam, self.cfg["table_z"]
         Tcb = geom.inv(Tbc)
-        q = self._q_cal(self.q_now())
-        T, caps = self.fk(q), self.capsules(q)
+        q = self.q_now()
+        T, caps = self.arm.pose(q), self.capsules(q)
         g0, g1 = caps[-1][0], caps[-1][1]
         objs = {o.id: o for o in self.tracker.all()}
         held_o = objs.get(self.held["id"]) if self.held else None
@@ -202,7 +198,7 @@ class SceneMixin:
     # ------------------------------------------------------------------ MoveIt's copy
     def _co(self, o: Obj, op=CollisionObject.ADD):
         co = CollisionObject(id=o.id, operation=op)
-        co.header.frame_id = self.frame
+        co.header.frame_id = self.arm.frame
         if op == CollisionObject.REMOVE:
             return co
         s = [float(v) for v in o.size]
@@ -349,7 +345,7 @@ class SceneMixin:
         o = self._obj(ref)
         if self.held:
             raise HarnessError(f"already holding '{self.held['id']}'")
-        T_tcp = self.fk(self.q_now())
+        T_tcp = self.arm.pose(self.q_now())
         T_obj = geom.make_T(G.matrix_from_quat(G.yaw_quat(math.radians(o.yaw_deg))), [o.center[0], o.center[1], o.bottom_z + o.size[2] / 2])
         rel = np.linalg.inv(T_tcp) @ T_obj
         if np.linalg.norm(rel[:3, 3]) > 0.08:
@@ -373,7 +369,7 @@ class SceneMixin:
         if not self.held:
             raise HarnessError("nothing is attached")
         o = self._obj(self.held["id"])
-        self._carry(o, self.fk(self.q_now()))
+        self._carry(o, self.arm.pose(self.q_now()))
         tz = self.cfg["table_z"]
         under = [u for u in self.tracker.all() if u.id != o.id and np.hypot(*(u.center[:2] - o.center[:2])) < max(u.size[:2]) / 2 and u.top_z <= o.bottom_z + 0.02]
         if under:  # let go above something: it now stands on that

@@ -43,13 +43,14 @@ class AssistMixin:
     def _reach(self, T, seed):
         """(q or None, why not) for a tool pose: collision-free IK, and if there is none, whether the arm reaches it at all."""
         quat, tol = G.quat_from_matrix(T[:3, :3]), (self.cfg.get("ik_tol_m", 0.003), self.cfg.get("ik_tol_deg", 3.0))
-        q = self._ik(T[:3, 3], quat, seed, tries=3, tol_m=tol[0], tol_deg=tol[1])
+        q = self.arm.reach(T[:3, 3], quat, seed, tries=3, tol_m=tol[0], tol_deg=tol[1])
         if q is not None:
             return q, ""
-        q = self._ik(T[:3, 3], quat, seed, tries=2, tol_m=tol[0], tol_deg=tol[1], collisions=False)
+        q = self.arm.reach(T[:3, 3], quat, seed, tries=2, tol_m=tol[0], tol_deg=tol[1], collisions=False)
         if q is None:
             return None, "out of reach"
-        _, contacts = self.ros.state_valid(self.group, JointState(name=list(q), position=[float(v) for v in q.values()]))
+        qt = self.arm.true(q)  # contacts where the joints really are, as the collision-free reach above was checked
+        _, contacts = self.ros.state_valid(self.group, JointState(name=list(qt), position=[float(v) for v in qt.values()]))
         return None, "hits " + ", ".join(sorted({f"{a}->{b}" for a, b in contacts})[:3])
 
     def grasps(self, ref, limit=8):
@@ -62,7 +63,7 @@ class AssistMixin:
         yaw, tz = math.radians(o.yaw_deg), self.cfg["table_z"]
         spans = [(w, np.array([-math.sin(yaw), math.cos(yaw), 0.0]), "across the short side"), (l, np.array([math.cos(yaw), math.sin(yaw), 0.0]), "across the long side")]
         z = max(o.bottom_z + float(np.clip(h * 0.5, 0.012, h - 0.008 if h > 0.025 else h * 0.6)), tz + 0.014, self.cfg["workspace"]["z"][0])
-        seed = {j: v for j, v in self.q_now().items() if j in self.arm_joints}
+        seed = {j: v for j, v in self.q_now().items() if j in self.arm.joints}
         touching = o.id in self._touch
         if not touching:  # the jaws go around the object: let them, for the checks only
             self.ros.set_allowed(o.id, self.cfg["touch_links"], True)
@@ -76,7 +77,7 @@ class AssistMixin:
                         T = tool_pose([o.center[0], o.center[1], z], pitch, sgn * jaw)
                         q, why = self._reach(T, seed)
                         if q is not None:
-                            off = G.angle_between(self.fk(q)[:3, 0], T[:3, 0])
+                            off = G.angle_between(self.arm.pose(q)[:3, 0], T[:3, 0])
                             if off <= JAW_TOL_DEG:
                                 break
                             q, why = None, f"the wrist cannot turn the jaws that way ({off:.0f} deg off)"
@@ -117,13 +118,13 @@ class AssistMixin:
         """(picture source, T_world_cam) of a posed camera. The wrist camera rides on the tool: by its calibrated mount, or the URDF's until that exists."""
         src = self._cam(cam, posed=cam != "wrist")
         if cam == "wrist":
-            return src, self.fk(self._q_cal(self.q_now())) @ (self.T_tcp_wrist if self.T_tcp_wrist is not None else self._wrist_nominal())
+            return src, self.arm.pose(self.q_now()) @ (self.T_tcp_wrist if self.T_tcp_wrist is not None else self._wrist_nominal())
         return src, self.T_base_cam if cam == "scene" else self.T_base_overhead
 
     def _plan_poses(self, p, n=40):
-        """Tool poses along a plan (calibrated joint offsets added, as everything drawn on a picture)."""
+        """Tool poses along a plan."""
         qs, q = p.get("_qs", []), self.q_now()
-        return [self.fk(self._q_cal({**q, **dict(zip(p["_names"], qs[i]))})) for i in np.unique(np.linspace(0, len(qs) - 1, min(n, len(qs))).astype(int))] if len(qs) else []
+        return [self.arm.pose({**q, **dict(zip(p["_names"], qs[i]))}) for i in np.unique(np.linspace(0, len(qs) - 1, min(n, len(qs))).astype(int))] if len(qs) else []
 
     def annotate(self, cam="scene", plan=None, grasp=None, grasps=(), points=(), objects=True, zoom=None, path=None):
         """Look before you move: a fresh picture from `cam` ('scene', 'overhead', 'wrist') with the model drawn on it.
@@ -136,7 +137,7 @@ class AssistMixin:
         src, T = self._cam_pose(cam)
         self._sync_world()
         d = R.Drawer(src.rgb(), src.model, T)
-        ws, tz, q = self.cfg["workspace"], self.cfg["table_z"], self._q_cal(self.q_now())
+        ws, tz, q = self.cfg["workspace"], self.cfg["table_z"], self.q_now()
         (x0, x1), (y0, y1) = ws["x"], ws["y"]
         d.path([[x0, y0, tz], [x1, y0, tz], [x1, y1, tz], [x0, y1, tz], [x0, y0, tz]], R.GREY, 1)
         for axis, col, name in (([0.1, 0, 0], R.RED, "x 10cm"), ([0, 0.1, 0], R.GREEN, "y")):
@@ -169,7 +170,7 @@ class AssistMixin:
             d.gripper(Tg, opening, R.ORANGE, f"grasp z={grasp['pos'][2] * 1000:.0f}mm")
             head.append(f"grasp {grasp['object']}: {grasp['notes']}, jaws {opening * 1000:.0f} mm open around {grasp['width'] * 1000:.0f} mm" + ("" if grasp["ok"] else "  NOT OK"))
             focus = np.array(grasp["pos"])
-        Tn = self.fk(q)
+        Tn = self.arm.pose(q)
         d.gripper(Tn, self._pct(q.get("gripper", 0.0)) / 100 * jaw_max, R.WHITE, "now")
         img = d.img
         if zoom is not None and zoom is not False:

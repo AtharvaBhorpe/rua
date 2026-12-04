@@ -184,9 +184,12 @@ put the measured square and marker sizes in the config if they differ.
 | check | `ep.check_calibration()` | no | the model's gripper tag against the camera's, in pixels and mm |
 | tripod bumped | `ep.relocalize_camera()` | no | the camera again, from one picture of the board |
 
-`calibrate_scene` reports the joint offsets it solved. The harness uses them for what it sees, but
-MoveIt still moves by the encoders. If one is over a degree, fold it into the servo zero as the
+`calibrate_scene` reports the joint offsets it solved. The arm model (`rua_agent/arm.py`) applies
+them to every tool pose the harness reports, draws or moves to, so a tool pose asked for is where
+the tool really goes. MoveIt still checks collisions by the encoders' angles, and named poses and
+joint goals are encoder angles. If an offset is over a degree, fold it into the servo zero as the
 report says (`center_tick` in `config/elrobot/elrobot.*.yaml`), restart the arm and calibrate again.
+The terms are in [GLOSSARY.md](GLOSSARY.md).
 
 Perception takes anything on the table for an object, the board and loose tags included: cover or
 remove them after calibrating, and uncover the board to relocalize.
@@ -207,7 +210,7 @@ To check the extrinsics, look in RViz: the table's points should lie at z = 0.
 
 | path | what |
 |---|---|
-| `src/rua_agent` | the harness: `harness.py` (policy + MoveIt calls), `sdk.py` (what the agent sees), `kernel.py`, `cli.py`, `render.py`, robot configs in `config/` |
+| `src/rua_agent` | the harness: `harness.py` (policy + MoveIt calls), `arm.py` (where the tool is), `sdk.py` (what the agent sees), `kernel.py`, `cli.py`, `render.py`, robot configs in `config/` |
 | `src/elrobot/elrobot_description` | ElRobot URDF (from norma-core-5), tool frame, ros2_control xacro, calibration script |
 | `src/elrobot/elrobot_moveit_config` | SRDF + collision matrix, pick_ik, controllers, bringup launch (mock / real / read-only / OctoMap) |
 | `src/so_arm101_pgripper` | submodule: the SO-101 workspace |
@@ -219,8 +222,11 @@ To check the extrinsics, look in RViz: the table's points should lie at z = 0.
   the real ElRobot (24 views, 4.9 px). Afterwards the fingertip measured 2 to 3 cm below where the
   model put it. `calibrate_depth` and `calibrate_wrist` have not run on real hardware, and nothing
   here has run on a real SO-101.
-- **Solved joint offsets are not applied to motion.** The harness uses them for what it sees;
-  MoveIt still moves by the encoders until they are folded into the servo zeros.
+- **Solved joint offsets move the real arm, and that is untested.** With a saved calibration
+  (`~/.rua/calib/<robot>/robot.json`) every tool pose is now reached with the offsets taken out.
+  The first real calibration's offsets (joint 3: +3.7 degrees, joint 5: -3.6 degrees) are
+  suspect: recalibrate, or delete that file, before trusting a motion. MoveIt's collision checks
+  still use the encoders' angles, and straight lines skip Pilz while any offset is not zero.
 - **`ep.place` assumes a top-down grasp.** A pick at a tilted pitch followed by a place will be off.
 - **The OctoMap camera pose is separate.** `camera_extrinsics.yaml` is still measured by hand and
   is not updated by `calibrate_scene`.
