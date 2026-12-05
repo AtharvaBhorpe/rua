@@ -684,6 +684,99 @@ tag facing the camera at that reach.
 **Clip:** `recordings/20261205-053753-so101-first-calibration.mp4` (the screen with the Rerun window,
 still recording at the time of writing).
 
+## 5 December, 06:45: SAM 3 perception and the stray boxes in Rerun
+
+Continued the unfinished SAM 3 text-prompt work: the SO-101 asks for `cube` on each look;
+point prompting remains available through `segment`, with colour/depth fallback. Depth fills
+unpainted faces and constrains the fitted top face. The saved real frame is now a regression fixture.
+
+**Stray boxes:** depth streaks on the bare table passed the absolute 15 mm proposal threshold,
+but stood only 3–7 mm above their local neighbours. Those are now rejected using the same local
+height measurement as real objects. Regions cut off by an image edge are marked occluded: they
+may preserve an already measured box, but cannot create or reshape a whole box. Retention and
+detection now share the depth-aware arm outline, rather than retaining things behind an outline
+that depth shows the camera sees past. We keep genuinely unseen objects instead of globally
+expiring hidden obstacles: dropping real obstacles merely because the arm hides them is unsafe.
+
+**Measured:** before, six objects in one live snapshot, including a false 31×15×12 cm box; after,
+two visible objects, the pink and teal blocks, verified through RPC and Rerun MCP. Fresh scene
+IDs are `obj1` and `obj2`. Previous perceived collision IDs were removed from MoveIt for the cold
+rebuild; the first removal request lacked a frame and was refused, corrected using URDF root
+`world`. No controller restarts or motion commands. `rua serve` is running again; its log is
+`/tmp/rua-perception-serve.log`.
+
+**Calibration is separate:** the scene camera is calibrated; wrist uses its nominal eye-in-hand
+mount and overhead has no pose. Wrist projections are not reliable until `calibrate_wrist` runs.
+That routine moves the arm and was not started.
+
+**Checks:** 97 passed, 12 simulator integration tests skipped, 15.25 seconds, on isolated domain
+42 and RPC port 16021. Includes real GPU SAM 3 detections and both arm-outline regressions.
+Initially a second SAM instance alongside the live server ran out of VRAM and fell back to
+colour; rerunning with the perception server briefly stopped exercised SAM successfully.
+No practice-world pick/place benchmark or physical grasp/calibration accuracy test this session;
+the pink footprint still reads roughly 4×4 cm, so removing ghosts is not proof of grasp accuracy.
+
+**Pictures:** [before](images/so101-perception-before.jpg),
+[after](images/so101-perception-after.jpg). Existing recording continued:
+`recordings/20261205-053753-so101-first-calibration.mp4`.
+
+## 5 December, 07:01: SO-101 overhead KD-USB lens calibrated; black wrist next
+
+The user's intended cameras are two **KD-USB** webcams, not the UGREEN overhead or the orange
+SO-101's Innomaker wrist feed. Fresh direct captures identify the SO-101 overhead at USB path
+`1.3.1.2` (currently `/dev/video10`) and the black arm's wrist at `1.3.2.3.4.2` (`/dev/video16`).
+Their identical by-id names collide, so use separate by-path identities, resolving the symlink
+before giving it to usb_cam. These identities depend on hub ports, not a unique camera serial.
+
+The workcell USB tree disconnected at 06:50 and re-enumerated at 06:52; this initially hid the
+additional cameras. Two matching ChArUco boards were visible in the first calibration attempt;
+that sample set was discarded and calibration restarted with only the intended board visible.
+Board: 9×6 squares, 28.9 mm square sides, 21 mm markers, `DICT_5X5_100`.
+
+**Overhead:** user calibrated and pressed COMMIT. Saved at
+`config/so101/kd_overhead_camera_calibration.yaml`, 1920×1080, plumb_bob, fx 692.793 px,
+fy 694.073 px, principal point (945.694, 574.263). Log reports 59 collected samples. A ROS
+CameraInfo assertion verified live dimensions, K and D match the saved file. Sample archive
+preserved at `~/.rua/calibration-samples/20261205-kd-cameras/so101-overhead.tar.gz` before
+starting the next calibrator. The calibrator's shutdown exception occurred after saving;
+it did not prevent the file or published CameraInfo update.
+
+**Black wrist:** started a separate camera/calibrator on `/black_wrist_kd`, 1920×1080;
+COMMIT will save `config/elrobot/kd_wrist_camera_calibration.yaml`. Not yet committed or
+verified at this entry. No robot motion. Existing UGREEN/Innomaker calibration files untouched.
+The harness still uses its previous camera topics; no extrinsic pose or eye-in-hand calibration
+was performed. Overhead reprojection/held-out accuracy and reload after driver restart remain
+unchecked. Wide-angle intrinsics are not a measurement of robot pose accuracy.
+
+Pictures: [SO-101 overhead](images/so101-kd-overhead-identification.jpg),
+[black wrist](images/black-kd-wrist-identification.jpg).
+
+## 5 December, 07:00: perception with SAM 3, depth and the arm seen past
+
+The pick at 6:30 failed because the cube's box was wrong before anything moved: perception keeps only
+coloured pixels, the pink cube has a white, tagged side, and the box was fit to the rest (36 x 24 mm,
+centre 9 mm off). The jaws came down on top of the cube. A real frame from the D435f is now a test
+fixture (`test/data/so101_two_cubes.npz`); its reference is the cube's top face as depth measures it.
+
+| what | before | after |
+|---|---|---|
+| Pink cube, colour only | 9 mm off, 36 x 24 mm | colour grown with the depth region that stands up with it, top face from depth: 5.6 mm off, 36 x 31 mm |
+| Pink cube, SAM 3 (`perception.segmenter: sam3`, `prompts: [cube]`) | not used | 3.8 mm off, 44 x 40 x 30 mm; repeatable to 1 mm over three looks |
+| Pale teal block | not found (chroma 15, below the colour threshold) | found by SAM 3: 52 x 33 x 19 mm |
+| Pink cube at `ready` (live) | dropped: the gripper's outline, 17 cm above it, covered it in the picture, and a new object "partly hidden by the arm" is never added | each link's outline is cut where depth sees well below that link |
+| The SO-101's overhead webcam | no pose: nothing drawn on it | `relocalize_camera("overhead")` places any fixed camera from the centre board, one picture, no motion |
+
+SAM 3 (transformers 5.24, the cached `facebook/sam3` weights, fp16 on the RTX 5060): 2.3 GB of GPU
+memory, 0.4 to 0.7 s a look after a 17 s warm-up. Without a GPU it falls back to colour and depth.
+Perception also says now, in `observe()["notes"]`, which regions it found no box for, and which it
+did not add because the arm hides them.
+
+![Both cubes found by SAM 3, the boxes over the whole cubes](images/sam3_both_cubes.jpg)
+
+**Not known:** the cubes' true sizes (asked for). Without them, 44 x 40 mm cannot be called right or
+wrong. **Not tested:** a pick with the new boxes; the wrist camera (not calibrated: boxes drawn on it
+are misplaced, `calibrate_wrist` moves the arm and needs the operator); the benchmark.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

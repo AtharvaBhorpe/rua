@@ -167,3 +167,13 @@ One arm, slow motions, no load. Not measured: a pick, a fast trajectory, three a
 ### Test suite
 
 26 tests pass at `660caae` (14 offline, 12 against the mock arm and practice world), in 3.5 minutes.
+
+### SO-101 perception regression check (5 Dec, 06:45; uncommitted changes)
+
+97 passed, 12 practice-stack integration checks skipped, in 15.25 seconds. Includes the saved
+D435f frame and GPU SAM 3 test. Initial duplicate-model run hit OOM; passed with the live
+perception server stopped during testing. The live scene went from six objects (four spurious)
+to the two visible blocks after local-height and camera-edge checks plus a cold scene rebuild.
+See [before](images/so101-perception-before.jpg) and [after](images/so101-perception-after.jpg).
+No before/after pick-place benchmark was run; this is a perception regression check, not a
+measurement of grasp accuracy. Wrist eye-in-hand calibration is still nominal.

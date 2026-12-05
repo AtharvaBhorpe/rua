@@ -298,3 +298,23 @@ Code: `rua_agent/servo_map.py`, `station_link.py`, `station_bridge.py`,
 `launch/so101_station.launch.py`, `config/so101_station_controllers.yaml`; tests in
 `test/test_servo_map.py`, `test_station_bridge.py` (against `fake_station.py`), `test_stale.py`.
 
+## Whole-object masks without inventing boxes at the camera edge
+
+**Problem.** Colour misses white/tagged faces and pale blocks. Stereo depth sees them, but its
+slowly varying table bias also proposes false objects. A clipped outline cannot determine a
+complete box, and nominal wrist-camera geometry cannot provide trustworthy image overlays.
+
+**Idea.** SAM 3 text prompts (`perception.prompts: [cube]`) propose whole-object masks on the GPU;
+point prompts select a specific object. Colour and depth remain fallbacks. All proposals use the
+same silhouette fit, with local depth height and a depth-derived top-face mask. Depth-only
+proposals must also clear the local 15 mm height threshold. Edge-clipped proposals cannot create
+objects or overwrite a previously whole measurement. Depth well below an arm link clears its
+generous outline for both detection and retention; unknown depth does not clear it.
+
+Code: `perception/sam.py`, `perception/boxes.py`, `scene.py`, `config/so101_pgripper.yaml`;
+regressions in `test_real_frame.py` and `test_perception.py`. SAM needs GPU memory and cached or
+accessible `facebook/sam3` weights; loading another model beside a live instance can fall back
+on OOM. Wrist-camera calibration remains a separate, moving `calibrate_wrist()` operation.
+
+![Scene after rejecting depth ghosts](images/so101-perception-after.jpg)
+

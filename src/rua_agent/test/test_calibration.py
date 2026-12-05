@@ -154,3 +154,23 @@ def test_calibrate_scenes_advice():
     assert CalibMixin._advice_scene({**r, "table": {"tilt_deg": -3.5}}).startswith("the board looks tilted")
     a = CalibMixin._advice_scene({**r, "joint_offsets_deg": {"joint_2": 0.4, "joint_3": 3.7}})
     assert "{'joint_3': 3.7}" in a and "direction x {'joint_3': 42}" in a  # 3.7 deg of 4096 ticks a turn
+
+
+def test_a_second_fixed_camera_is_placed_from_the_board_in_one_picture():
+    # 5 Dec: the SO-101's overhead webcam had no pose, so the viewer could draw nothing on its picture
+    from types import SimpleNamespace
+    from rua_agent.calibration import CalibMixin
+    w = SimWorld(camera_deg=0, camera_m=0)
+    board = Board(charuco=(9, 6), size=0.030, marker=0.022)
+    tex = board.cv()[0].generateImage((1800, 1200))
+    T_wb = geom.make_T(geom.rpy(np.pi, 0, 0.3), [0.10, 0.12, 0.0])
+    uv, _ = w.model.project(geom.inv(w.T_world_cam), geom.apply(T_wb, [[0, 0, 0], [0.27, 0, 0], [0.27, 0.18, 0], [0, 0.18, 0]]))
+    img = cv2.warpPerspective(tex, cv2.getPerspectiveTransform(np.float32([[0, 0], [1800, 0], [1800, 1200], [0, 1200]]), uv.astype(np.float32)), w.model.size, borderValue=200)
+    saved, scene_cam = {}, SimpleNamespace(model=w.model, T="the scene camera's pose")
+    over = SimpleNamespace(model=w.model, T=None)
+    h = SimpleNamespace(T_base_board=T_wb, _board=lambda: board, cams={"scene": scene_cam, "overhead": over},
+                        _cam=lambda name, posed=True: {"scene": scene_cam, "overhead": over}[name], rgb=lambda cam="scene": img,
+                        calib=SimpleNamespace(save=lambda name, d: saved.update({name: d})))
+    r = CalibMixin.relocalize_camera(h, "overhead")
+    assert np.linalg.norm(over.T[:3, 3] - w.T_world_cam[:3, 3]) < 0.005 and "overhead_camera" in saved
+    assert scene_cam.T == "the scene camera's pose" and r["moved_mm"] is None

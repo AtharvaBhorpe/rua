@@ -212,23 +212,26 @@ class CalibMixin:
                     f"direction x {ticks} from each joint's center_tick, restart the arm and run this again (the offsets should then read near 0)")
         return "good"
 
-    def relocalize_camera(self):
-        """The tripod moved: find the scene camera again from the table board alone. One picture, no motion."""
+    def relocalize_camera(self, cam_name="scene"):
+        """Find a fixed camera from the table board alone: the scene camera after its tripod moved, or another camera
+        ("overhead") placed for the first time. One picture, no motion."""
         board = self._board()
-        cam = self._cam("scene", posed=False)
+        cam = self._cam(cam_name, posed=False)
         if self.T_base_board is None or board is None:
             raise HarnessError("the board's place on the table is not known yet: run calibrate_scene() once")
         Ts = []
         for _ in range(3):
-            T, rms, _ = solve.relocalize(cam.model, board, detect(self.rgb(), board), self.T_base_board)
+            T, rms, _ = solve.relocalize(cam.model, board, detect(self.rgb(cam_name), board), self.T_base_board)
             if T is not None and rms < 2.5 * max(1.0, cam.model.size[0] / 1280):
                 Ts.append(T)
         if not Ts:
-            raise HarnessError("the scene camera cannot see enough of the board (3+ markers, 12+ ChArUco corners, or the whole checkerboard): clear the view and try again")
+            raise HarnessError(f"the {cam_name} camera cannot see enough of the board (3+ markers, 12+ ChArUco corners, or the whole checkerboard): clear the view and try again")
         T = solve.average_T(Ts)
         moved = None if cam.T is None else round(float(np.linalg.norm(T[:3, 3] - cam.T[:3, 3])) * 1000, 1)
         cam.T = T
-        self.calib.save("scene_camera", {"T_base_cam": T, "relocalized": True})
+        self.calib.save(f"{cam_name}_camera", {"T_base_cam": T, "relocalized": True})
+        if cam_name != "scene":  # it does not perceive: nothing else changes
+            return {"moved_mm": moved, "camera_pos": T[:3, 3].round(4).tolist()}
         self.scene.clear()
         self._perceive()
         self._bump()

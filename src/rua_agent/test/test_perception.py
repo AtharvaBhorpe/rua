@@ -34,6 +34,21 @@ def nearest(dets, b):
     return min(dets, key=lambda d: np.hypot(*(d.center[:2] - b.xy)))
 
 
+def test_depth_clears_an_overlarge_arm_outline_but_unknown_depth_keeps_it():
+    from rua_agent.perception import geom
+    w = world()
+    Tcb = geom.inv(w.T_world_cam)
+    caps = [(np.array([0.18, 0.0, 0.25]), np.array([0.25, 0.0, 0.25]), 0.04, "gripper")]
+    plain = P.arm_mask(w.model, Tcb, caps, w.rgb().shape, 20)
+    assert plain.any()
+    hm = np.full(plain.shape, 0.03)
+    cleared = P.arm_mask(w.model, Tcb, caps, w.rgb().shape, 20, height_map=hm, table_z=0.0)
+    assert not cleared.any()
+    for value in (np.nan, 0.25):
+        hm[:] = value
+        assert np.array_equal(P.arm_mask(w.model, Tcb, caps, w.rgb().shape, 20, height_map=hm, table_z=0.0), plain)
+
+
 def test_boxes_are_found_and_measured():
     w = world()
     dets = look(w)

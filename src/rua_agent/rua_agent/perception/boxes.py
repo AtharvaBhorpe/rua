@@ -103,15 +103,21 @@ def chroma_mask(img: np.ndarray, min_chroma: float = MIN_CHROMA) -> np.ndarray:
     return cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
 
 
-def arm_mask(model: CameraModel, T_cam_base: np.ndarray, capsules, shape, grow_px: int = 6) -> np.ndarray:
-    m = np.zeros(shape[:2], np.uint8)
+def arm_mask(model: CameraModel, T_cam_base: np.ndarray, capsules, shape, grow_px: int = 6, *, height_map=None, table_z=0.0) -> np.ndarray:
+    m = np.zeros(shape[:2], bool)
     for p0, p1, r, _ in capsules:
         uv, z = model.project(T_cam_base, [p0, p1])
         if np.any(z < 0.03):
             continue
         th = int(model.K[0, 0] * r * 2 / max(z.mean(), 0.05)) + grow_px
-        cv2.line(m, tuple(np.round(uv[0]).astype(int)), tuple(np.round(uv[1]).astype(int)), 255, max(th, 2))
-    return m > 0
+        link = np.zeros(shape[:2], np.uint8)
+        cv2.line(link, tuple(np.round(uv[0]).astype(int)), tuple(np.round(uv[1]).astype(int)), 255, max(th, 2))
+        floor = min(p0[2], p1[2]) - r - table_z - 0.03
+        if height_map is not None and floor > 0.02:
+            # Depth well below the link sees past its generous outline; missing depth proves nothing.
+            link[np.isfinite(height_map) & (height_map < floor)] = 0
+        m |= link > 0
+    return m
 
 
 def _top_face(img, blob_roi, roi):
@@ -135,10 +141,10 @@ def _top_face(img, blob_roi, roi):
     return (lab == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
 
 
-def lift_blob(model: CameraModel, T_base_cam: np.ndarray, contour: np.ndarray, table_z: float, mask_shape, img=None, height: float | None = None) -> dict | None:
+def lift_blob(model: CameraModel, T_base_cam: np.ndarray, contour: np.ndarray, table_z: float, mask_shape, img=None, height: float | None = None, top_face=None) -> dict | None:
     """Fit a z-up box standing on the table to a blob outline. Returns centre, size, yaw, height, score.
     With the image, the lit top face is matched too: the outline alone cannot tell a cube from a
-    wider, flatter box seen at a slant."""
+    wider, flatter box seen at a slant. `top_face`: the top face as depth sees it (a full-image mask), used instead of the lit face."""
     T_cam_base = geom.inv(T_base_cam)
     hull = cv2.convexHull(contour.reshape(-1, 1, 2)).reshape(-1, 2).astype(np.float64)
     blob = np.zeros(mask_shape[:2], np.uint8)
@@ -178,7 +184,7 @@ def lift_blob(model: CameraModel, T_base_cam: np.ndarray, contour: np.ndarray, t
         return None
     if height is not None:
         best["height"] = float(height)  # the neighbours were for the footprint only
-    best = _refine(model, T_cam_base, best, table_z, blob_roi, roi, mask_shape, _top_face(img, blob_roi, roi), height)
+    best = _refine(model, T_cam_base, best, table_z, blob_roi, roi, mask_shape, _top_face(img, blob_roi, roi) if top_face is None else top_face[roi], height)
     l, wd = best["size"]
     yaw = best["yaw"]
     if l < wd:  # long side first
@@ -245,7 +251,7 @@ def perceive(img: np.ndarray, model: CameraModel, T_base_cam: np.ndarray, table_
     on that top: from one camera, a box on a box reads as one tall box on the table otherwise."""
     T_cam_base = geom.inv(T_base_cam)
     m = chroma_mask(img)
-    arm = arm_mask(model, T_cam_base, capsules, img.shape)
+    arm = arm_mask(model, T_cam_base, capsules, img.shape, height_map=height_map, table_z=table_z)
     for corners in occluders:  # the held object: whatever it covers is only partly seen
         uv, z = model.project(T_cam_base, corners)
         if np.all(z > 0.03):
@@ -289,7 +295,16 @@ def perceive(img: np.ndarray, model: CameraModel, T_base_cam: np.ndarray, table_
         col_bgr = np.median(img[comp > 0], axis=0)
         name = colour_name(col_bgr)
         h_depth = blob_height(height_map, comp, m, arm) if height_map is not None else None
-        fit = lift_blob(model, T_base_cam, cnt.reshape(-1, 2), table_z, img.shape, img, height=h_depth)
+        if src[k_comp] == "depth" and h_depth is not None and h_depth < DEPTH_MIN_H:
+            continue  # Local table bias is not an object, even if its absolute height passed the proposal threshold.
+        top = None
+        if src[k_comp] != "depth" and h_depth is not None and h_depth >= DEPTH_MIN_H:
+            grown, top = with_raised(comp, height_map, h_depth, arm_near)
+            if src[k_comp] == "colour":  # a segmenter's mask is whole already: it only takes the top face
+                comp = grown
+            cnts, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+            cnt = max(cnts, key=cv2.contourArea)
+        fit = lift_blob(model, T_base_cam, cnt.reshape(-1, 2), table_z, img.shape, img, height=h_depth, top_face=top)
         bottom = table_z
         for st in stacked:
             if st["colour"] != name:
@@ -298,7 +313,11 @@ def perceive(img: np.ndarray, model: CameraModel, T_base_cam: np.ndarray, table_
             if f2 is not None and np.hypot(*(f2["center"] - np.asarray(st["xy"]))) < st["r"] and f2["iou"] >= 0.45:
                 fit, bottom = f2, st["z"]
                 break
+        x, y, w, h = cv2.boundingRect(cnt)
+        where = f"{name} {src[k_comp]} region at pixel ({x + w // 2}, {y + h // 2})"
         if fit is None or fit["iou"] < 0.45:
+            if area > 400:
+                notes.append(f"{where}: no box fits it" + ("" if fit is None else f" (overlap {fit['iou']:.2f})"))
             continue
         cx, cy = fit["center"]
         if not (xmin <= cx <= xmax and ymin <= cy <= ymax):
@@ -319,8 +338,34 @@ def perceive(img: np.ndarray, model: CameraModel, T_base_cam: np.ndarray, table_
         if (arm_near & (comp > 0)).sum() > 0.05 * area:
             o.occluded = True
             o.note = "partly hidden by the arm"
+            notes.append(f"{where}: partly hidden by the arm, so not taken as a new object")
+        if comp[0].any() or comp[-1].any() or comp[:, 0].any() or comp[:, -1].any():
+            o.occluded = True
+            o.note = "partly outside the camera: cannot measure a whole box"
+            notes.append(f"{where}: {o.note}")
         out.append(o)
     return out, notes
+
+
+def with_raised(comp: np.ndarray, height_map: np.ndarray, h: float, arm: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
+    """A coloured blob and what stands up from the table with it, and that thing's top face as depth sees it.
+
+    Only the coloured faces of an object pass the chroma test: the white side of a painted cube, or a tag stuck on
+    it, is cut off and the box is fit to the rest (on 5 Dec a 30 mm cube with one white side read as 36 x 24 mm, its
+    centre 9 mm off). Depth smooths edges by a few pixels, so the part of the table that stands up by 0.7 of the
+    blob's height, its edge eroded, is added; not when that would more than triple the blob. The top face (within
+    5 mm of the top) is where depth is good: the fit matches the box's top to it."""
+    H = np.nan_to_num(height_map, nan=0.0)
+    n, lab = cv2.connectedComponents(cv2.morphologyEx(((H > 0.7 * h) & ~arm).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)))
+    ids = np.unique(lab[(cv2.dilate(comp, np.ones((5, 5), np.uint8)) > 0) & (lab > 0)])
+    if not len(ids):
+        return comp, None
+    thing = np.isin(lab, ids)
+    grown = comp | cv2.erode(thing.astype(np.uint8), np.ones((3, 3), np.uint8))
+    if grown.sum() > 3 * comp.sum():
+        return comp, None
+    top = thing & (H > np.percentile(H[thing], 90) - 0.005)
+    return grown, (top.astype(np.uint8) if top.sum() >= 30 else None)
 
 
 def blob_height(height_map: np.ndarray, comp: np.ndarray, coloured: np.ndarray, arm: np.ndarray) -> float | None:

@@ -45,6 +45,7 @@ class SceneMixin:
         self.world, self.cams = RealWorld(), {}  # world.py; cams: name -> Camera: 'scene' (perception), 'overhead' (watches the gripper marker while calibrating), 'wrist'
         pc = self.cfg.get("perception", {})
         self.segmenter = pc.get("segmenter", "colour")
+        self.prompts = pc.get("prompts", [])  # with segmenter sam3: what perception asks SAM 3 for in every look ("cube", ...)
         backend = world or pc.get("backend", "none")
         if backend == "sim":
             from .simworld import SimWorld
@@ -143,8 +144,13 @@ class SceneMixin:
         stacked = [{"xy": o.center[:2].copy(), "colour": P.colour_name(np.array(o.color[::-1])), "z": objs[o.on].top_z, "r": 0.03}
                    for o in objs.values() if o.on in objs and o.state != "held"]
         ws = self.cfg["workspace"]
+        masks = ()
+        if self.segmenter == "sam3" and self.prompts:  # whole outlines, white and tagged faces too; colour and depth fill in what it misses
+            from .perception import sam
+            masks = [mk for mk, _, _ in sam.segment_text(img, self.prompts) or []]
+        hm = height_map(depth, m, Tbc, tz) if depth is not None else None
         dets, notes = P.perceive(img, m, Tbc, tz, caps, ((ws["x"][0] - 0.05, ws["x"][1] + 0.05), (ws["y"][0] - 0.05, ws["y"][1] + 0.05)), stacked=stacked,
-                                 occluders=[held_o.corners()] if held_o is not None else [], height_map=height_map(depth, m, Tbc, tz) if depth is not None else None)
+                                 occluders=[held_o.corners()] if held_o is not None else [], height_map=hm, masks=masks)
         for d in dets:  # a blob right at the gripper is the gripper or half hidden by it: never a new object
             if min(g0[2], g1[2]) - tz < d.top_z - tz + 0.06 and geom.seg_dist_xy(d.center[:2], g0[:2], g1[:2]) < 0.05:
                 d.occluded = True
@@ -153,7 +159,7 @@ class SceneMixin:
             dn = P.colour_name(np.array(d.color[::-1]))
             if any(dn == P.colour_name(np.array(u.color[::-1])) and np.hypot(*(d.center[:2] - u.center[:2])) < 0.04 for u in under):
                 d.keep_pose = True
-        blockers = P.arm_mask(m, Tcb, caps, img.shape, 20)
+        blockers = P.arm_mask(m, Tcb, caps, img.shape, 20, height_map=hm, table_z=tz)
         if held_o is not None:
             # the held object seen in the jaws reads, lifted to the table, as a box further along the camera's ray through
             # it: drop detections of its colour on the stretch of table from under the jaws to where that ray meets the table
