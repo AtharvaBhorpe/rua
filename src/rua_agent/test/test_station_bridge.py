@@ -77,6 +77,15 @@ def test_stale_readings_disarm_the_joints():
     assert fake.calls == []
 
 
+def test_a_gap_while_holding_a_load_rearms_on_the_held_goal():
+    # 5 Dec: the orange's wrist roll, holding a cube, sagged 0.08 rad under its goal; after a stale gap the controller's
+    # next command (the held goal) never met it, and every place stopped with CONTROL_FAILED
+    b, fake = so101(); b.start(); b.command("so101", ["shoulder_pan"], [0.0])
+    fake.set_step(BUS, 1, 2048 - 52); fake.set_age(0.6); b.command("so101", ["shoulder_pan"], [0.0]); fake.set_age(0.0); fake.calls.clear()
+    b.command("so101", ["shoulder_pan"], [0.01])
+    assert list(fake.calls[0][3]) == [1]
+
+
 def test_command_far_from_present_is_not_written():      # controllers started before the first reading: 0.0 for a joint at 1 rad
     b, fake = so101(); fake.set_step(BUS, 2, 2048 + 652); b.start(); fake.calls.clear()
     b.command("so101", ["shoulder_lift"], [0.0])

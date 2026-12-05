@@ -1407,6 +1407,36 @@ into the servo zeros (the harness allows for them meanwhile). The D435 had moved
 1280 x 720, 0.26 px. `cell_bases.py`: the black up 12 mm, the SO-101 by 6 to 10 mm. **Mistake:** before stopping
 the black's stack I sent it to "ready", not to rest; with torque off it dropped onto the table (no damage seen).
 
+## 5 December, 17:45: the place works; SAM 3 on the ElRobots; straight lines without Pilz
+
+**SAM 3 for both ElRobots** (`segmenter: sam3`, `prompts: [cube]`, as the SO-101 had). Colour measured the pink cube
+47-49 x 22-29 mm, a different size each look, cut by the cyan cube touching it; SAM 3: 46 x 37 x 28 mm, the same in
+three looks, 0.6 s a look (the real cube 42 x 33 x 30 mm). It still misses a cube with no clear outline from above (the
+cyan, added by hand with `define_object`), and leaves boxes where an arm was (`forget_object`).
+
+**The place that would not start (open item 12): cause and correction.** The bridge writes a joint's first command
+after a gap in Station's readings only within 0.05 rad of where the joint is. Holding the cube, the orange's wrist roll
+sags 0.08 rad under its goal, and ros2_control's next command is that goal: it never met the joint, and every place
+ended in CONTROL_FAILED. New rule (`station_bridge.py`): a command is also written when the servo already drives to it
+(within 0.05 rad of its goal register) and the joint is within 0.2 rad of that goal. Such a command changes nothing
+on the servo; an arm moved by hand after a power loss (far from its goal) is still refused. Alternatives: a larger
+first-command window (would also pass a stale controller after a hand move), or the operator's so101-amp driver in
+place of Station (an hour or more for three arms; the old C++ driver had the same 0.05 rad rule). Measured: the test
+that reproduces the sag fails without the change and passes with it (33 bridge tests); on the real orange the pick
+and the place on the board's near corner both completed, and the bridge refused nothing but the start-up zeros.
+What gap disarmed the joint is not logged (the bridge says nothing when readings go stale): not tested.
+
+**Straight lines: the harness's own walk only, no Pilz LIN** (the operator's call). A reach every 5 mm seeded with the
+previous step, then the path timed. It is straight in the true joint angles, so calibrated arms need no special
+case. Found on the first try: near the edge of the reach, the lift back out of the grasp (tilt 75 degrees) was refused
+at 92 % and again, lower, at 62 % of the way ("cannot keep that orientation"); `place` then planned from where the
+arm was and completed. To do: let the lift relax the tilt, or end the line where the walk stops when it is close.
+Not benchmarked (`scripts/bench.py` needs the practice world).
+
+![plan](images/orange_pink2_plan_overhead.jpg)
+![placed, from above](images/orange_pink2_placed_overhead.jpg)
+![placed, the D435](images/orange_pink2_placed_scene.jpg)
+
 ## Open items
 
 1. ~~The D435 is not placed~~: placed again on 5 Dec, 16:40 (both cameras). Check the jaws drawn on the pictures.
@@ -1430,4 +1460,5 @@ the black's stack I sent it to "ready", not to rest; with torque off it dropped 
 10. A harness call made while MoveIt is down breaks the kernel's connection (`rua reset` restores it).
 11. The black's D435f jaws were not judged (at the picture's edge); the wrist cameras are not used in the
     cell.
-12. **The orange's wrist roll (`orange_joint_7`) cannot start a move while holding:** it sags more than the bridge's 0.05 rad first-command rule allows (5 Dec, 17:00).
+12. ~~**The orange's wrist roll (`orange_joint_7`) cannot start a move while holding:** it sags more than the bridge's 0.05 rad first-command rule allows (5 Dec, 17:00)~~: fixed 17:45, the bridge also takes a command the servo already drives to.
+13. **Straight lines near the edge of the reach** stop part of the way when the tilt cannot be kept (the lift after the 17:45 grasp).

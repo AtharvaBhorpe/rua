@@ -3,7 +3,7 @@
 Station owns the serial buses. This does what the C++ driver (so_arm101_pgripper_hardware) did on the port itself:
 the same start-up writes, the same step and angle rules (servo_map.py), torque off when it stops. Two rules are its own:
 readings older than STALE_S are not passed on, and a joint takes no command until one arrives within ARM_RAD of
-where the joint is; after that each command must be within JUMP_RAD of the one before. ros2_control commands 0.0 on
+where the joint is (or its servo already drives to it, the joint near: a held load sags under its goal); after that each command must be within JUMP_RAD of the one before. ros2_control commands 0.0 on
 every joint until a controller takes it over, and a controller's first command is the joint's present angle: on
 5 December a looser rule let the real SO-101's wrist go to zero at start-up, and a rule that compared every command
 with the joint's present angle stopped the gripper, which lags its commands, a third of the way closed.
@@ -105,14 +105,17 @@ class Bridge:
             self._disarm(arm)
             self._warn("%s: a servo's torque is off. No command is written: start the stack again.", arm)
             return
-        present, goals = dict(zip(now[0], now[1])), {}
+        present, goals, dumps = dict(zip(now[0], now[1])), {}, self._read(arm)[0]
         for n, p in zip(names, positions):
             if n not in a.joints or math.isnan(p):
                 continue
             last = self._last.get((arm, n))
             # written if it meets the joint where it is, or carries on from the command before (the joint may lag far behind that);
             # a gripper met once takes every command: held shut on an object it never meets its command again, and must still open
-            if (arm, n) not in self._gripper_armed and abs(p - present[n]) > ARM_RAD and (last is None or abs(p - last) > JUMP_RAD):
+            # or the servo already drives to it, near where it is (re-met after a gap while it sags under a load: it changes nothing)
+            held = a.joints[n].rad(_word(dumps[a.joints[n].id], sm.GOAL + 1))
+            if ((arm, n) not in self._gripper_armed and abs(p - present[n]) > ARM_RAD and (last is None or abs(p - last) > JUMP_RAD)
+                    and not (abs(p - held) <= ARM_RAD and abs(present[n] - held) <= JUMP_RAD)):
                 self._warn("%s %s: a command of %.2f rad, with the joint at %.2f and the last command %s. Not written.",
                            arm, n, p, present[n], "none" if last is None else f"{last:.2f}")
                 continue

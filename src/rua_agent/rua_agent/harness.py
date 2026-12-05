@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 import yaml
 
-from geometry_msgs.msg import Point, Pose, PoseStamped, Quaternion
+from geometry_msgs.msg import Point, Pose, Quaternion
 from moveit_msgs.msg import MoveItErrorCodes
 from sensor_msgs.msg import JointState
 
@@ -284,18 +284,9 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
                 quat = G.quat_from_matrix(T[:3, :3])
             else:
                 quat = self._tool_quat(pos, pitch_deg, yaw_deg)
-        sp, why = self._speed(speed), "would miss by the joint offsets"
-        if not self.arm.offsets.any():
-            # shortcut: Pilz only while the joint offsets are zero (its line is straight in MoveIt's angles, not in the true ones). To keep it
-            # on a calibrated arm, start it from arm.true(q) and take the offsets out of its trajectory: needs a start state in ros.plan_line.
-            ps = PoseStamped(pose=self._pose_msg(pos, quat))
-            ps.header.frame_id = self.arm.frame
-            code, traj = self.ros.plan_line(self.group, self.tcp, ps, sp)  # Pilz LIN: acceleration-limited, in C++
-            if code == MoveItErrorCodes.SUCCESS:
-                return self._register(traj, f"line to {pos.round(3).tolist()}")
-            why = f"said {_err(code)}"
-        # Otherwise, and when Pilz refuses (its one IK answer per step can jump): walk the line ourselves, a reach every 5 mm
-        # seeded with the previous step, rejecting flips, then time the joint path.
+        sp = self._speed(speed)
+        # our own walk, not Pilz LIN (5 Dec: the operator's call): a reach every 5 mm seeded with the previous step, rejecting
+        # flips, then the joint path timed. Straight in the true angles, so the joint offsets need no special case.
         q0 = self.q_now()
         start = self.arm.pose(q0)[:3, 3]
         n = max(2, int(math.ceil(np.linalg.norm(pos - start) / 0.005)))
@@ -310,7 +301,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             path.append(np.array([q[j] for j in self.arm.joints]))
         # straight lines are for approaching and leaving contact: cap the tool at 0.2 m/s x speed
         traj = self._time_path(np.array(path), sp, min_seg=np.linalg.norm(pos - start) / n / (0.2 * sp))
-        return self._register(traj, f"line (own walk, Pilz {why}) to {pos.round(3).tolist()}")
+        return self._register(traj, f"line to {pos.round(3).tolist()}")
 
     def plan_swivel(self, joint, deg, speed=None):
         """Turn one joint by `deg` while the other joints hold the tool where it is (7-joint arms: the elbow swings)."""

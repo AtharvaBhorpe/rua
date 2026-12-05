@@ -17,12 +17,11 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 
 from control_msgs.action import FollowJointTrajectory
 from moveit_msgs.action import ExecuteTrajectory
-from moveit_msgs.msg import (AllowedCollisionEntry, Constraints, JointConstraint, MotionPlanRequest, OrientationConstraint,
-                             PlanningScene, PositionConstraint, PlanningSceneComponents, RobotState)
+from moveit_msgs.msg import (AllowedCollisionEntry, Constraints, JointConstraint, MotionPlanRequest,
+                             PlanningScene, PlanningSceneComponents, RobotState)
 from moveit_msgs.srv import (ApplyPlanningScene, GetMotionPlan, GetPlanningScene,
                              GetPositionIK, GetStateValidity)
 from sensor_msgs.msg import JointState
-from shape_msgs.msg import SolidPrimitive
 from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from builtin_interfaces.msg import Duration
@@ -177,23 +176,6 @@ class MoveItClient:
         m.goal_constraints.append(c)
         res = self._call("plan", req, timeout=time_s + 10)
         r = res.motion_plan_response
-        return r.error_code.val, r.trajectory
-
-    def plan_line(self, group, link, pose_stamped, speed):
-        """A straight tool line to a pose, by Pilz's LIN planner."""
-        req = GetMotionPlan.Request()
-        m: MotionPlanRequest = req.motion_plan_request
-        m.group_name, m.pipeline_id, m.planner_id = group, "pilz_industrial_motion_planner", "LIN"
-        m.num_planning_attempts, m.allowed_planning_time = 1, 3.0
-        m.max_velocity_scaling_factor = m.max_acceleration_scaling_factor = float(speed)
-        m.start_state.is_diff = True
-        pc = PositionConstraint(header=pose_stamped.header, link_name=link, weight=1.0)
-        pc.constraint_region.primitives = [SolidPrimitive(type=SolidPrimitive.SPHERE, dimensions=[0.001])]
-        pc.constraint_region.primitive_poses = [pose_stamped.pose]
-        oc = OrientationConstraint(header=pose_stamped.header, link_name=link, orientation=pose_stamped.pose.orientation,
-                                   absolute_x_axis_tolerance=0.01, absolute_y_axis_tolerance=0.01, absolute_z_axis_tolerance=0.01, weight=1.0)
-        m.goal_constraints.append(Constraints(position_constraints=[pc], orientation_constraints=[oc]))
-        r = self._call("plan", req, timeout=13).motion_plan_response
         return r.error_code.val, r.trajectory
 
     def state_valid(self, group, js: JointState):

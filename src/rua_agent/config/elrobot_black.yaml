@@ -41,7 +41,8 @@ gripper_radius: 0.04
 
 perception:
   backend: none       # none | sim (the practice world; or start with `rua serve --world sim`) | ros (the real camera)
-  segmenter: colour   # colour | sam3 (needs torch + transformers + a GPU): what segment() uses
+  segmenter: sam3     # colour | sam3 (torch, a GPU and the facebook/sam3 weights; falls back to colour without them)
+  prompts: [cube]     # what SAM 3 is asked for in every look; segment(u, v) asks it about one pixel
   fresh_s: 1.5        # look again before a motion if the last look is older than this
   # the scene camera, for perception: the RealSense D435 (pixi run camera-d435), colour plus depth aligned to colour
   scene: {rgb_topic: /camera/camera/color/image_raw, info_topic: /camera/camera/color/camera_info, depth_topic: /camera/camera/aligned_depth_to_color/image_raw}
