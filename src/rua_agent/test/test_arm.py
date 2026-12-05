@@ -71,7 +71,7 @@ def test_a_plan_is_checked_and_reported_in_true_poses():
 
     def plan(pts):  # a workspace box drawn 1 mm around `pts`
         ws = {k: [pts[:, i].min() - 0.001, pts[:, i].max() + 0.001] for i, k in enumerate("xyz")}
-        h = SimpleNamespace(arm=arm, cfg={"workspace": ws, "max_tcp_speed": 0.25}, plans={}, _ids=itertools.count(1), scene_version=0, q_now=lambda: Q)
+        h = SimpleNamespace(arm=arm, cfg={"workspace": ws, "max_tcp_speed": 0.25}, plans={}, _ids=itertools.count(1), scene_version=0, q_now=lambda: Q, T_bw=np.eye(4))
         return Harness._register(h, Harness._time_path(h, np.array([list(Q.values()), list(q2.values())]), 0.3), "test")
 
     p = plan(true)

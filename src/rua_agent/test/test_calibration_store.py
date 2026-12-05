@@ -26,6 +26,7 @@ class Cal(CalibMixin):
         self.world, self.workdir, self.cfg_name, self.cfg = RealWorld(), tmp, "elrobot", {"table_z": 0.0}
         self.cams = {c: SimpleNamespace(T=None) for c in ("scene", "overhead")}
         self.arm = SimpleNamespace(offsets=np.zeros(7))
+        self.T_wb, self.in_cell = np.eye(4), False   # one arm alone
 
 
 def test_a_result_saved_again_is_the_same_file_byte_for_byte(tmp_path, monkeypatch):

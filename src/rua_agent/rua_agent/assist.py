@@ -28,8 +28,12 @@ PITCHES = (90, 75, -75, 60, -60, 45)  # 90 = straight down; negative leans back 
 JAW_TOL_DEG = 12.0  # a grasp whose jaws end up turned further than this from the object's side is no grasp
 
 
-def tool_pose(pos, pitch, jaw) -> np.ndarray:
-    """Tool pose at `pos`: approach `pitch` below level in the vertical plane through the base, jaws closing along `jaw` as nearly as that allows."""
+def tool_pose(pos, pitch, jaw, base=None) -> np.ndarray:
+    """Tool pose at `pos`: approach `pitch` below level in the vertical plane through the base, jaws closing along `jaw` as nearly as that allows.
+    `base`: the arm's own frame in the frame `pos` and `jaw` are in (an arm of the cell); None: they are in the arm's own frame."""
+    if base is not None:
+        inv = np.linalg.inv(base)
+        return base @ tool_pose(inv[:3, :3] @ np.asarray(pos, float) + inv[:3, 3], pitch, inv[:3, :3] @ np.asarray(jaw, float))
     pos = np.asarray(pos, float)
     h, p = math.atan2(pos[1], pos[0]), math.radians(abs(pitch))
     a = math.copysign(math.cos(p), pitch) * np.array([math.cos(h), math.sin(h), 0.0]) + [0, 0, -math.sin(p)]
@@ -62,7 +66,7 @@ class AssistMixin:
         l, w, h = (float(v) for v in o.size)
         yaw, tz = math.radians(o.yaw_deg), self.cfg["table_z"]
         spans = [(w, np.array([-math.sin(yaw), math.cos(yaw), 0.0]), "across the short side"), (l, np.array([math.cos(yaw), math.sin(yaw), 0.0]), "across the long side")]
-        z = max(o.bottom_z + float(np.clip(h * 0.5, 0.012, h - 0.008 if h > 0.025 else h * 0.6)), tz + 0.014, self.cfg["workspace"]["z"][0])
+        z = max(o.bottom_z + float(np.clip(h * 0.5, 0.012, h - 0.008 if h > 0.025 else h * 0.6)), tz + 0.014, float(self.T_wb[2, 3] + self.T_wb[2, 2] * self.cfg["workspace"]["z"][0]))   # the box's floor is in the arm's own frame
         seed = {j: v for j, v in self.q_now().items() if j in self.arm.joints}
         touching = o.id in self.scene.touch
         if not touching:  # the jaws go around the object: let them, for the checks only
@@ -74,7 +78,7 @@ class AssistMixin:
                 for pitch in PITCHES:
                     notes, q, T, off = [how, f"pitch {pitch}"], None, None, 0.0
                     for sgn in (1, -1):  # parallel jaws: a direction and its opposite are the same grasp, but not the same wrist turn
-                        T = tool_pose([o.center[0], o.center[1], z], pitch, sgn * jaw)
+                        T = tool_pose([o.center[0], o.center[1], z], pitch, sgn * jaw, self.T_wb)
                         q, why = self._reach(T, seed)
                         if q is not None:
                             off = G.angle_between(self.arm.pose(q)[:3, 0], T[:3, 0])
@@ -133,7 +137,8 @@ class AssistMixin:
         d = R.Drawer(src.rgb(), src.model, T)
         ws, tz, q = self.cfg["workspace"], self.cfg["table_z"], self.q_now()
         (x0, x1), (y0, y1) = ws["x"], ws["y"]
-        d.path([[x0, y0, tz], [x1, y0, tz], [x1, y1, tz], [x0, y1, tz], [x0, y0, tz]], R.GREY, 1)
+        box = np.array([[x0, y0, 0, 1], [x1, y0, 0, 1], [x1, y1, 0, 1], [x0, y1, 0, 1], [x0, y0, 0, 1]]) @ self.T_wb.T   # this arm's box, where it lies in the picture's frame
+        d.path([[x, y, tz] for x, y, *_ in box], R.GREY, 1)
         for axis, col, name in (([0.1, 0, 0], R.RED, "x 10cm"), ([0, 0.1, 0], R.GREEN, "y")):
             d.path([[0, 0, tz], np.array(axis) + [0, 0, tz]], col, 2)
             d.point(np.array(axis) + [0, 0, tz], col, name, 2)
@@ -152,7 +157,7 @@ class AssistMixin:
             if Ts:
                 d.path([t[:3, 3] for t in Ts], col, 2)
                 d.point(Ts[0][:3, 3], col, "start")
-                d.gripper(Ts[-1], self._pct(q.get("gripper", 0.0)) / 100 * jaw_max, col, f"end z={Ts[-1][2, 3] * 1000:.0f}mm")
+                d.gripper(Ts[-1], self._pct(q.get(self.gripper_joint, 0.0)) / 100 * jaw_max, col, f"end z={Ts[-1][2, 3] * 1000:.0f}mm")
                 focus = Ts[-1][:3, 3]
         for i, g in enumerate(grasps):
             d.gripper(geom.make_T(G.matrix_from_quat(g["quat"]), g["pos"]), g["width"] + 0.01, R.GREEN if g["ok"] else R.RED, f"g{i}")
@@ -165,7 +170,7 @@ class AssistMixin:
             head.append(f"grasp {grasp['object']}: {grasp['notes']}, jaws {opening * 1000:.0f} mm open around {grasp['width'] * 1000:.0f} mm" + ("" if grasp["ok"] else "  NOT OK"))
             focus = np.array(grasp["pos"])
         Tn = self.arm.pose(q)
-        d.gripper(Tn, self._pct(q.get("gripper", 0.0)) / 100 * jaw_max, R.WHITE, "now")
+        d.gripper(Tn, self._pct(q.get(self.gripper_joint, 0.0)) / 100 * jaw_max, R.WHITE, "now")
         img = d.img
         if zoom is not None and zoom is not False:
             at = focus if zoom is True else self.scene.obj(zoom).center if isinstance(zoom, (str, dict)) else np.asarray(zoom, float)

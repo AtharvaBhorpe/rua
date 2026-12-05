@@ -968,6 +968,28 @@ gripper_joint)`); one arm alone gets today's names. `stop()` halts every registe
 In the cell a stale orange no longer blocks the black: each arm follows its own entry in the bridge's
 report. 118 offline tests pass.
 
+**Task 6, one harness per arm inside the cell.** `Harness(..., arm_name, prefix, shared, T_world_base)`.
+Positions in and out are in the cell frame; the workspace box, the tool's heading and the grasp
+approach are worked out in the arm's own frame through its base pose (the identity for one arm
+alone, so the single-arm harness is the same code). The scene model is one for all arms, with a held
+object and a touch set per arm; an arm's look only forgets objects in its own part of the table.
+
+Decisions. (1) Cameras are per arm, not shared: an arm's camera pose, joint offsets and base pose come
+from one solve and agree to a few mm, while two arms' calibrations of the same camera disagree by 1
+to 1.5 cm today (the black's base came out 1.3 cm low and 1.8 degrees tilted). Sharing one camera pose
+would put that error into every pick. Cost: the same object seen through two arms' calibrations sits
+a few mm apart, and the last look wins. (2) Calibration is refused inside the cell and stays on the
+single-arm stacks: the files stay in the arm's own frame, and the riskiest code keeps one path.
+(3) The practice world stays single-arm.
+
+Measured: 133 offline tests; the single-arm practice world suite unchanged (145 pass, own domain 32);
+on the cell's mock stack the orange planned and moved to a cell-frame point while the black stayed,
+each gripper answered for itself, an object defined through the orange was in the black's list, and
+the SO-101 refused a point 0.54 m ahead of its own base. What went wrong: the black's first plan was
+refused as leaving its workspace at t=0; its narrowed calibration box (x up to 0.30 m) does not
+contain the mock's all-zeros pose (0.35 m ahead). The box is right for the real arm, not a fault.
+Not tested: perception through a camera in the cell (needs the real cameras).
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

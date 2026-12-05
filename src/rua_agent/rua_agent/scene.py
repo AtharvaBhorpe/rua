@@ -30,7 +30,7 @@ from .perception.boxes import Obj
 from .cameras import Camera
 from .perception.camera import height_map
 from .rpc import HarnessError
-from .scene_model import SceneModel
+from .scene_model import ArmScene, SceneModel
 from .world import RealWorld
 
 PROTECTED = {"table"}
@@ -39,7 +39,8 @@ PROTECTED = {"table"}
 class SceneMixin:
     # ------------------------------------------------------------------ setup
     def _init_scene(self, world=None):
-        self.scene = SceneModel()
+        # in the cell every arm looks at one scene model through its own view (what it holds and may touch is its own)
+        self.scene = ArmScene(self.shared.scene.model if self.shared else SceneModel(), self.name) if self.in_cell else SceneModel()
         self._grasp = None  # the newest grasp proposal, for the viewer
         self._looked_t = 0.0
         self.world, self.cams = RealWorld(), {}  # world.py; cams: name -> Camera: 'scene' (perception), 'overhead' (watches the gripper marker while calibrating), 'wrist'
@@ -68,10 +69,21 @@ class SceneMixin:
         self._add_table()
 
     def _add_table(self):
+        if self.in_cell and self.shared is not None:   # one table for the cell: the first arm's harness put it there
+            self._table = self.shared._table
+            self.ros.set_allowed("table", [self.cfg["base_link"]], True)
+            return
         z = self.cfg["table_z"]
-        self._table = Obj("table", "table", (176, 196, 214), np.array([0.2, 0.0, z - 0.026]), np.array([1.2, 1.2, 0.05]), 0.0, z - 0.051, source="harness", kind="table")
+        self._table = Obj("table", "table", (176, 196, 214), np.array([0.0 if self.in_cell else 0.2, 0.0, z - 0.026]), np.array([1.2, 1.2, 0.05]), 0.0, z - 0.051, source="harness", kind="table")
         self.ros.apply_scene(PlanningScene(world=PlanningSceneWorld(collision_objects=[self._co(self._table)])))
         self.ros.set_allowed("table", [self.cfg.get("base_link", "base_link")], True)   # the base stands on it
+
+    def _region(self):
+        """The part of the table this arm looks at for objects: its workspace box and 5 cm around, as ((x0, x1), (y0, y1)) in the
+        frame positions are given in (in the cell the box is turned with the arm's base: the rectangle around it)."""
+        ws = self.cfg["workspace"]
+        c = np.array([[x, y, 0.0, 1.0] for x in (ws["x"][0] - 0.05, ws["x"][1] + 0.05) for y in (ws["y"][0] - 0.05, ws["y"][1] + 0.05)]) @ self.T_wb.T
+        return (float(c[:, 0].min()), float(c[:, 0].max())), (float(c[:, 1].min()), float(c[:, 1].max()))
 
     # ------------------------------------------------------------------ the arm's outline
     def capsules(self, q: dict, offsets=None) -> list:
@@ -137,19 +149,20 @@ class SceneMixin:
         m, Tbc, tz = c.model, c.T, self.cfg["table_z"]
         Tcb = geom.inv(Tbc)
         q = self.q_now()
-        T, caps = self.arm.pose(q), self.capsules(q)
-        g0, g1 = caps[-1][0], caps[-1][1]
+        T, own = self.arm.pose(q), self.capsules(q)
+        g0, g1 = own[-1][0], own[-1][1]
+        caps = own + [c for h in self.peers if h is not self for c in h.capsules(q)]   # every arm of the cell is masked out of the picture
+        (x0, x1), (y0, y1) = region = self._region()
         objs = {o.id: o for o in self.scene.all()}
         held_o = self.scene.carry(T)
         stacked = [{"xy": o.center[:2].copy(), "colour": P.colour_name(np.array(o.color[::-1])), "z": objs[o.on].top_z, "r": 0.03}
                    for o in objs.values() if o.on in objs and o.state != "held"]
-        ws = self.cfg["workspace"]
         masks = ()
         if self.segmenter == "sam3" and self.prompts:  # whole outlines, white and tagged faces too; colour and depth fill in what it misses
             from .perception import sam
             masks = [mk for mk, _, _ in sam.segment_text(img, self.prompts) or []]
         hm = height_map(depth, m, Tbc, tz) if depth is not None else None
-        dets, notes = P.perceive(img, m, Tbc, tz, caps, ((ws["x"][0] - 0.05, ws["x"][1] + 0.05), (ws["y"][0] - 0.05, ws["y"][1] + 0.05)), stacked=stacked,
+        dets, notes = P.perceive(img, m, Tbc, tz, caps, region, stacked=stacked,
                                  occluders=[held_o.corners()] if held_o is not None else [], height_map=hm, masks=masks)
         for d in dets:  # a blob right at the gripper is the gripper or half hidden by it: never a new object
             if min(g0[2], g1[2]) - tz < d.top_z - tz + 0.06 and geom.seg_dist_xy(d.center[:2], g0[:2], g1[:2]) < 0.05:
@@ -169,7 +182,8 @@ class SceneMixin:
             reach = max(held_o.size[:2]) / 2 + 0.03
             dets = [d for d in dets if not (P.colour_name(np.array(d.color[::-1])) == same and geom.seg_dist_xy(d.center[:2], T[:2, 3], far[:2]) < reach)]
             blockers |= cv2.dilate(P.box_mask(m, Tcb, held_o, img.shape).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
-        self.scene.update(dets, unseen=lambda o: P.hidden_fraction(m, Tcb, o, blockers) > 0.3)
+        # not finding an object is a reason to forget it only where this look could have found it: in this arm's region, in view
+        self.scene.update(dets, unseen=lambda o: not (x0 <= o.center[0] <= x1 and y0 <= o.center[1] <= y1) or P.hidden_fraction(m, Tcb, o, blockers) > 0.3)
         self.scene.notes = notes
         self._looked_t = time.time()
         self._mirror()

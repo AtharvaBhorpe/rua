@@ -45,19 +45,32 @@ def _err(code):
 
 
 class Harness(SceneMixin, CalibMixin, AssistMixin):
-    def __init__(self, cfg_path=None, workdir=None, world=None, allow_truth=False, confirm=False):
+    def __init__(self, cfg_path=None, workdir=None, world=None, allow_truth=False, confirm=False, arm_name=None, prefix="", shared=None, T_world_base=None):
+        """One arm. Alone: nothing after `confirm`. In the cell (cell.py): `arm_name` is its planning group, `prefix` what its
+        links, joints and controllers start with, `T_world_base` where its own frame stands in the cell frame, and `shared`
+        another arm's harness whose ROS client, scene model and table it uses. Positions in and out are then in the cell frame."""
         cfg_path = self._resolve_cfg(cfg_path or os.environ.get("RUA_CONFIG") or "so101_pgripper")
         self.cfg, self.cfg_name = yaml.safe_load(Path(cfg_path).read_text()), Path(cfg_path).stem
         self.workdir = Path(workdir or os.environ.get("RUA_WORKDIR", Path.home() / ".rua"))
         (self.workdir / "images").mkdir(parents=True, exist_ok=True)
-        self.group, self.tcp = self.cfg["arm_group"], self.cfg["tcp_link"]
-        self.ros = MoveItClient()
+        self.in_cell, self.name, self.peers = arm_name is not None, arm_name or self.cfg_name, [self]   # peers: every arm of the cell (cell.py fills it)
+        self.T_wb = np.eye(4) if T_world_base is None else np.asarray(T_world_base, float)   # this arm's own frame in the frame positions are given in
+        self.T_bw = np.linalg.inv(self.T_wb)
+        c = self.cfg   # the arm's names as they are in the model it is part of
+        c["tcp_link"], c["base_link"] = prefix + c["tcp_link"], prefix + c.get("base_link", "base_link")
+        c["touch_links"] = [prefix + l for l in c["touch_links"]]
+        if c.get("capsule_links"):
+            c["capsule_links"] = [prefix + l for l in c["capsule_links"]]
+        if (c.get("perception") or {}).get("wrist"):
+            c["perception"]["wrist"]["link"] = prefix + c["perception"]["wrist"].get("link", "camera_optical_frame")
+        self.group, self.tcp, self.gripper_joint = arm_name or c["arm_group"], c["tcp_link"], prefix + "gripper"
+        self.shared = shared
+        self.ros = shared.ros if shared else MoveItClient()
         self.ros.wait_ready()
-        self.link = self.ros.arm(self.cfg_name)   # this arm's controllers, gripper and servo-reading age
-        self.arm = Arm(MoveItArm(self.ros, self.group, self.tcp, self.cfg.get("frame")), self.cfg["named_poses"].values())  # where the tool is: arm.py
+        self.link = self.ros.arm(self.name, (prefix + "arm_controller", prefix + "gripper_controller"), self.gripper_joint)   # its controllers, gripper, servo-reading age
+        self.arm = Arm(MoveItArm(self.ros, self.group, self.tcp, None if self.in_cell else self.cfg.get("frame")), self.cfg["named_poses"].values())  # where the tool is: arm.py
         self.plans = {}
         self._ids = itertools.count(1)
-        self.scene_version = 0
         self.log = []
         self.allow_truth = bool(allow_truth)
         self.confirm = bool(confirm)
@@ -72,6 +85,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         from ament_index_python.packages import get_package_share_directory
         return os.path.join(get_package_share_directory("rua_agent"), "config", f"{name}.yaml")
 
+    scene_version = property(lambda self: self.scene.version, lambda self, v: setattr(self.scene, "version", v))   # one count for all arms of a cell
+
     def q_now(self):
         q, _ = self.ros.joint_positions()
         return q
@@ -85,7 +100,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         """The robot now. Angles in degrees, lengths in metres, the gripper in percent open."""
         q = self.q_now()
         T = self.arm.pose(q)
-        pct = self._pct(q.get("gripper", float("nan")))
+        pct = self._pct(q.get(self.gripper_joint, float("nan")))
         return {
             "q": {j: round(math.degrees(q[j]), 2) for j in self.arm.joints},
             "gripper": round(pct, 1), "jaw_opening_m": round(self.cfg["gripper"]["jaw_max_m"] * pct / 100, 4),
@@ -124,7 +139,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
                     "issues": [i["message"] for i in p.issues], "tcp": [t.tolist() for t in p.poses(40)]}
         ws = self.cfg["workspace"]
         out = {"robot": self.cfg_name, "q": {j: float(v) for j, v in self.arm.true(q).items()},  # true angles: the twin then lies on the arm in the pictures
-               "tcp": T.tolist(), "gripper": self._pct(q.get("gripper", float("nan"))) / 100,
+               "tcp": T.tolist(), "gripper": self._pct(q.get(self.gripper_joint, float("nan"))) / 100,
                "jaw_max": self.cfg["gripper"]["jaw_max_m"], "box": [*ws["x"], *ws["y"]], "table_z": self.cfg["table_z"], "objects": self.objects(), "held": self.scene.held and self.scene.held["id"],
                "plan": plan, "grasp": self._grasp, "last": [str(x) for x in self.log[-1]] if self.log else [], "notes": list(self.scene.notes), "cams": cams,
                "board": None if self.T_base_board is None else self.T_base_board.tolist(), "gripper_tag": (self.cfg.get("calibration") or {}).get("gripper_marker", {}).get("id")}
@@ -146,14 +161,23 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
 
     def _check_target(self, pos):
         ws = self.cfg["workspace"]
-        if not G.in_box(pos, ws):
-            raise HarnessError(f"target {np.round(pos, 3).tolist()} is outside the workspace box {ws}")
+        own = self.T_bw[:3, :3] @ np.asarray(pos, float) + self.T_bw[:3, 3]   # the box is in the arm's own frame
+        if not G.in_box(own, ws):
+            raise HarnessError(f"target {np.round(pos, 3).tolist()} is outside the workspace box {ws}"
+                               + (f" of {self.name} (there the target is {own.round(3).tolist()}; cell.who_reaches says which arm can)" if self.in_cell else ""))
+
+    def _tool_quat(self, pos, pitch_deg=90.0, yaw_deg=None):
+        """geometry.tool_orientation for this arm: the approach leans in the vertical plane through the arm's own base, and a
+        jaw yaw is given in the frame positions are given in."""
+        yaw = None if yaw_deg is None else yaw_deg - math.degrees(math.atan2(self.T_wb[1, 0], self.T_wb[0, 0]))
+        own = G.tool_orientation(self.T_bw[:3, :3] @ np.asarray(pos, float) + self.T_bw[:3, 3], pitch_deg, yaw)
+        return G.quat_from_matrix(self.T_wb[:3, :3] @ G.matrix_from_quat(own))
 
     def solve_ik(self, pos, pitch_deg=90.0, yaw_deg=None, quat=None):
         """Joint angles (deg) that put the tool at `pos` with the given approach. Raises if unreachable."""
         pos = np.asarray(pos, float)
         self._check_target(pos)
-        quat = G.tool_orientation(pos, pitch_deg, yaw_deg) if quat is None else np.asarray(quat, float)
+        quat = self._tool_quat(pos, pitch_deg, yaw_deg) if quat is None else np.asarray(quat, float)
         q = self.arm.reach(pos, quat, {j: v for j, v in self.q_now().items() if j in self.arm.joints}, tries=8, tol_m=0.005, tol_deg=5.0)
         if q is None:
             raise HarnessError(f"no collision-free IK for pos={pos.round(3).tolist()} pitch={pitch_deg} yaw={yaw_deg}. "
@@ -206,7 +230,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
                 T = self.arm.pose(self.q_now())  # keep the current jaw yaw for a vertical move
                 quat = G.quat_from_matrix(T[:3, :3])
             else:
-                quat = G.tool_orientation(pos, pitch_deg, yaw_deg)
+                quat = self._tool_quat(pos, pitch_deg, yaw_deg)
         sp, why = self._speed(speed), "would miss by the joint offsets"
         if not self.arm.offsets.any():
             # shortcut: Pilz only while the joint offsets are zero (its line is straight in MoveIt's angles, not in the true ones). To keep it
@@ -311,7 +335,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             qs = np.array([p.positions for p in jt.points])
             ts = np.array([p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in jt.points])
         p = Plan(f"p{next(self._ids)}", kind, names, qs, ts, [self.arm.pose(dict(zip(names, x))) for x in qs],
-                 self.cfg["workspace"], self.cfg["max_tcp_speed"], self.scene_version, traj)
+                 self.cfg["workspace"], self.cfg["max_tcp_speed"], self.scene_version, traj, to_box=self.T_bw)
         self.plans[p.id] = p
         while len(self.plans) > 20:
             self.plans.pop(next(iter(self.plans)))
@@ -396,7 +420,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             raise HarnessError(str(e))
         got, t_end = None, time.time() + 2.0  # the servo trails the 1 s trajectory by ~0.5 s: read once the jaws stop
         while True:
-            prev, got = got, self._pct(self.q_now().get("gripper", float("nan")))
+            prev, got = got, self._pct(self.q_now().get(self.gripper_joint, float("nan")))
             if (prev is not None and abs(got - prev) < 0.5) or time.time() > t_end:
                 break
             time.sleep(0.1)

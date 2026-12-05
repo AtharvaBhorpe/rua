@@ -45,8 +45,10 @@ class SceneModel:
         self.forgotten: list[tuple[np.ndarray, float]] = []  # (xy, radius) places perception must not re-add
         self.n = 0
         self.notes: list[str] = []
-        self.held = None  # {"id", "T_rel" (the object in the tool's frame), "size", "shape"} while something is attached
-        self.touch = set()  # ids the gripper may touch
+        # per arm (None: the one arm of a single-arm harness; in the cell each arm looks through an ArmScene):
+        self.holds = {}  # arm -> {"id", "T_rel" (the object in the tool's frame), "size", "shape"} while something is attached
+        self.touches = {None: set()}  # arm -> ids its gripper may touch
+        self.version = 0  # counts changes a plan must not outlive (harness.scene_version)
         self.mirrored = {}  # id -> (centre, size, yaw, shape) as MoveIt has it
 
     def clear(self):
@@ -72,24 +74,33 @@ class SceneModel:
             raise HarnessError(f"unknown object {oid!r}: call objects() and find it again by position, size or colour ({[x.id for x in self.all()]})")
         return o
 
-    def _held_id(self):
-        return self.held["id"] if self.held else None
+    @property
+    def held(self):
+        return self.holds.get(None)
+
+    @property
+    def touch(self):
+        return self.touches[None]
+
+    def _held_ids(self):
+        """What any arm holds: MoveIt's attached objects, not the table's."""
+        return {h["id"] for h in self.holds.values()}
 
     # ------------------------------------------------------------------ what perception sees
     def update(self, dets: list[Obj], now: float | None = None, unseen=lambda o: False) -> None:
         """One look's detections. `unseen(o)`: the camera cannot see where `o` is (behind the arm, out of view),
         so not finding it there is no reason to forget it."""
         now = time.time() if now is None else now  # the robot's clock: simulated time in the simulator
-        held_id = self._held_id()
+        held = self._held_ids()
         for o in self.objects.values():
-            if o.id != held_id and unseen(o):
+            if o.id not in held and unseen(o):
                 o.seen_t = now
         dets = [d for d in dets if not any(np.hypot(*(d.center[:2] - xy)) < r for xy, r in self.forgotten)]
         # an agent object suppresses a perceived one that is the same thing (same place, about as tall and as long),
         # not something standing on it: a cube put on a flat mat the agent defined must still be seen
         dets = [d for d in dets if not any(np.hypot(*(d.center[:2] - a.center[:2])) < max(a.size[:2]) * 0.6 and abs(d.top_z - a.top_z) < 0.01
                                            and abs(max(d.size[:2]) - max(a.size[:2])) < 0.025 for a in self.agent.values())]  # fmt: skip
-        known = [o for o in self.objects.values() if o.id != held_id]
+        known = [o for o in self.objects.values() if o.id not in held]
         if known and dets:
             cost = np.array([[np.hypot(*(o.center[:2] - d.center[:2])) + (0.0 if colour_name(o.color[::-1]) == colour_name(d.color[::-1]) else 0.08)
                               for d in dets] for o in known])  # fmt: skip
@@ -122,7 +133,7 @@ class SceneModel:
         seen = {d.id for d in dets if d.id and not d.occluded} | {known[r].id for r, c in pairs}
         for oid in list(self.objects):
             o = self.objects[oid]
-            if oid in seen or oid == held_id:
+            if oid in seen or oid in held:
                 o.misses = 0
                 continue
             o.state = "hidden"
@@ -139,47 +150,49 @@ class SceneModel:
     def add(self, a: Obj) -> None:
         """An agent's object. It stands for what perception had at that place, which goes."""
         for o in list(self.objects.values()):
-            if np.hypot(*(o.center[:2] - a.center[:2])) < max(a.size[:2]) * 0.6 and abs(o.top_z - a.top_z) < 0.015 and o.id != self._held_id():
+            if np.hypot(*(o.center[:2] - a.center[:2])) < max(a.size[:2]) * 0.6 and abs(o.top_z - a.top_z) < 0.015 and o.id not in self._held_ids():
                 del self.objects[o.id]
         self.agent[a.id] = a
 
     def forget(self, ref) -> None:
         """Take an object out; perception will not add a perceived one again at that place."""
         o = self.obj(ref)
-        if o.id == self._held_id():
+        if o.id in self._held_ids():
             raise HarnessError(f"'{o.id}' is in the jaws: open the gripper and detach() first")
         self.objects.pop(o.id, None)
         self.agent.pop(o.id, None)
         if o.source == "perception":
             self.forgotten.append((o.center[:2].copy(), max(0.015, max(o.size[:2]) * 0.6)))
 
-    def allow_touch(self, oid: str, allowed: bool) -> None:
-        (self.touch.add if allowed else self.touch.discard)(oid)
+    def allow_touch(self, oid: str, allowed: bool, arm=None) -> None:
+        t = self.touches.setdefault(arm, set())
+        (t.add if allowed else t.discard)(oid)
 
     # ------------------------------------------------------------------ the jaws
-    def attach(self, o: Obj, T_rel) -> None:
+    def attach(self, o: Obj, T_rel, arm=None) -> None:
         """`o` is in the jaws, at `T_rel` in the tool's frame. MoveIt takes its world copy away when it attaches it."""
         self.mirrored.pop(o.id, None)
-        self.held = {"id": o.id, "T_rel": T_rel.round(5).tolist(), "size": [float(v) for v in o.size], "shape": o.shape}
+        self.holds[arm] = {"id": o.id, "T_rel": T_rel.round(5).tolist(), "size": [float(v) for v in o.size], "shape": o.shape}
         o.state, o.on = "held", None
 
-    def carry(self, T_tcp) -> Obj | None:
-        """Move the held object with the tool at `T_tcp`; returns it (None when nothing the model knows is held)."""
-        o = self.get(self.held["id"]) if self.held else None
+    def carry(self, T_tcp, arm=None) -> Obj | None:
+        """Move the object `arm` holds with its tool at `T_tcp`; returns it (None when nothing the model knows is held)."""
+        held = self.holds.get(arm)
+        o = self.get(held["id"]) if held else None
         if o is not None:
-            T = T_tcp @ np.array(self.held["T_rel"])
+            T = T_tcp @ np.array(held["T_rel"])
             o.center, o.bottom_z = T[:3, 3].copy(), float(T[2, 3] - o.size[2] / 2)
             o.yaw_deg, o.state = _wrap90(math.degrees(math.atan2(T[1, 0], T[0, 0]))), "held"
         return o
 
-    def detach(self, T_tcp, table_z: float) -> Obj:
+    def detach(self, T_tcp, table_z: float, arm=None) -> Obj:
         """Let go of the held object with the tool at `T_tcp`: it stands where it is, on what is under it or on the table."""
-        o = self.carry(T_tcp)
+        o = self.carry(T_tcp, arm)
         top = stands_on(o.center[:2], o.bottom_z, [(u, u.center[:2], u.size, u.top_z) for u in self.all() if u.id != o.id])
         o.on, o.bottom_z = (top.id, top.top_z) if top is not None else (None, table_z)
         o.center[2] = o.bottom_z + o.size[2] / 2
         o.state, o.seen_t, o.misses = "visible", time.time(), 0
-        self.held = None
+        del self.holds[arm]
         return o
 
     # ------------------------------------------------------------------ MoveIt's copy
@@ -187,11 +200,12 @@ class SceneModel:
         """What MoveIt's copy lacks since the last call: (ids to remove, objects to add or replace). An object is
         reported again only when it has moved or changed size by `MOVED_M` or turned by `MOVED_DEG`. The held
         object is MoveIt's attached one, not part of this."""
-        want = {o.id: o for o in self.all() if o.id != self._held_id()}
+        want = {o.id: o for o in self.all() if o.id not in self._held_ids()}
         gone = [i for i in self.mirrored if i not in want]
         for i in gone:
             del self.mirrored[i]
-            self.touch.discard(i)
+            for t in self.touches.values():
+                t.discard(i)
         changed = []
         for i, o in want.items():
             sig = (np.array([o.center[0], o.center[1], o.bottom_z]), np.array(o.size, float), float(o.yaw_deg), o.shape)
@@ -200,3 +214,33 @@ class SceneModel:
                 changed.append(o)
                 self.mirrored[i] = sig
         return gone, changed
+
+
+class ArmScene:
+    """One arm's view of a scene model that several arms share (the cell): the objects are everyone's, what this arm
+    holds and may touch is its own. Everything else is the model's."""
+
+    def __init__(self, model: SceneModel, arm: str):
+        self.__dict__.update(model=model, arm=arm)
+        model.touches.setdefault(arm, set())
+
+    held = property(lambda self: self.model.holds.get(self.arm))
+    touch = property(lambda self: self.model.touches[self.arm])
+
+    def allow_touch(self, oid, allowed):
+        self.model.allow_touch(oid, allowed, self.arm)
+
+    def attach(self, o, T_rel):
+        self.model.attach(o, T_rel, self.arm)
+
+    def carry(self, T_tcp):
+        return self.model.carry(T_tcp, self.arm)
+
+    def detach(self, T_tcp, table_z):
+        return self.model.detach(T_tcp, table_z, self.arm)
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)
+
+    def __setattr__(self, name, value):   # notes, version
+        setattr(self.model, name, value)

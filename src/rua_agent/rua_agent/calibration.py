@@ -52,13 +52,15 @@ class CalibMixin:
         self.T_tcp_marker = self.T_base_board = None
         self.calib = self.world.calibration_store(self.workdir / "calib" / self.cfg_name)
         got = self.calib.load()
+        # The files are in the arm's own frame, as its own stack wrote them. In the cell, what stands on the table is moved
+        # into the cell frame through this arm's base pose (the identity for one arm alone); the wrist camera is on the tool.
         for f, cam, key in (("scene_camera", "scene", "T_base_cam"), ("overhead_camera", "overhead", "T_base_cam"), ("wrist_camera", "wrist", "T_tcp_cam")):
             if f in got and cam in self.cams:
-                self.cams[cam].T = np.array(got[f][key])
+                self.cams[cam].T = np.array(got[f][key]) if cam == "wrist" else self.T_wb @ np.array(got[f][key])
         if "robot" in got:
             self.arm.offsets, self.T_tcp_marker = np.array(got["robot"]["joint_offsets_rad"]), np.array(got["robot"]["T_tcp_marker"])
         if "table" in got:
-            self.T_base_board = np.array(got["table"]["T_base_board"])
+            self.T_base_board = self.T_wb @ np.array(got["table"]["T_base_board"])
             self._table_at(got["table"]["table_z"])
         if "depth_bias" in got and "scene" in self.cams:
             self.cams["scene"].depth_bias = np.array(got["depth_bias"]["coef"])
@@ -88,8 +90,14 @@ class CalibMixin:
         """The table's measured height. The workspace's floor and ceiling are heights above the table, so they move with it."""
         ws = self.cfg.get("workspace")
         if ws:
-            ws["z"] = [v + z - self.cfg["table_z"] for v in ws["z"]]
-        self.cfg["table_z"] = z
+            ws["z"] = [v + z - self.cfg["table_z"] for v in ws["z"]]   # the box is in the arm's own frame
+        self.cfg["table_z"] = 0.0 if self.in_cell else z            # the cell frame lies on the table
+
+    def _own_stack(self, what):
+        """Calibration solves and saves in the arm's own frame: inside the cell it is refused."""
+        if self.in_cell:
+            raise HarnessError(f"{what} runs on the arm's own stack, not inside the cell: stop the cell, start {self.name}'s single-arm stack and "
+                               f"`rua serve --robot {self.cfg_name}`, calibrate there, then `python scripts/cell_bases.py` and start the cell again. Tell the operator.")
 
     def _candidates(self, rng, n):
         """Joint poses spread over the workspace with the tool well above the table, for calibration views."""
@@ -118,6 +126,7 @@ class CalibMixin:
         """The scene camera, the robot's joint offsets and the table board, from the gripper marker.
         **Moves the arm** through about `n_poses` poses (2 to 4 minutes). Clear the table of everything but the board first.
         With an overhead camera, that one watches the marker, and the scene camera is placed from the board at the end."""
+        self._own_stack("calibrate_scene")
         name = "overhead" if "overhead" in self.cams else "scene"
         src, scene = self._cam(name, posed=False), self._cam("scene", posed=False)
         if self.scene.held:
@@ -236,6 +245,7 @@ class CalibMixin:
     def relocalize_camera(self, cam_name="scene"):
         """Find a fixed camera from the table board alone: the scene camera after its tripod moved, or another camera
         ("overhead") placed for the first time. One picture, no motion."""
+        self._own_stack("relocalize_camera")
         board = self._board()
         cam = self._cam(cam_name, posed=False)
         if self.T_base_board is None or board is None:
@@ -278,6 +288,7 @@ class CalibMixin:
     def calibrate_depth(self, frames=12):
         """Stereo depth against the calibrated table: with the table bare (flat paper is fine), fit what
         depth reads too far, as a smooth function of the pixel, and remove it from every later depth(). No motion."""
+        self._own_stack("calibrate_depth")
         cam = self._cam("scene")
         if not cam.has_depth:
             raise HarnessError("the scene camera has no depth (a webcam): nothing to calibrate")
@@ -322,6 +333,7 @@ class CalibMixin:
     def calibrate_wrist(self, n_poses=20, seed=1, speed=None):
         """The wrist camera's mount on the gripper. **Moves the arm.** Targets: loose tags taped flat around the workspace
         (`calibration.table_tags`, surveyed by the scene camera first), or else the ChArUco or marker-grid board."""
+        self._own_stack("calibrate_wrist")
         self._cam("scene")
         wrist = self._cam("wrist", posed=False)  # finding its mount is what this is for
         c, board = self._cal(), self._board()
