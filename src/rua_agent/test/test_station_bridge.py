@@ -49,9 +49,30 @@ def test_speed_is_sign_magnitude_times_direction():
 
 
 def test_command_becomes_one_sync_write_of_goals():
-    b, fake = so101(); b.start(); fake.calls.clear()
+    b, fake = so101(); b.start(); b.command("so101", ["shoulder_pan"], [0.0]); fake.calls.clear()   # armed: a first command where the joint is
     b.command("so101", ["shoulder_pan"], [0.1])
     assert fake.calls == [("sync", BUS, 41, {1: servo_map.goal(2048 + 65)})]      # int(0.1 * 4096 / 2 pi) = 65
+
+
+def test_first_command_must_be_where_the_joint_is():
+    # 5 Dec, the real SO-101: ros2_control sent 0.0 before its controllers were up, and the wrist, 0.47 rad from zero, went there
+    b, fake = so101(); fake.set_step(BUS, 4, 2048 + 306); b.start(); fake.calls.clear()
+    b.command("so101", ["wrist_flex"], [0.0])
+    assert fake.calls == []
+
+
+def test_a_joint_follows_once_a_command_has_met_it():
+    b, fake = so101(); fake.set_step(BUS, 4, 2048 + 306); b.start(); fake.calls.clear()
+    b.command("so101", ["wrist_flex"], [306 * RAD])     # what a controller sends when it starts: the present angle
+    b.command("so101", ["wrist_flex"], [0.3])           # 0.17 rad on: a trajectory under way
+    assert [list(c[3]) for c in fake.calls] == [[4], [4]]
+
+
+def test_stale_readings_disarm_the_joints():
+    b, fake = so101(); b.start(); b.command("so101", ["shoulder_pan"], [0.0])
+    fake.set_age(0.6); b.command("so101", ["shoulder_pan"], [0.0]); fake.set_age(0.0); fake.calls.clear()
+    b.command("so101", ["shoulder_pan"], [0.2])
+    assert fake.calls == []
 
 
 def test_command_far_from_present_is_not_written():      # controllers started before the first reading: 0.0 for a joint at 1 rad

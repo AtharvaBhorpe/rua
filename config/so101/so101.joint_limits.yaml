@@ -1,0 +1,23 @@
+# The SO-101's joint limits in the cell: so_arm101_pgripper_follower.joint_limits.yaml with one change.
+# shoulder_lift's lower limit is -1.85, not -1.744: with torque off the arm rests at -1.81 to -1.83 rad (steps 854 to 867,
+# measured 5 Dec 2026), below the calibrated range, and ros2_control's limiter stops a controller whose joint is
+# outside its limits. The servo's own lower limit (step 911) is unchanged, so it will not be driven below -1.744.
+joint_limits:
+  shoulder_pan:
+    lower: -1.91900996564
+    upper: 1.91900996564
+  shoulder_lift:
+    lower: -1.85
+    upper: 1.74413615583
+  elbow_flex:
+    lower: -1.60147594255
+    upper: 1.60147594255
+  wrist_flex:
+    lower: -1.65669925092
+    upper: 1.65669925092
+  wrist_roll:
+    lower: -2.74275764874
+    upper: 0.978679742671
+  gripper:
+    lower: -0.0122718463031
+    upper: 2.21506825771
