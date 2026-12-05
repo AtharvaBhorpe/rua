@@ -1,0 +1,35 @@
+# Written by scripts/gen_cell_config.py from the single-arm files. Do not edit: change those and run it again.
+moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControllerManager
+moveit_manage_controllers: false
+moveit_simple_controller_manager:
+  controller_names: [orange_arm_controller, orange_gripper_controller, black_arm_controller, black_gripper_controller, so101_arm_controller, so101_gripper_controller]
+  orange_arm_controller:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints: [orange_joint_1, orange_joint_2, orange_joint_3, orange_joint_4, orange_joint_5, orange_joint_6, orange_joint_7]
+  orange_gripper_controller:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints: [orange_gripper]
+  black_arm_controller:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints: [black_joint_1, black_joint_2, black_joint_3, black_joint_4, black_joint_5, black_joint_6, black_joint_7]
+  black_gripper_controller:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints: [black_gripper]
+  so101_arm_controller:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints: [so101_shoulder_pan, so101_shoulder_lift, so101_elbow_flex, so101_wrist_flex, so101_wrist_roll]
+  so101_gripper_controller:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints: [so101_gripper]

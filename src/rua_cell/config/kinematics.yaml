@@ -1,0 +1,7 @@
+# Written by scripts/gen_cell_config.py from the single-arm files. Do not edit: change those and run it again.
+orange: {kinematics_solver: pick_ik/PickIkPlugin, kinematics_solver_timeout: 0.2, mode: global, position_scale: 1.0, rotation_scale: 0.5, position_threshold: 0.003, orientation_threshold: 0.05, cost_threshold: 0.01,
+  minimal_displacement_weight: 0.001, gd_step_size: 0.0001}
+black: {kinematics_solver: pick_ik/PickIkPlugin, kinematics_solver_timeout: 0.2, mode: global, position_scale: 1.0, rotation_scale: 0.5, position_threshold: 0.003, orientation_threshold: 0.05, cost_threshold: 0.01,
+  minimal_displacement_weight: 0.001, gd_step_size: 0.0001}
+so101: {kinematics_solver: pick_ik/PickIkPlugin, kinematics_solver_timeout: 0.1, mode: local, position_scale: 1.0, rotation_scale: 0.4, position_threshold: 0.005, orientation_threshold: 0.08, cost_threshold: 0.01,
+  minimal_displacement_weight: 0.001}

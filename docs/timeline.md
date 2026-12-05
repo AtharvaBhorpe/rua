@@ -929,6 +929,18 @@ bridge. The single-arm model is unchanged: same links, joints and origins as bef
 with the saved URDF), and the whole harness suite passes on its practice world (118 tests, own ROS
 domain 31, port 6051, own working folder so the real calibrations in `~/.rua` cannot be written).
 
+**Task 2, the cell's model (`src/rua_cell`).** `cell.urdf.xacro`: `world` is the cell frame (the
+centre of the board, z up); each arm hangs under it by `<arm>_root`, its own single-arm frame, at the
+pose in a bases file. `scripts/gen_cell_config.py` writes the SRDF, the six controllers, kinematics
+and limits from the single-arm files with each arm's prefix, so there is one source for them. Groups:
+`orange`, `black`, `so101`, their grippers, the three pairs and `cell`. No pair of links on two
+different arms is exempt from the collision check (a test). Decisions: the generator instead of
+hand-written copies (three arms, two of them the same model: copies would drift); gripper controllers
+keep no path tolerance (the jaws stop on the object); ros2_control's command clamp is left off for the
+cell, as the ElRobots have never run with it. Today's calibrations put the arms' bases at
+(-0.22, -0.37), (0.15, -0.37) and (0.00, 0.39) m from the board's centre, the two ElRobots facing the
+SO-101.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
