@@ -287,6 +287,31 @@ power, "zero offsets means identical behaviour" is not proven. See [benchmarks.m
 - Pick and place with hidden joint errors after calibration (only tool landing was measured).
 - `plan_swivel` and the wrist camera's pose with offsets that are not zero.
 
+## 5 December: the plan's rules as their own module (stacked on PR #10)
+
+Candidate 2 of the 4 December architecture review. The rules that make the harness "the only door"
+(a plan is refused if the tool leaves the workspace box or moves too fast, if it is older than two
+minutes, if the scene changed since, or if the arm moved) were inline in two methods that also
+built and sent ROS messages, and a plan's private parts (`"_qs"`, `"_names"`, `"_traj"`, `"_tcp"`)
+were read in four other places.
+
+**What changed.** `rua_agent/plan.py`: a `Plan` holds the path (encoder angles, times, the true
+tool pose at each point), checks it when it is made, and answers `refusal(q, scene, now, ...)`. The
+harness keeps the ROS side: building the trajectory, the last collision re-check against MoveIt,
+the operator's prompt and the execution. Every message the agent sees is unchanged.
+
+**Decision.** A plain class over joint angles and poses, not a module that also re-checks
+collisions: that check needs MoveIt's current scene, so it stays in the harness, fed by
+`plan.waypoints()`. Alternative considered: leave the rules in place and only stop the private keys
+leaking. That would not have made the refusals testable.
+
+**Measured.** Every refusal now has an offline test: 26 offline tests pass (21 before, 5 new). The
+code is 35 lines shorter in the harness.
+
+**Not tested.** The simulator suite and the benchmark did not run: the real arm was plugged in, and
+the rule is no simulator while it is. The refusal messages the simulator tests look for were checked
+by hand against the new code.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
