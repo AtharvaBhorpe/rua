@@ -102,6 +102,7 @@ serve-elrobot = "bash -c 'source install/setup.bash && ros2 run rua_agent rua se
 serve-elrobot-ros = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot elrobot --world ros'"   # with the real cameras (all three running), no questions asked; to be asked before every motion: RUA_WORLD=ros pixi run serve-elrobot
 serve-so101 = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serve --robot so101_pgripper'"
 view = "bash -c 'source install/setup.bash && ros2 run rua_agent rua view'"   # the Rerun window; start it once and leave it: it follows every restart of the server
+web = "bash -c 'source install/setup.bash && ros2 run rua_agent rua web'"     # the 3D blueprint web UI (http://127.0.0.1:8765)
 kernel = "bash -c 'source install/setup.bash && ros2 run rua_agent rua kernel'"
 rua = "bash -c 'source install/setup.bash && ros2 run rua_agent rua \"$@\"' rua"
 sim-test = "bash -c 'source install/setup.bash && python -m pytest -v src/rua_agent/test'"

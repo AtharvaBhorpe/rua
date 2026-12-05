@@ -9,3 +9,5 @@ markers/
 recordings/
 bin/station
 .superpowers/
+web/node_modules/
+web/dist/

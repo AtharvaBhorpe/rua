@@ -8,6 +8,7 @@
   rua stop             cancel the running motion (works while a cell is moving the arm)
   rua status           print observe() as JSON
   rua view             the Rerun window: the arm's twin, the cameras, depth points and the scene model (waits for `rua serve`)
+  rua web              the 3D blueprint web UI (serves the React/Three.js interface against `rua serve`)
   rua markers          write the calibration targets of a robot's config as PDFs to print (A4, true size)
 """
 
@@ -114,6 +115,11 @@ def cmd_view(a):
     run(a.hz, not a.no_perceive)
 
 
+def cmd_web(a):
+    from .web_ui import run
+    run(host=a.host, port=a.port, hz=a.hz, perceive=a.perceive)
+
+
 def cmd_markers(a):
     import yaml
     from PIL import Image
@@ -141,6 +147,7 @@ def main(argv=None):
     s = sub.add_parser("stop"); s.set_defaults(f=cmd_stop)
     s = sub.add_parser("status"); s.set_defaults(f=cmd_status)
     s = sub.add_parser("view"); s.add_argument("--hz", type=float, default=8.0); s.add_argument("--no-perceive", action="store_true", help="do not look at the scene again twice a second while the arm is idle"); s.set_defaults(f=cmd_view)
+    s = sub.add_parser("web"); s.add_argument("--host", default="127.0.0.1"); s.add_argument("--port", type=int, default=8765); s.add_argument("--hz", type=float, default=10.0); s.add_argument("--perceive", action="store_true"); s.set_defaults(f=cmd_web)
     s = sub.add_parser("markers"); s.add_argument("--robot", "--config", dest="config"); s.add_argument("--out", default="markers"); s.set_defaults(f=cmd_markers)
     a = p.parse_args(argv)
     sys.exit(a.f(a) or 0)
