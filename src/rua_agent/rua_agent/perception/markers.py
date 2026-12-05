@@ -25,7 +25,9 @@ CHARUCO_DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_5X5_100)  # a se
 @lru_cache
 def _charuco(squares: tuple, square: float, marker: float):
     board = cv2.aruco.CharucoBoard(squares, square, marker, CHARUCO_DICT)
-    return board, cv2.aruco.CharucoDetector(board)
+    params = cv2.aruco.CharucoParameters()
+    params.tryRefineMarkers = True  # look again for missed markers where the board says they are: 21-39 -> 40/40 corners at 640x480
+    return board, cv2.aruco.CharucoDetector(board, params)
 
 
 @dataclass

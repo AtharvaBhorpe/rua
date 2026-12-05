@@ -1316,11 +1316,63 @@ the orange at rest, the black and the SO-101 raised (a stop switches torque off;
 was not run). Stopped: the cell server, kernel, viewer, both RealSense nodes, the mock test stacks.
 Calibration files are in `~/.rua/calib` (not in git; backups `*.bak-*`): copy them to the new machine.
 
+## 5 December, 16:15: on Ubuntu 26.04, and a live check for aiming the cameras
+
+**The new machine.** `pixi install` and a clean build (11 packages, 44 s; the copied `build/` and `install/`
+were deleted rather than trusted), the calibrations from `config/calib` restored to `~/.rua/calib`, Station
+fetched again (`bin/` is not in git). Ubuntu had no udev rule for the D435 and D435f (`8086:0b07`, only the
+D405's): the operator added `/etc/udev/rules.d/99-realsense-d435.rules` (plugdev, 0660). Both RealSenses still
+come up at USB 2 (480M) after a replug. Mock stack: 171 passed, 12 skipped, 3 failed (stale plans, nudge,
+swivel: "the arm would hit something"); the restored real-cell calibrations are suspected, not tested.
+
+**Aiming the cameras by hand had no feedback:** `place_cam.py` says only at the end whether enough markers were
+read. `scripts/cam_check.py` shows each camera live with the markers it reads, green at 8 or more, and how far
+it is from its saved placement (orange past 10 mm or 1 degree: knocked, place it again). It reuses
+`markers.detect` and `solve.board_pose`, as `place_cam.py` does. First reading, 640 x 480: the D435 5 markers,
+57 mm and 11.6 degrees from its saved pose (known out of date); the D435f 9 markers, but 43 mm and 6.7 degrees
+from the placement made at 15:35 (the camera or the board moved in the move). Both need placing again.
+
+**Why so few markers: the detector, not the cameras.** At 640 x 480 a ChArUco marker is about 10 px wide, 1.4 px
+per bit of its 5 x 5 code, and a corner counts only when the markers next to it decode. On 6 raw frames per
+camera, corners found out of 40: the D435 21 to 28, the D435f 30 to 39. Tried: `tryRefineMarkers` (look again
+where the board's layout says the missed markers are), tuned thresholds, 2x and 3x upscaling, and mixes.
+`tryRefineMarkers` alone gives 40 of 40 on every frame of both; the others add nothing, and the tuned thresholds
+once found a 28th marker on a board of 27. Chosen: that one flag, in `markers._charuco`, so every board reading
+gets it (`place_cam.py`, `calibrate_scene`, the live check). Accuracy: reprojection 0.25 to 0.43 px (was 0.25
+to 0.42), the board's pose within 0.7 mm of the one from the original corners. Offline tests 162 passed. Not
+tested: a calibration or a benchmark run with it.
+
+![The live check on the D435](images/cam_check_d435.jpg)
+![The live check on the D435f](images/cam_check_d435f.jpg)
+
+**Both cameras placed again (16:40).** The D435f at 640 x 480: 12 looks, all 10 of 10 markers (8 to 9 before the
+fix), 0.34 px; it had moved 44 mm and turned 6.8 degrees since 15:35. The D435 had been moved back and lower
+again in the meantime (the board about 120 px wide, markers about 7 px): 7 markers at 640 x 480, so it was placed
+at 1280 x 720 with the D435f stopped (the USB 2 bus): 12 looks of 10 markers, 0.23 px, moved 151 mm and turned
+16 degrees, for both ElRobots. Back at 640 x 480 the live check reads both within 5 mm and 0.2 degrees of the new
+placements. Backups: `scene_camera.json.bak-*`. Not checked yet: the arms' jaws drawn on the pictures.
+
+![The D435 after placing](images/cam_check_d435_placed.jpg)
+![The D435f after placing](images/cam_check_d435f_placed.jpg)
+
+**Calibration check (16:30), no motion.** Every fixed camera against the board, through each arm's `table.json`:
+the D435 3.0 mm and 0.22 degrees (both ElRobots), the D435f 3.0 mm and 0.25 degrees, the UGREEN overhead 9 to 10 mm
+and 1.3 degrees. `cell_bases.py` gives the same `bases.yaml`. The UGREEN's 10 mm could be the camera or the board
+moving against the arms (the D435s were placed from the board today, so they cannot tell); the operator: the board
+cannot have moved. So the UGREEN was placed again from the board (`place_cam.py --overhead`, new: the same sum as
+`relocalize_camera`, which refuses to run inside the cell): 12 looks of 10 markers, 0.23 px; recheck 0.1 mm. Not
+done: `check_calibration` (the joint offsets), which needs each arm turned to show its gripper tag: all three tags
+faced away. The pink cube's box changed between looks from 12 x 3 to 4 x 2 cm (the real one is about 4 cm, at the
+D435's lower edge): no pick on it until it measures steady.
+
+**Torque left on by my stop (16:32).** Asked to switch the torques off, I sent SIGINT to the cell's whole process
+group: the bridge got it from me and again from `ros2 launch`, and the second one interrupted its torque-off write
+(`KeyboardInterrupt` in `stop()`). Torque was then written off straight through Station and read back 0 on all 22
+servos. Correction: SIGINT to the launch process only. Proposed, not done: `stop()` ignores SIGINT while it writes.
+
 ## Open items
 
-1. **The D435 is not placed** after the operator's last move: tilt it to see the board (8 or more
-   markers per look), place it at 1280 x 720 with the D435f stopped, then back to 640 x 480. Until then
-   the orange's and the black's perception is wrong.
+1. ~~The D435 is not placed~~: placed again on 5 Dec, 16:40 (both cameras). Check the jaws drawn on the pictures.
 2. **The SO-101 to black transfer:** the cube was set down at `handover`'s spot; the black's pick was
    not done. The model's box for a cube registered by hand does not follow the real cube.
 3. **Perception:** shadows measured as grey boxes; `forget_object` blocks every colour in its circle
