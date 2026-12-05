@@ -1293,27 +1293,51 @@ them.
 ![The D435 placed after the move](images/d435_moved_placed.jpg)
 ![The D435f placed after the move](images/d435f_moved_placed.jpg)
 
+## 5 December, 15:35: stopped for the move to Ubuntu 26
+
+**The cameras moved again.** Tilting the D435f moved the D435 too (or it was knocked): its old placement
+drew the orange's jaws in empty space. The D435f was placed from the looks with 8 or more markers (it
+had moved 28 mm and turned 5.7 degrees). The D435 could not be placed: from its new low angle it reads
+0 board markers at 640 x 480 and 1 to 4 at 1280 x 720. Both RealSenses are now on one USB 2 bus (bus 3,
+480 Mbit/s); at 1280 x 720 colour plus depth they starved each other (no frames, 'uvc streamer watchdog'),
+so the cell runs them at 640 x 480 and a placement at 1280 x 720 needs the other camera stopped
+(`scripts/place_cam.py`). A camera's place does not depend on its picture
+size: the lens data for each size comes from `camera_info`.
+
+**What went wrong on my side this session, and the corrections:** I twice judged from the flat overhead
+picture whether a cube was in the jaws when depth said the opposite (the operator: "use the depth info
+to see"); a cube's position from all pink pixels was 11 cm off; a stop command matched its own command
+line and ended itself (the pattern kill the project rules forbid: PIDs only since); a screen recording
+from 09:53 ran unnoticed for four and a half hours (3.9 GB). The operator asked for no more screen
+recordings: none are made from now on.
+
+**State at the stop.** The cell stack and Station are left running with torque on, every arm holding:
+the orange at rest, the black and the SO-101 raised (a stop switches torque off; the arm move to rest
+was not run). Stopped: the cell server, kernel, viewer, both RealSense nodes, the mock test stacks.
+Calibration files are in `~/.rua/calib` (not in git; backups `*.bak-*`): copy them to the new machine.
+
 ## Open items
 
-1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
-   the table, recalibrate over the full pose range, repeat the hover test.
-2. Confirm the overload setting with a stretched-arm lift.
-3. Put the arm's serial adapter on its own USB port.
-4. Make the harness refuse joint readings older than about a second.
-5. Re-place the D435 (`relocalize_camera`), then `calibrate_depth` and `calibrate_wrist`.
-6. First real pick, recorded, with `annotate` pictures at each step.
-7. Perception misses a box in 3 of 12 benchmark looks: find out which boxes and why.
-8. `place` should try leaning approaches when straight down is out of reach.
-9. Extend the benchmark: crowded layouts, the agent in the loop with and without `annotate`.
-10. Replay benchmark trial 4 on mains power, base against the arm model, to settle whether the
-    arm model changes anything while the offsets are zero.
-11. Run the benchmark with hidden joint errors after `calibrate_scene`, base against the arm model.
-12. Before the next real motion: recalibrate (or delete `~/.rua/calib/elrobot/robot.json`), since
-    the solved offsets now move the arm.
-13. The SO-101's shoulder rests 4 degrees below its calibrated range (step 854 to 867 against 911).
-    Either the range was measured short or the servo horn has shifted: check before trusting its
-    zero. `calibrate_scene` would absorb a shifted zero.
-14. A harness call made while MoveIt is down breaks the kernel's connection to the server
-    (`BrokenPipeError` on every later call); `rua reset` restores it. The kernel should reconnect.
-15. `scripts/record_view.sh` needs a Rerun window. The camera clips of 5 December were made by hand
-    with ffmpeg, and 15 minutes came to 1.4 GB.
+1. **The D435 is not placed** after the operator's last move: tilt it to see the board (8 or more
+   markers per look), place it at 1280 x 720 with the D435f stopped, then back to 640 x 480. Until then
+   the orange's and the black's perception is wrong.
+2. **The SO-101 to black transfer:** the cube was set down at `handover`'s spot; the black's pick was
+   not done. The model's box for a cube registered by hand does not follow the real cube.
+3. **Perception:** shadows measured as grey boxes; `forget_object` blocks every colour in its circle
+   (make it colour-specific); a cube within 8 cm of the jaws is not added; side views measure parts of
+   the arms as boxes 4 to 10 cm tall (widen the arm outline or drop tall blobs next to an arm).
+4. **Grasps** keep the object's size from before the approach (the arm's own gripper hides it after).
+   `pick_verified` should check 'held' by depth.
+5. **Layout:** the orange and the SO-101 share 1 to 3 cm of table, the black and the SO-101 about 3 cm.
+   The SO-101 10 to 15 cm closer to the board would give room for reliable transfers (then
+   `calibrate_scene` on the SO-101 and `scripts/cell_bases.py`).
+6. **The black's base** came out 12.5 mm below the table and 1.8 degrees tilted: check with a ruler,
+   recalibrate if real (its first link is allowed to touch the table meanwhile).
+7. **Reach maps** take minutes (one IK call per grid point); keep them per layout. Draw them in the
+   viewer (with the transfer spots).
+8. The UGREEN and both RealSenses share USB 2: put one RealSense on a USB 3 port.
+9. **Final review of `cell-stage2`** (the plan asked for one fresh reviewer over the whole branch): not
+   done before the merge, at the operator's request to stop and merge.
+10. A harness call made while MoveIt is down breaks the kernel's connection (`rua reset` restores it).
+11. The black's D435f jaws were not judged (at the picture's edge); the wrist cameras are not used in the
+    cell.

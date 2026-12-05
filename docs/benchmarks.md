@@ -177,3 +177,27 @@ to the two visible blocks after local-height and camera-edge checks plus a cold 
 See [before](images/so101-perception-before.jpg) and [after](images/so101-perception-after.jpg).
 No before/after pick-place benchmark was run; this is a perception regression check, not a
 measurement of grasp accuracy. Wrist eye-in-hand calibration is still nominal.
+
+### History, and the cell code on the practice world (5 Dec, 12:56, `c23d93e`)
+
+![Every practice-world benchmark run](images/benchmarks_history.png)
+
+The last run is the cell's harness (one harness per arm, the held object now in the collision
+checks, MoveIt's scene emptied at server start) on the single-arm ElRobot practice world: 10 trials
+(the earlier runs had 12), all boxes found in 8, picked 9, placed 6; perception 10.6 mm from the true
+box (14.7 to 15.1 before), placing 2.0 mm (3.0 to 4.2 before). Of the four failures, one is new: a
+plan refused for leaving the workspace box near its top (z 0.40). One is old (straight down out of
+reach at (0.151, 0.127)). Placed fell from 75 % to 60 %: with 10 trials that is 6 against 9 of 12,
+within what two or three trials change; not investigated.
+
+### Real arms in the cell (5 Dec)
+
+| | |
+|---|---|
+| Torque-on of all three arms through one Station bridge | no servo more than 26 steps of 4096 (2.3 degrees) |
+| Each arm to `ready` and back, the others holding | every joint within 1 degree of its goal; the others 0.0 degrees |
+| Orange picks the pink cube, hover check | tool 1.4 to 3.5 mm from the hover point (after the 5 degree joint margin; 13 mm before it) |
+| Handover orange to SO-101 through the table | done once, at the edge of both arms' reach (they share 1 to 3 cm) |
+| SO-101 to black | the cube set down at `handover`'s spot (2.8 cm inside both reaches); the black's pick not done |
+
+Not measured: a repeated handover (a success rate), anything with the cameras as they stand now.

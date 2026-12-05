@@ -117,6 +117,38 @@ camera must be running before the harness starts. The same webcam serves both ar
 
 Until the scene camera is calibrated the harness starts without perception and says so.
 
+## The cell: three arms on one table
+
+The orange and the black ElRobot and the SO-101 are one robot to MoveIt (`src/rua_cell`), in one frame:
+the centre of the marker board taped to the table, z up. NormaCore Station drives all three servo buses;
+one harness server holds a harness per arm, and the agent's kernel has `cell` in place of `ep`.
+
+```mermaid
+flowchart LR
+    subgraph table["the table (cell frame: board centre)"]
+        O["orange ElRobot<br/>(-0.22, -0.37)"]
+        B["black ElRobot<br/>(0.15, -0.38)"]
+        S["SO-101<br/>(0.00, 0.39)"]
+        BD["centre board"]
+    end
+    D1["D435"] -.-> table
+    D2["D435f"] -.-> table
+    U["UGREEN overhead"] -.-> table
+```
+
+```bash
+pixi run station                        # owns the three servo buses
+pixi run cell                           # the three arms under one MoveIt (torque ON); RUA_CELL_ARGS="read_only:=true" first
+pixi run cell-camera-d435               # the RealSenses at 640x480 (both share a USB 2 bus);
+pixi run cell-camera-d435f              # place them from the board at 1280x720, one at a time
+pixi run rua serve --cell --world ros   # the harness for all arms; then `rua py 'cell.describe()'`
+pixi run cell-mock                      # the same model on mock hardware, for the tests (own ROS domain)
+```
+
+Each arm's calibration (joint offsets, its board pose, its cameras) is made on its own single-arm stack;
+`python scripts/cell_bases.py` turns the board poses into the arms' places in the cell. How it works, with
+diagrams: `docs/how-it-works.md` section 13. What happened, day by day: `docs/timeline.md`.
+
 ## The record
 
 [docs/timeline.md](docs/timeline.md) is the development history: what was built, what broke and
