@@ -1268,6 +1268,31 @@ moving in. To build: grasp proposals that keep the object's size from before the
 
 **Clip:** `recordings/20261205-141522-cell_handover_retry.mp4`.
 
+## 5 December, 15:10: SO-101 to black started; the depth cameras moved and placed again; reach maps
+
+**Reach maps.** On the operator's suggestion, each arm's reach on the table is worked out once
+(`cell.reach_map(arm)`: a 2 cm grid at 3 cm height, straight down to 30 degrees, inside its box and
+joint margin), and `handover(a, b)` takes the point deepest inside both maps. Measured first: the black
+reached toward the SO-101 only to y = -0.08 (its box had been narrowed to 0.30 m forward for
+calibration), the SO-101 to -0.02: no overlap. The black's box went back to 0.40 m (as the orange's).
+Then `handover("so101", "black")` gave (0.08, 0.00), 2.8 cm inside both. The SO-101 set the pink
+cube down there at 45 degrees and let go. The hand-defined box for the held cube (registered again
+after a server restart) did not move with the real cube, which landed 3 to 4 cm away, and it kept
+perception from measuring the real one: the black's grasp would have missed. Paused there.
+
+**The depth cameras moved.** The operator moved both RealSenses. At 640 x 480, from the new low angle
+across the table, the D435 read no board markers and the D435f two; the D435f's first placement from
+2 markers was not trusted (backup kept). Both cameras went to 1280 x 720 colour (`cell-camera-d435`,
+`cell-camera-d435f`); still 3 to 5 and 7 to 9 markers. A camera is placed only when every look reads
+8 or more (fewer let the tilt run away, as the D435f's 9.6 degrees this morning). The operator tilted
+them down: D435 8 to 10 markers, 0.2 px; D435f 9 to 10, 0.18 px. Checks: the arms' jaws drawn on
+each picture sit on their real jaws (the black's at the D435f's edge, not judged), the cubes are boxed.
+The side views measure parts of the arms as boxes 4 to 10 cm tall: the arm outline is too thin for
+them.
+
+![The D435 placed after the move](images/d435_moved_placed.jpg)
+![The D435f placed after the move](images/d435f_moved_placed.jpg)
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
