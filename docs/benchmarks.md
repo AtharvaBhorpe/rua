@@ -210,5 +210,6 @@ Not measured: a repeated handover (a success rate), anything with the cameras as
 | Orange | UGREEN | 6.24 px (7.5 and 6.3 refused at the 6 px limit) | 32 (42 poses) | 1.35, 4.80, -1.28, -3.25, -0.18 | 0.34 deg | tag on the D435: 1.8 px, 0.6 mm |
 | Black | UGREEN | 4.29 px | 32 | 4.40, 1.99, -0.44, -3.57, 2.37 | 2.07 deg | D435 from its tag 35 mm / 2.3 deg from the board's: placed from the board instead |
 
-Board after the black's fall, through the UGREEN: 1.0 mm (black) and 2.7 mm (orange) from the saved placements. D435
-placed from the board for both ElRobots: 12 looks of 10 markers, 0.21 px. Not measured: `check_calibration`, a pick.
+Board after the black's torque cut, through the UGREEN: 1.0 mm (black) and 2.7 mm (orange) from the saved placements. D435
+placed from the board for both ElRobots: 12 looks of 10 markers, 0.21 px. In the cell, `check_calibration`: the orange 0.9 mm
+(2.4 to 2.5 px); the black and the SO-101 not measured (tags facing away). Not measured: a pick.

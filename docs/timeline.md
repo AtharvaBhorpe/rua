@@ -1477,15 +1477,23 @@ does not change them: not redone.
 `rua py` stops waiting after 300 s (`--timeout`): a 40-pose calibration outlives it, but the server carries on and
 saves.
 
-**Mistake: the black dropped again.** After its calibration I sent it to rest and stopped its stack in the same
-command. The plan to rest failed and the stop went ahead: torque off, the arm fell from its last calibration pose
-onto the board. Correction: stop an arm only after observe() shows it at rest; never chain the stop after the move.
-The board did not move (above). Damage: the operator to check.
+**Mistake: the black's torque cut where it stood.** After its calibration I sent it to rest and stopped its stack in the
+same command. The plan to rest failed and the stop went ahead: torque off at its last calibration pose, so it may have
+dropped. Correction: stop an arm only after observe() shows it at rest; never chain the stop after the move. The board
+did not move (above). The picture taken then shows the SO-101 (tag 102) lying at rest across the board corner, which I
+first took for the black: from above the SO-101 (black links, orange jaws) and the black ElRobot look alike, so read the
+tags (orange 103, black 104, SO-101 102) before naming an arm on a picture. Damage to the black: the operator to check.
 
-![The black after the drop](images/recal_black_dropped.jpg)
+![After the black's stop: the SO-101 at rest on the board corner, the black at the top right](images/recal_after_black_stop.jpg)
 
-**Not done:** `check_calibration` on each arm, a pick in the new layout, the cell stack started on the new
-`bases.yaml`, the KD overhead and D435F placement checked from the board in the cell.
+**In the cell (23:45), no motion.** The cell stack started on the new `bases.yaml`; the D435's depth starved on the
+shared USB 2 bus (watchdog on its depth endpoint) until it ran at 6 fps. `check_calibration`: the orange 0.9 mm (2.4 to
+2.5 px, UGREEN, three readings); the black's and the SO-101's tags faced away from their cameras (the SO-101's is seen
+by the UGREEN, but the cell checks it on the D435F). By eye on the UGREEN, every arm's drawn jaws sit on its real
+jaws.
+
+**Not done:** `check_calibration` for the black and the SO-101 (needs each turned to face its camera), a pick in the
+new layout.
 
 ## 5 December, 22:30: the gate, for teammates on the wifi
 
