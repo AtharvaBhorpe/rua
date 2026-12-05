@@ -16,5 +16,6 @@ setup(
     zip_safe=True,
     entry_points={"console_scripts": [
         "rua = rua_agent.cli:main",
+        "station_bridge = rua_agent.station_bridge:main",
     ]},
 )

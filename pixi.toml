@@ -71,6 +71,7 @@ pytest = ">=8,<9"
 matplotlib-base = "*"
 py-opencv = "<4.14"     # perception (box fitting) and the practice world; lerobot 0.6.1 needs <4.14
 pyyaml = "*"
+ros-jazzy-topic-based-ros2-control = ">=0.3.0,<0.4"
 
 [pypi-dependencies]
 lerobot = { version = "==0.6.1", extras = ["feetech"] }   # servo calibration (both arms)
@@ -107,6 +108,9 @@ sim-test = "bash -c 'source install/setup.bash && python -m pytest -v src/rua_ag
 # --- NormaCore Station: owns the servo buses; the station bridge (rua_agent/station_bridge.py) feeds ros2_control from it
 station-fetch = "bash -c 'mkdir -p bin && curl -fsSL https://github.com/norma-core/norma-core/releases/download/v0.1.0-beta.11/station-linux-amd64.tar.gz | tar -xz -C bin station'"
 station = "bash -c 'exec bin/station --config config/station/station.yaml --tcp ${RUA_STATION:-127.0.0.1:8888} --web 127.0.0.1:8889 --normfs-base-folder ${RUA_WORKDIR:-$HOME/.rua}/station_data'"
+
+so101-station-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch rua_agent so101_station.launch.py read_only:=true use_rviz:=true joint_config_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.state.yaml joint_limits_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.joint_limits.yaml'", depends-on = ["build"] }   # torque off: move the arm by hand, the model follows
+so101-station = { cmd = "bash -c 'source install/setup.bash && ros2 launch rua_agent so101_station.launch.py confirm_hardware:=MOVE_REAL_ARM joint_config_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.control.yaml joint_limits_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.joint_limits.yaml'", depends-on = ["build"] }
 
 # --- ElRobot hardware (servos straight on the Feetech bus; no NormaCore Station)
 elrobot-calibrate = "bash -c 'python src/elrobot/elrobot_description/scripts/elrobot_calibrate.py --port ${RUA_PORT:-/dev/ttyACM0}'"

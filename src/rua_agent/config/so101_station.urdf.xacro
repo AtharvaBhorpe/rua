@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<!-- The SO-101 with NormaCore Station driving the servos: ros2_control exchanges JointState messages with the
+     station bridge (rua_agent/station_bridge.py). The description's own ros2_control block is left out: it exports
+     a `current` state interface, which the topic-based plugin does not have. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="so_arm101_pgripper">
+  <xacro:arg name="command_hardware" default="true"/>
+  <xacro:include filename="$(find so_arm101_pgripper_description)/urdf/so_arm101_pgripper.urdf.xacro"/>
+  <link name="world"/>
+  <joint name="world_joint" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+  </joint>
+
+  <xacro:macro name="station_joint" params="name">
+    <joint name="${name}">
+      <xacro:if value="$(arg command_hardware)"><command_interface name="position"/></xacro:if>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+  <ros2_control name="so101_station" type="system">
+    <hardware>
+      <plugin>topic_based_ros2_control/TopicBasedSystem</plugin>   <!-- its default topics: /robot_joint_states, /robot_joint_commands -->
+    </hardware>
+    <xacro:station_joint name="shoulder_pan"/>
+    <xacro:station_joint name="shoulder_lift"/>
+    <xacro:station_joint name="elbow_flex"/>
+    <xacro:station_joint name="wrist_flex"/>
+    <xacro:station_joint name="wrist_roll"/>
+    <xacro:station_joint name="gripper"/>
+  </ros2_control>
+</robot>

@@ -1,0 +1,40 @@
+# The SO-101's controllers when NormaCore Station drives the servos (launch/so101_station.launch.py).
+# As so_arm101_pgripper_moveit_config's ros2_controllers.yaml, plus the stall watchdog the ElRobot has.
+controller_manager:
+  ros__parameters:
+    update_rate: 50
+    enforce_command_limits: true
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    arm_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+    gripper_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+arm_controller:
+  ros__parameters:
+    joints: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: false
+    allow_nonzero_velocity_at_trajectory_end: true
+    constraints:
+      stopped_velocity_tolerance: 0.05
+      goal_time: 1.0
+      # Stall watchdog: a joint more than 0.3 rad from where the trajectory wants it aborts the motion.
+      shoulder_pan: {trajectory: 0.3, goal: 0.05}
+      shoulder_lift: {trajectory: 0.3, goal: 0.05}
+      elbow_flex: {trajectory: 0.3, goal: 0.05}
+      wrist_flex: {trajectory: 0.3, goal: 0.05}
+      wrist_roll: {trajectory: 0.3, goal: 0.05}
+
+gripper_controller:
+  ros__parameters:
+    joints: [gripper]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: false
+    constraints:
+      goal_time: 0.0          # the jaws stop on the object: don't fail the goal for that
+      gripper:
+        goal: 0.0

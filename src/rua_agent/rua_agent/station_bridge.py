@@ -85,3 +85,56 @@ class Bridge:
 
     def status(self):
         return {"arms": {n: {"fresh": self.state(n) is not None, "age_s": self._read(n)[1]} for n in self.arms}}
+
+
+def main():
+    """The ROS node. It holds no rules: parameters and messages onto a Bridge."""
+    import json
+
+    import rclpy
+    from rclpy.executors import ExternalShutdownException
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import JointState
+    from std_msgs.msg import String
+
+    from .station_link import StationLink
+
+    rclpy.init()
+    node = rclpy.create_node("station_bridge")
+    logging.basicConfig(level=logging.INFO)
+
+    def param(name, default):
+        return node.declare_parameter(name, default).value
+
+    link = StationLink(param("station", "127.0.0.1:8888"))
+    link.start()
+    arms, states = {}, {}
+    for a in param("arms", ["arm"]):
+        arms[a] = Arm(param(f"{a}.serial", ""), sm.load(param(f"{a}.joint_file", ""), param(f"{a}.prefix", "")), param(f"{a}.read_only", False))
+        states[a] = node.create_publisher(JointState, param(f"{a}.states_topic", "/robot_joint_states"), qos_profile_sensor_data)
+        node.create_subscription(JointState, param(f"{a}.commands_topic", "/robot_joint_commands"),
+                                 lambda m, a=a: bridge.command(a, m.name, m.position), 1)
+    bridge = Bridge(link, arms)
+    deadline = time.monotonic() + 15.0
+    while link.latest()[1] == 0.0 and time.monotonic() < deadline:   # Station's first state
+        time.sleep(0.1)
+    bridge.start()
+    node.get_logger().info(f"station bridge: {', '.join(f'{a} on {arm.serial}' + (' (read only)' if arm.read_only else '') for a, arm in arms.items())}")
+
+    def publish():
+        for a, pub in states.items():
+            s = bridge.state(a)
+            if s is not None:
+                m = JointState(name=s[0], position=s[1], velocity=s[2])
+                m.header.stamp = node.get_clock().now().to_msg()
+                pub.publish(m)
+
+    status = node.create_publisher(String, "/station_bridge/status", 1)
+    node.create_timer(0.02, publish)
+    node.create_timer(0.2, lambda: status.publish(String(data=json.dumps(bridge.status()))))
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        bridge.stop()   # torque off, as the driver does when it is deactivated
