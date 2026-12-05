@@ -1050,6 +1050,53 @@ Rerun window (the window shows the real arms; only its data was checked: 22 join
 `look_for` and the visible area with a real camera, `pass_object` and `twist` on anything but fakes.
 The visible-area test was written with its code, not before it.
 
+## 5 December, 13:20: the cell on the real arms; the orange's bus reads slowly
+
+**Switch-over.** The three single-arm stacks were stopped by PID with the arms at rest (all torque
+off, checked). The cell stack came up read-only first: one Station bridge read all three arms, and
+all 22 joint readings matched the single-arm stacks at the same poses. Torque on: no servo moved more
+than 6 steps. All seven controllers active. The D435f runs as `/d435f` in the cell (both RealSenses
+called themselves `/camera/camera`); wrist cameras are left out of the cell. The cell server loaded
+the three calibrations; every arm's jaws drawn on the UGREEN's picture sit on its real jaws
+(picture below). The new Rerun window shows the cell: every camera once, the three twins, each arm's
+workspace and visible area.
+
+**The black could not plan:** MoveIt called every pose a collision between its first link and the
+table, because its calibration puts its base 12.5 mm into the table plane, 1.8 degrees tilted.
+Correction: `table_links` in the arm's config (the base and the first link, which turns about the
+vertical and never comes nearer the table) may touch the table. After it all three arms' poses are
+valid. The black's base height is still to be checked with a ruler.
+
+**The orange stopped twice on the stall guard** (0.3 rad), first on joint 6, then on joint 4. The
+second time joint 2 went forward as planned while joint 4 stayed, and the tool came down onto the
+table (z = -2 mm). Stronger gains on joint 6 (P 32, I 4) changed nothing. Measured, with a recorder
+during a rescue move sent straight to the controller (MoveIt cannot plan out of a pose in
+collision): ros2_control commanded joint 4 smoothly from 89.6 to 79.6 degrees over 8 s, but the
+servo's goal and position as Station reported them stayed at 3068/3067 throughout, then jumped to
+the end value 2 s after the command finished. Station's own per-servo read stamps then showed it:
+on the orange's bus servos 1, 2, 5 and 7 had not been read at all in 10 s, servo 6 four times a
+second, while every servo on the black's and the SO-101's buses was read 48 times a second. The
+servos themselves were healthy (status clear, 31 degrees C, 12.1 V).
+
+**A bridge fault this exposed.** The bridge judged freshness by when Station's message arrived, not
+by when each servo was last read, so it passed 10-second-old positions on as fresh and the controller
+drove the arm on them. Correction: each servo's own read stamp counts (`StationLink.lag`); an arm whose
+oldest servo reading is over 0.5 s old is stale, nothing is written to it and the harness refuses its
+motions. Two tests that fail on the old code. After a restart of the stack the orange's bus is read
+again, but slowly: 21 to 40 reads a second per servo, gaps up to 0.52 s, so the bridge now reports
+the orange stale now and then and blocks its motions, as it should. The black's and SO-101's buses
+are unaffected. Not found yet: why the orange's bus is slow. All three adapters hang off the same USB
+hub tree (the black's deeper than the orange's), so the servo chain (a connector, the cable, the
+board's supply) is the first suspect.
+
+![Every arm's jaws on the UGREEN's picture, from the cell's model](images/cell_all_jaws_on_ugreen.jpg)
+![The cell in the Rerun window](images/cell_viewer_first.jpg)
+
+**Clip:** `recordings/20261205-125217-cell_first_run.mp4`.
+
+**Not tested:** any motion of the black or the SO-101 in the cell; the black at its ready pose
+(valid now, not run).
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

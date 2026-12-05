@@ -11,6 +11,7 @@ class FakeLink:
         self.fail = set()        # bus serials whose writes raise, as a lost connection does
         self.speeds = {}         # (serial, servo) -> raw speed register
         self.calls = []          # ("write", serial, servo, register, value) | ("sync", serial, register, {servo: value})
+        self.lags = {}           # (serial, servo) -> how much older that servo's newest reading is than the message (s)
         self.stamp = self.now = 100.0
 
     def clock(self):
@@ -33,6 +34,9 @@ class FakeLink:
         d[56:58] = step.to_bytes(2, "little")
         d[58:60] = self.speeds.get((serial, servo), 0).to_bytes(2, "little")
         return bytes(d)
+
+    def lag(self, serial, ids):
+        return max([self.lags.get((serial, i), 0.0) for i in ids], default=0.0)
 
     def latest(self):
         return {s: {i: self._dump(s, i, t) for i, t in m.items()} for s, m in self.steps.items()}, self.stamp

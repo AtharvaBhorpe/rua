@@ -35,9 +35,11 @@ class Bridge:
         self._last = {}   # (arm, joint) -> the last command written; absent until a command has met the joint where it is
 
     def _read(self, arm):
-        """{servo id: register dump} of the arm's bus, and how old that reading is."""
+        """{servo id: register dump} of the arm's bus, and how old its oldest servo's reading is: Station sends a message
+        whether or not it has read every servo again (5 Dec: some of the orange's servos went 10 s unread)."""
         state, stamp = self.link.latest()
-        return state.get(self.arms[arm].serial, {}), self.clock() - stamp
+        a = self.arms[arm]
+        return state.get(a.serial, {}), self.clock() - stamp + self.link.lag(a.serial, [j.id for j in a.joints.values()])
 
     def start(self):
         """The driver's start-up writes on every servo; then, on an arm that may move, hold where it is and torque on."""

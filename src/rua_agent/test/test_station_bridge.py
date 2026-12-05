@@ -210,3 +210,19 @@ def test_start_refuses_a_joint_far_outside_its_range():
 def test_a_joint_resting_just_below_its_range_is_allowed():   # the SO-101's shoulder rests about 50 steps under its range
     b, fake = so101(); fake.set_step(BUS, 2, 911 - 50); b.start()
     assert [c for c in fake.calls if c[3] == 40 and c[4] == b"\x01"]
+
+
+def test_a_servo_not_read_for_a_while_makes_the_arm_stale():
+    """5 Dec, the cell: Station's messages kept coming, but some of the orange's servos had not been read for 10 s. The
+    bridge passed their old positions on as fresh, and the controller saw a joint that did not move. Each servo's own read
+    time counts, not the message's."""
+    b, fake = so101(); b.start(); fake.calls.clear()
+    fake.lags[BUS, 4] = 0.6                              # servo 4's newest reading is 0.6 s older than the rest
+    assert b.state("so101") is None
+    assert b.status()["arms"]["so101"] == {"fresh": False, "age_s": pytest.approx(0.6), "torque": True}
+    b.command("so101", ["shoulder_pan"], [0.0])
+    assert fake.calls == []
+    fake.lags[BUS, 4] = 0.05                             # read again: fresh, and the joints must be met again before a command is written
+    assert b.state("so101") is not None
+    b.command("so101", ["shoulder_pan"], [0.1])
+    assert fake.calls == []
