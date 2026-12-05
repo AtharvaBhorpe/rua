@@ -83,6 +83,12 @@ Feetech driver, the MoveIt config, Servo, the cameras and the calibration. Run
 `pixi run so101-real-rviz` and then `pixi run so101-real` (both read `RUA_PORT`), followed by
 `pixi run serve-so101`.
 
+With [NormaCore Station](https://github.com/norma-core/norma-core) driving the servos instead of the
+serial driver: `pixi run station-fetch` once, then `pixi run station`, `pixi run so101-station`
+(or `so101-station-rviz`: torque off, move the arm by hand and the model follows) and
+`pixi run serve-so101`. Never use Auto Calibrate on Station's page: it rewrites the servos' gains
+and overload threshold. How it works: [docs/how-it-works.md](docs/how-it-works.md), section 12.
+
 ## Cameras and perception on the real arm
 
 `rua serve --world ros` (or `RUA_WORLD=ros pixi run serve-elrobot`) reads the scene camera from the

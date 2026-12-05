@@ -561,6 +561,83 @@ wrist turn (6 s; not reviewed).
 **Not tested.** Depth streams with all cameras running. Station under load (a trajectory at 50 Hz on
 three buses). Any motion of either ElRobot. The bridge itself does not exist yet.
 
+## 5 December, 05:00: the SO-101 planned by MoveIt and moved by Station (branch `cell-stage1`)
+
+Stage 1 of the cell design (`docs/superpowers/specs/2026-12-05-cell-design.md`). NormaCore Station now
+owns the SO-101's serial bus, and our C++ serial driver is out of the path for that arm.
+
+**What changed.**
+
+- `rua_agent/servo_map.py`: one arm's step and angle rules, and what the driver writes to a servo
+  at start. The C++ driver is the specification, and the tests use the SO-101's own joint file.
+- `rua_agent/station_link.py` and `vendor/norma_core/`: Station's Python client (MIT, from
+  `rain-droid/norma-core-5`) and a link that keeps the newest register dump of every servo and
+  sends register writes. `pixi run station-fetch` downloads Station 0.1.0-beta.11; `pixi run station`
+  runs it with only its servo driver.
+- `rua_agent/station_bridge.py`: the bridge. Registers in, `JointState` out at 50 Hz; joint commands
+  in, goal registers out. `ros2_control` reaches it through `topic_based_ros2_control`.
+- `pixi run so101-station` (and `so101-station-rviz`, torque off): the SO-101's MoveIt stack on the
+  bridge.
+- The harness refuses `execute` and `gripper` when the bridge has not reported fresh servo readings
+  for a second.
+
+**What went wrong on the real arm, in the order it happened.**
+
+| what | cause | correction |
+|---|---|---|
+| The topic-based hardware would not start | it has no `current` state interface, which the SO-101's description exports | the SO-101 has its own control description for Station, `config/so101_station.urdf.xacro` |
+| At torque-on the wrist turned 27 degrees on its own; pan, roll and jaws a few degrees | `ros2_control` commands 0.0 on every joint until a controller takes it over. The bridge refused only commands more than 0.5 rad from a joint, so the joints nearer to zero went there | a joint takes no command until one arrives within 0.05 rad of where it is (a controller's first command is the present angle) |
+| The arm controller shut itself down | the arm rests with its shoulder at -1.81 rad, 0.07 rad past the lower limit in its joint limits file, and `ros2_control` 4.47 stops a controller whose joint is outside its limits | `config/so101/so101.joint_limits.yaml`: the shoulder's lower limit is -1.85. The servo's own limit is unchanged |
+| The controller's reference was 0 on every joint | by default the trajectory controller takes the hardware's last command as the arm's state, and the topic-based hardware starts its commands at 0.0 | `set_last_command_interface_value_as_state_on_activation: false` |
+| Still 0 | the arm controller was activated 55 ms before the bridge's first message, so the measured angles it took were the hardware's initial 0.0 | the launch starts the controllers only after the first message on `/robot_joint_states` |
+| MoveIt refused every plan: "base_link - table, lower_arm_link - shoulder_link" | the harness had never planned for a real SO-101. Its base mesh reaches the table slab, and folded at rest the forearm lies on the shoulder | the base link may touch the table; that one pair is allowed in the SRDF the launch gives MoveIt |
+| `ep.gripper("close")` stopped at 70 % open and said `stalled` with nothing in the jaws | the jaws lagged a one-second close by 0.51 rad; the bridge refused that command as "far from the joint", then every one after it | once a joint is armed, a command is compared with the command before it (0.2 rad), not with the joint |
+
+![The wrist before torque came on, and after: 27 degrees, uncommanded](images/station_wrist_jump.jpg)
+
+Each of the two bridge faults has a test that fails on the old code. Through all of it the shoulder and
+elbow never moved uncommanded: the first guard held the joints that were far from zero.
+
+**Decisions.**
+
+- The bridge writes a command when it meets the joint where it is, or carries on from the command
+  before. Alternatives: a limit against the joint's present angle (tried; it cannot tell a rogue
+  command from a joint that lags), and starting the hardware's commands at the present angles (the
+  plugin takes them from the robot description, which is written before the arm is read).
+- The SO-101's rest pose is made a valid start for MoveIt (wider shoulder limit, base on the table,
+  forearm on the shoulder), instead of asking the operator to lift the arm before every start.
+- The SO-101's wider limit and extra allowed pair live in this repository, not in the submodule.
+  Stage 2's cell model takes them over.
+
+**Measured**, real SO-101, 12 V, each motion confirmed by the operator at the server:
+
+| | |
+|---|---|
+| Torque-on, after the corrections | no servo more than 2 steps (0.2 degrees) from where it was, four starts in a row |
+| Wrist roll +10 degrees and back, speed 0.2 | reached 9.58 of 10.18 degrees, back to 0.53 from 0.18 |
+| `ready` (7.65 s, elbow travels 71 degrees) | largest tracking error 3.52 degrees (elbow); tool 3.5 mm from the plan's end |
+| Gripper | close: 0.7 % open; open: 99.4 %; neither stalled |
+| Stop (Ctrl-C on the stack) | all six servos torque off |
+| Station stopped under the running stack | reported stale within a second, joint messages stop; fresh 6 s after Station is back |
+| Offline tests | 84 pass (49 before), 12 skipped (they need the practice-world server) |
+
+![Rest, and the `ready` pose reached through MoveIt, the bridge and Station](images/station_so101_ready.jpg)
+
+![The plan to `ready`, as the harness drew it before the operator let it run](images/station_ready_plan.jpg)
+
+**Clips** (low overhead webcam): `recordings/20261205-044028-station-so101-moveit.mp4` (75 s: the wrist
+jump at torque-on) and `recordings/20261205-044359-station-so101-moveit.mp4` (15 minutes: the later
+starts, wrist roll, `ready`, the gripper stopping short, `rest`). The gripper's second, full close
+is not on a clip: the recording had ended.
+
+**Not tested.**
+
+- The simulator suite and the benchmark: the real arms were powered throughout.
+- Either ElRobot on Station. Three arms at once. A long or fast trajectory. A pick.
+- Station restarted while a trajectory runs (only while the arm was still).
+- The servo settings written at start are in RAM: if an arm loses power while the bridge runs, they
+  are gone and the bridge does not write them again.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
@@ -578,3 +655,10 @@ three buses). Any motion of either ElRobot. The bridge itself does not exist yet
 11. Run the benchmark with hidden joint errors after `calibrate_scene`, base against the arm model.
 12. Before the next real motion: recalibrate (or delete `~/.rua/calib/elrobot/robot.json`), since
     the solved offsets now move the arm.
+13. The SO-101's shoulder rests 4 degrees below its calibrated range (step 854 to 867 against 911).
+    Either the range was measured short or the servo horn has shifted: check before trusting its
+    zero. `calibrate_scene` would absorb a shifted zero.
+14. A harness call made while MoveIt is down breaks the kernel's connection to the server
+    (`BrokenPipeError` on every later call); `rua reset` restores it. The kernel should reconnect.
+15. `scripts/record_view.sh` needs a Rerun window. The camera clips of 5 December were made by hand
+    with ffmpeg, and 15 minutes came to 1.4 GB.

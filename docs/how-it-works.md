@@ -254,3 +254,43 @@ source.
 
 Code: `rua_agent/world.py` (the interface and the real adapter), `rua_agent/simworld.py` (the
 practice adapter); tests in `test/test_world.py`.
+
+## 12. Station as the hardware layer: the bridge
+
+**Problem.** NormaCore's Station is one program that owns the servo buses, and only one program can
+hold a serial port. To use it, our own serial driver has to leave the path, but MoveIt and
+`ros2_control` above it should not notice.
+
+**Idea.** Station publishes every servo's registers about a thousand times a second and accepts
+register writes. The bridge is a node between that and two `JointState` topics, and `ros2_control`
+uses a stock hardware plugin (`topic_based_ros2_control`) that reads joint states from one topic and
+publishes joint commands on the other:
+
+```
+MoveIt -> trajectory controller -> topic-based hardware -> /robot_joint_commands -> bridge -> Station -> servos
+                                                        <- /robot_joint_states   <-        <-
+```
+
+The C++ driver is the specification. A servo counts 4096 steps a turn, and a joint file gives each
+joint a centre step and a direction: angle = direction x (step - centre) x 2 pi / 4096. At start the
+bridge writes what the driver wrote (gains, limits, overload threshold, homing offset, with the
+EEPROM locked so they stay in RAM), sets each servo's goal to where it is, and only then switches
+torque on. When it stops it switches torque off.
+
+**Three rules of its own**, each learned on the real arm:
+
+- *No old readings.* A reading older than half a second is not passed on, and the harness refuses
+  to move when the bridge has not been fresh for a second.
+- *A joint must be met where it is.* `ros2_control` commands 0.0 on every joint until a controller
+  takes it over. So a joint takes no command until one arrives within 0.05 rad of its present angle,
+  which is what a controller sends when it starts. A looser rule let the wrist swing 27 degrees.
+- *After that, commands must be continuous.* Each command must be within 0.2 rad of the one before.
+  It is not compared with the joint: jaws closing on an object lag their commands on purpose.
+
+Two things had to change above the bridge as well: the controllers start only after the bridge's first
+message, and they take the measured angles as their starting point, not the hardware's initial zeros.
+
+Code: `rua_agent/servo_map.py`, `station_link.py`, `station_bridge.py`,
+`launch/so101_station.launch.py`, `config/so101_station_controllers.yaml`; tests in
+`test/test_servo_map.py`, `test_station_bridge.py` (against `fake_station.py`), `test_stale.py`.
+

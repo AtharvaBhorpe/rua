@@ -149,6 +149,21 @@ picture's edges.
 | cached remap to 1280 wide, OpenCV limited to two threads | 0.2 of a core in the server, 0.1 in the viewer |
 | one snapshot call | 13 ms (was 120 ms) |
 
+### The SO-101 through NormaCore Station (5 Dec, 05:00)
+
+MoveIt, the trajectory controller at 50 Hz, the station bridge, Station 0.1.0-beta.11, 12 V.
+
+| | |
+|---|---|
+| Station's servo state, three buses, 22 servos | about 1000 updates a second, longest gap 17.5 ms |
+| `/joint_states` through the bridge | 50.0 Hz, period 0.020 s, standard deviation 0.12 ms |
+| Wrist roll 10 degrees at speed 0.2 | largest tracking error 2.23 degrees |
+| `ready`: elbow 71 degrees, wrist 82 degrees, in 7.65 s | largest tracking error 3.52 degrees (elbow); the abort is at 17 degrees |
+| End of `ready` | shoulder 1.4, elbow 1.7 degrees from the goal; tool 3.5 mm from the plan's end |
+| Torque-on | no servo more than 2 steps of 4096 from where it was |
+
+One arm, slow motions, no load. Not measured: a pick, a fast trajectory, three arms at once.
+
 ### Test suite
 
 26 tests pass at `660caae` (14 offline, 12 against the mock arm and practice world), in 3.5 minutes.

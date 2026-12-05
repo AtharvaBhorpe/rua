@@ -22,6 +22,7 @@ so you can look at it. `./rua stop` (from a second shell) stops a running motion
   object, a jaw pad would land on something, or the jaws drawn "now" are not on the real jaws, fix the
   model (or run `ep.check_calibration()`) before anything moves.
   A plan runs once. It is refused if the arm moved or you changed the scene since you made it.
+  A motion is also refused when the servo readings are more than a second old: tell the operator, do not retry.
 - MoveIt only avoids what is in the scene model. The harness looks through the scene camera before
   and after every motion and keeps the model up to date, but it can miss things (thin, black, shiny,
   hidden) and mis-measure them. `show(ep.annotate("scene"))` draws the model on the camera picture: check it
