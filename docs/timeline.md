@@ -1097,6 +1097,31 @@ board's supply) is the first suspect.
 **Not tested:** any motion of the black or the SO-101 in the cell; the black at its ready pose
 (valid now, not run).
 
+## 5 December, 13:30: the orange's bus fixed by reconnecting; the orange moves in the cell
+
+The operator disconnected and reconnected the orange. Afterwards every servo on its bus was read 48
+times a second (gaps under 0.06 s), as on the other two. Both ElRobots had lost power (one supply):
+the black's joint 3 sagged 390 steps while limp, inside its range, and torque on held both where they
+were. The orange then went to its ready pose and back to rest at speed 0.1: every joint within 0.6
+degrees of its target, the black and the SO-101 not moved at all (0.0 degrees). Recorded on joint 4
+during the move: the servo's reading followed the command within about 1 degree the whole way, where
+before the reconnect it had stayed frozen for 10 s. One internal error came after the first move had
+finished, during the harness's look; it did not come again and its cause is not known.
+
+**The viewer, checked through Rerun's MCP** (`scripts/rerun_mcp.py`: logs, state, layout, per-view
+screenshots). No errors; it reaches its 2 GB memory limit and drops the oldest data, which shortens
+the history only. Corrected: the obstacle map was the one-arm map (one base at the origin); in the
+cell it is the table from above in the cell frame with every arm's base, workspace and tool. Labels
+of the workspaces and visible areas overlapped; they are now the arm's name, and a visible area's
+camera shows on hover. The MCP can attach only while the window is on a visible workspace.
+
+A look through the orange's camera found a grey 2 x 2 x 12 cm object at (-0.24, -0.08) that is not on
+the table: probably part of an arm not masked out of that camera's picture. Not yet looked into.
+
+![The cell in the Rerun window, corrected](images/cell_viewer.jpg)
+
+**Not tested:** any motion of the black or the SO-101 in the cell; a pick in the cell.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

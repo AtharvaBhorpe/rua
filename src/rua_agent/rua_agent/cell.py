@@ -220,7 +220,7 @@ class Cell:
             v["q"].update({j: float(a) for j, a in h.arm.true(q).items() if j in h.arm.joints or j == h.gripper_joint})
             ws = h.cfg["workspace"]
             box = np.array([[x, y, 0.0, 1.0] for x, y in ((ws["x"][0], ws["y"][0]), (ws["x"][1], ws["y"][0]), (ws["x"][1], ws["y"][1]), (ws["x"][0], ws["y"][1]), (ws["x"][0], ws["y"][0]))]) @ h.T_wb.T
-            v["arms"].append({"name": h.name, "box": [[float(x), float(y), 0.001] for x, y, *_ in box], "tcp": h.arm.pose(q).tolist(),
+            v["arms"].append({"name": h.name, "base": h.T_wb[:2, 3].tolist(), "box": [[float(x), float(y), 0.001] for x, y, *_ in box], "tcp": h.arm.pose(q).tolist(),
                               "gripper": h._pct(q.get(h.gripper_joint, float("nan"))) / 100, "jaw_max": h.cfg["gripper"]["jaw_max_m"],
                               "held": h.scene.held and h.scene.held["id"]})
         return v
