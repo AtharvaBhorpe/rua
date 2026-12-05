@@ -187,3 +187,18 @@ first point? Each answer depends only on numbers, so each has a test. What does 
 collision check against MoveIt's current scene, stays in the harness and walks `plan.waypoints()`.
 
 Code: `rua_agent/plan.py`, `Harness._register` and `Harness.execute`; tests in `test/test_plan.py`.
+
+## 10. A camera
+
+**Problem.** Three cameras play different parts: the D435 sees the scene for perception, the
+overhead webcam watches the gripper tag while calibrating, and the wrist camera rides on the tool.
+Each has a lens, may have depth, and is somewhere: fixed in the world or on the tool. That was
+spread over nine attributes of the harness, so every new camera or rule touched many places.
+
+**Idea.** A camera is one object: `rgb()`, `depth()` with its own calibrated bias taken out,
+`pose(tool)` for where it is now, and `pinhole()` for the viewer. Calibration writes the camera's
+`T`, which means "where it is in the world" for a fixed camera and "where it sits on the tool" for
+one on the tool, so asking where any camera is now is the same call for all three. A camera on the
+tool that has not been calibrated yet answers with where the robot's description mounts it.
+
+Code: `rua_agent/cameras.py`; the harness's `cams`; tests in `test/test_cameras.py`.

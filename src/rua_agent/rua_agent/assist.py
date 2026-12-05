@@ -115,11 +115,10 @@ class AssistMixin:
 
     # ------------------------------------------------------------------ the picture, with everything drawn on it
     def _cam_pose(self, cam):
-        """(picture source, T_world_cam) of a posed camera. The wrist camera rides on the tool: by its calibrated mount, or the URDF's until that exists."""
-        src = self._cam(cam, posed=cam != "wrist")
-        if cam == "wrist":
-            return src, self.arm.pose(self.q_now()) @ (self.T_tcp_wrist if self.T_tcp_wrist is not None else self._wrist_nominal())
-        return src, self.T_base_cam if cam == "scene" else self.T_base_overhead
+        """(Camera, T_world_cam) of a posed camera. One on the tool rides on it: by its calibrated mount, or the URDF's until that exists."""
+        on_tool = cam in self.cams and self.cams[cam].on_tool  # the wrist camera can be drawn through before it is calibrated
+        src = self._cam(cam, posed=not on_tool)
+        return src, src.pose(self.arm.pose(self.q_now()))
 
     def annotate(self, cam="scene", plan=None, grasp=None, grasps=(), points=(), objects=True, zoom=None, path=None):
         """Look before you move: a fresh picture from `cam` ('scene', 'overhead', 'wrist') with the model drawn on it.

@@ -55,7 +55,6 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         self.ros.wait_ready()
         self.arm = Arm(MoveItArm(self.ros, self.group, self.tcp, self.cfg.get("frame")), self.cfg["named_poses"].values())  # where the tool is: arm.py
         self.plans = {}
-        self._view_maps = {}  # camera -> what view() needs to undistort its picture
         self._ids = itertools.count(1)
         self.scene_version = 0
         self.log = []
@@ -109,23 +108,14 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         q = self.q_now()
         T = self.arm.pose(q)
         cams = {}
-        for name, src, Tc in (("scene", self.cam, self.T_base_cam), ("overhead", self.overhead, self.T_base_overhead), ("wrist", self.wrist, None)):
-            if src is None:
-                continue
-            if name == "wrist":  # until calibrate_wrist() has run: where the URDF mounts it, good to about a centimetre
-                Tc = self._cam_pose("wrist")[1]
-            if name not in self._view_maps:
-                # the viewer draws through a plain pinhole: one cached remap takes the lens distortion out and brings the picture
-                # down to 1280 wide at most (full-size undistorting eight times a second kept eleven cores busy)
-                m, s = src.model, min(1.0, 1280 / src.model.size[0])
-                K, size = m.K * [[s], [s], [1]], (round(m.size[0] * s), round(m.size[1] * s))
-                self._view_maps[name] = (K, size, *cv2.initUndistortRectifyMap(m.K, m.dist, None, K, size, cv2.CV_16SC2))
-            K, size, m1, m2 = self._view_maps[name]
-            img = cv2.remap(self.rgb(name, fresh=False), m1, m2, cv2.INTER_LINEAR)
-            d = self.depth(name, fresh=False)
+        self._sync_world()
+        for name, c in self.cams.items():
+            img, K, size = c.pinhole()  # the viewer draws through a plain pinhole: the lens distortion taken out
+            d = c.depth(fresh=False)
+            Tc = c.pose(T)
             cams[name] = {"jpeg": cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes(), "K": K.tolist(), "size": list(size),
                           "T_world_cam": None if Tc is None else np.asarray(Tc).tolist(), "depth": None if d is None else d[::2, ::2].astype(np.float16),
-                          "nominal": name == "wrist" and self.T_tcp_wrist is None}
+                          "nominal": c.on_tool and c.T is None}  # until calibrate_wrist() has run: where the URDF mounts it, good to about a centimetre
         plan = None
         if self.plans:  # the newest plan is drawn until it has run (a plan that ran is forgotten)
             p = list(self.plans.values())[-1]
@@ -357,7 +347,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         why = p.refusal(self.q_now(), self.scene_version, time.time(), self.cfg["plan_ttl_s"], self.cfg["start_tolerance_rad"])
         if why:
             raise HarnessError(why)
-        if self.T_base_cam is not None and not p.kind.startswith("line") and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
+        if self.cams.get("scene") is not None and self.cams["scene"].T is not None and not p.kind.startswith("line") and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
             self._perceive()  # look before a big move (not a short line: the arm hides the target then anyway); the check below catches what moved
         for t, q in p.waypoints():  # re-check the path against the current scene (the OctoMap may have changed)
             ok, contacts = self.ros.state_valid(self.group, JointState(name=p.names, position=[float(v) for v in q]))

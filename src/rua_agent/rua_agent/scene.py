@@ -24,6 +24,7 @@ from . import geometry as G
 from .perception import boxes as P
 from .perception import geom
 from .perception.boxes import Obj
+from .cameras import Camera
 from .perception.camera import height_map
 
 PROTECTED = {"table"}
@@ -32,13 +33,6 @@ MOVED_M, MOVED_DEG = 0.004, 4.0  # MoveIt's copy of an object is replaced when t
 
 class HarnessError(Exception):
     pass
-
-
-def _quad(h: int, w: int) -> np.ndarray:
-    """Quadratic terms of every pixel (u, v scaled to -1..1), one row per pixel: the depth bias is a fit of these."""
-    u, v = np.meshgrid(np.linspace(-1, 1, w), np.linspace(-1, 1, h))
-    u, v = u.ravel(), v.ravel()
-    return np.column_stack([np.ones_like(u), u, v, u * u, u * v, v * v])
 
 
 def _wrap90(a):
@@ -54,8 +48,7 @@ class SceneMixin:
         self._touch = set()
         self._grasp = None  # the newest grasp proposal, for the viewer
         self._looked_t = 0.0
-        self.world, self.cam, self.wrist, self.cam_model, self.T_base_cam = None, None, None, None, None  # cam: where the scene pictures come from
-        self.overhead = self.T_base_overhead = None  # a second fixed camera that only watches the gripper marker, for calibrating
+        self.world, self.cams = None, {}  # name -> Camera: 'scene' (perception), 'overhead' (watches the gripper marker while calibrating), 'wrist'
         pc = self.cfg.get("perception", {})
         self.segmenter = pc.get("segmenter", "colour")
         backend = world or pc.get("backend", "none")
@@ -64,17 +57,16 @@ class SceneMixin:
             s = dict(self.cfg.get("sim", {}))
             boxes = s.pop("boxes", [])
             self.world = SimWorld(n_joints=len(self.arm.joints), jaw_max=self.cfg["gripper"]["jaw_max_m"], table_z=self.cfg["table_z"], **s)
-            self.cam, self.cam_model, self.T_base_cam = self.world, self.world.model, self.world.T_world_cam_believed
+            self.cams["scene"] = Camera(self.world, T=self.world.T_world_cam_believed)
             for b in boxes:
                 self.world.add_box(**b)
         elif backend == "ros":
             from .roscam import RosCamera
-            self.cam = RosCamera(self.ros.node, **pc["scene"])
-            self.cam_model = self.cam.model
+            self.cams["scene"] = Camera(RosCamera(self.ros.node, **pc["scene"]))
             if pc.get("wrist"):
-                self.wrist = RosCamera(self.ros.node, pc["wrist"]["rgb_topic"], pc["wrist"]["info_topic"])
+                self.cams["wrist"] = Camera(RosCamera(self.ros.node, pc["wrist"]["rgb_topic"], pc["wrist"]["info_topic"]), on_tool=True, nominal=self._wrist_nominal)
             if pc.get("overhead"):
-                self.overhead = RosCamera(self.ros.node, **pc["overhead"])
+                self.cams["overhead"] = Camera(RosCamera(self.ros.node, **pc["overhead"]))
         elif backend != "none":
             raise HarnessError(f"perception backend must be sim, ros or none, not {backend!r}")
         self._init_calib()
@@ -103,11 +95,11 @@ class SceneMixin:
     # ------------------------------------------------------------------ cameras
     def _cam(self, cam, posed=True):
         """The picture source for 'scene' (perception), 'wrist' or 'overhead' (calibration); `posed`: its place in the robot's frame must be known."""
-        src = {"scene": self.cam, "wrist": self.wrist, "overhead": self.overhead}.get(cam)
+        src = self.cams.get(cam)
         if src is None:
             raise HarnessError(f"no camera {cam!r} is set up (cameras: 'scene', 'wrist', 'overhead'; start the server with --world sim or --world ros, "
                                "or define objects by hand with define_object)")
-        if posed and {"scene": self.T_base_cam, "wrist": self.T_tcp_wrist, "overhead": self.T_base_overhead}[cam] is None:
+        if posed and src.T is None:
             raise HarnessError(f"the {cam} camera's pose is not known yet: run calibrate_{'wrist' if cam == 'wrist' else 'scene'}() (rgb() works without it)")
         return src
 
@@ -120,22 +112,20 @@ class SceneMixin:
         """The camera's picture now, BGR uint8 (h, w, 3). Not `fresh`: the newest one it has, without waiting for the next."""
         src = self._cam(cam, posed=False)
         self._sync_world()
-        return src.rgb() if fresh or self.world is not None else src.rgb(fresh=False)
+        return src.rgb(fresh)
 
     def depth(self, cam="scene", fresh=True):
         """Depth aligned to the picture: metres along the optical axis, or None without a depth camera."""
         src = self._cam(cam, posed=False)
         self._sync_world()
-        d = None if not src.has_depth else src.depth() if fresh or self.world is not None else src.depth(fresh=False)
-        if d is not None and self.depth_bias is not None:  # what calibrate_depth() found stereo to read too far
-            d = d - (_quad(*d.shape) @ self.depth_bias).reshape(d.shape)
-        return d
+        return src.depth(fresh)
 
     def height_map(self, cam="scene"):
         """Height above the table of what each pixel sees (m), or None without depth."""
         self._scene_only(cam)
         d = self.depth(cam)
-        return None if d is None else height_map(d, self.cam_model, self.T_base_cam, self.cfg["table_z"])
+        c = self.cams["scene"]
+        return None if d is None else height_map(d, c.model, c.T, self.cfg["table_z"])
 
     def camera(self, cam="scene"):
         src, T = self._cam_pose(cam)
@@ -143,10 +133,11 @@ class SceneMixin:
 
     # ------------------------------------------------------------------ perception
     def _perceive(self):
-        if self.T_base_cam is None:
+        c = self.cams.get("scene")
+        if c is None or c.T is None:
             return
         img, depth = self.rgb(), self.depth()
-        m, Tbc, tz = self.cam_model, self.T_base_cam, self.cfg["table_z"]
+        m, Tbc, tz = c.model, c.T, self.cfg["table_z"]
         Tcb = geom.inv(Tbc)
         q = self.q_now()
         T, caps = self.arm.pose(q), self.capsules(q)
@@ -261,7 +252,8 @@ class SceneMixin:
         as a box on the table with its height from depth. For what perception missed or got wrong."""
         self._scene_only(cam)
         self._sync_world()
-        img, tz = self.cam.rgb(), self.cfg["table_z"]
+        c, tz = self.cams["scene"], self.cfg["table_z"]
+        img = c.rgb()
         mask = P.object_mask(img, u, v, self.segmenter, color_tol)
         if mask.sum() < 30:
             raise HarnessError("the region from that pixel is too small: click inside the object, or give color_tol (0.08..0.2)")
@@ -269,7 +261,7 @@ class SceneMixin:
         hm = self.height_map(cam)
         m8 = mask.astype(np.uint8)
         h = None if hm is None else P.blob_height(hm, m8, m8 * 255, np.zeros(mask.shape, bool))
-        fit = P.lift_blob(self.cam_model, self.T_base_cam, max(cnts, key=cv2.contourArea).reshape(-1, 2), tz, img.shape, img, height=h)
+        fit = P.lift_blob(c.model, c.T, max(cnts, key=cv2.contourArea).reshape(-1, 2), tz, img.shape, img, height=h)
         if fit is None:
             raise HarnessError("could not fit a box standing on the table to that region")
         col = np.median(img[mask], axis=0)

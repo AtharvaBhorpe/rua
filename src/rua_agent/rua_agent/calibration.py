@@ -23,29 +23,27 @@ import numpy as np
 from .perception import boxes as P
 from .perception import geom, solve
 from .perception.markers import Board, TagField, detect, square_corners
-from .scene import HarnessError, _quad
+from .cameras import _quad
+from .scene import HarnessError
 
 
 class CalibMixin:
     # ------------------------------------------------------------------ state and files
     def _init_calib(self):
-        self.T_tcp_marker = self.T_base_board = self.depth_bias = self.T_tcp_wrist = None
+        self.T_tcp_marker = self.T_base_board = None
         self.calib_dir = self.workdir / "calib" / self.cfg_name
         if self.world is not None:  # the practice world hands over its own (imperfect) calibration
             return
         got = {f.stem: json.loads(f.read_text()) for f in self.calib_dir.glob("*.json")}
-        if "scene_camera" in got:
-            self.T_base_cam = np.array(got["scene_camera"]["T_base_cam"])
-        if "overhead_camera" in got:
-            self.T_base_overhead = np.array(got["overhead_camera"]["T_base_cam"])
+        for f, cam, key in (("scene_camera", "scene", "T_base_cam"), ("overhead_camera", "overhead", "T_base_cam"), ("wrist_camera", "wrist", "T_tcp_cam")):
+            if f in got and cam in self.cams:
+                self.cams[cam].T = np.array(got[f][key])
         if "robot" in got:
             self.arm.offsets, self.T_tcp_marker = np.array(got["robot"]["joint_offsets_rad"]), np.array(got["robot"]["T_tcp_marker"])
         if "table" in got:
             self.T_base_board, self.cfg["table_z"] = np.array(got["table"]["T_base_board"]), got["table"]["table_z"]
-        if "depth_bias" in got:
-            self.depth_bias = np.array(got["depth_bias"]["coef"])
-        if "wrist_camera" in got:
-            self.T_tcp_wrist = np.array(got["wrist_camera"]["T_tcp_cam"])
+        if "depth_bias" in got and "scene" in self.cams:
+            self.cams["scene"].depth_bias = np.array(got["depth_bias"]["coef"])
         print(f"calibration from {self.calib_dir}: {sorted(got) or 'none yet (no perception until calibrate_scene has run)'}", flush=True)
 
     def _save(self, name, data):
@@ -109,8 +107,8 @@ class CalibMixin:
         """The scene camera, the robot's joint offsets and the table board, from the gripper marker.
         **Moves the arm** through about `n_poses` poses (2 to 4 minutes). Clear the table of everything but the board first.
         With an overhead camera, that one watches the marker, and the scene camera is placed from the board at the end."""
-        name = "overhead" if self.overhead is not None else "scene"
-        src = self._cam(name, posed=False)
+        name = "overhead" if "overhead" in self.cams else "scene"
+        src, scene = self._cam(name, posed=False), self._cam("scene", posed=False)
         if self.held:
             raise HarnessError("open the gripper and detach() first")
         c, board, model = self._cal(), self._board(), src.model
@@ -120,7 +118,7 @@ class CalibMixin:
         rng = np.random.default_rng(seed)
         samples, boards, visited = [], [], 0
         zero = np.zeros(len(self.arm.joints))
-        old, self.T_base_cam = self.T_base_cam, None  # no perception through a pose that is being replaced
+        old, scene.T = scene.T, None  # no perception through a pose that is being replaced
         try:
             self.execute(self.plan_named("ready", speed))
 
@@ -169,7 +167,7 @@ class CalibMixin:
             if name == "scene":
                 old = out["T_base_cam"]
         finally:
-            self.T_base_cam = old
+            scene.T = old
         T_cam = out["T_base_cam"]
         self.arm.offsets, self.T_tcp_marker = out["joint_offsets"], out["T_tcp_marker"]
         report = {"rms_px": round(out["rms_px"], 2), "views_used": out["views_used"], "views_given": out["views_given"], "poses_visited": visited + 1,
@@ -187,7 +185,7 @@ class CalibMixin:
                 self._add_table()
         report["advice"] = self._advice_scene(report)
         if name == "overhead":
-            self.T_base_overhead, self.T_base_cam = T_cam, None  # the scene camera's old place belonged to the old calibration
+            src.T, scene.T = T_cam, None  # the scene camera's old place belonged to the old calibration
             (self.calib_dir / "scene_camera.json").unlink(missing_ok=True)
             try:
                 report["scene_camera"] = self.relocalize_camera()
@@ -217,19 +215,19 @@ class CalibMixin:
     def relocalize_camera(self):
         """The tripod moved: find the scene camera again from the table board alone. One picture, no motion."""
         board = self._board()
-        self._cam("scene", posed=False)
+        cam = self._cam("scene", posed=False)
         if self.T_base_board is None or board is None:
             raise HarnessError("the board's place on the table is not known yet: run calibrate_scene() once")
         Ts = []
         for _ in range(3):
-            T, rms, _ = solve.relocalize(self.cam_model, board, detect(self.rgb(), board), self.T_base_board)
-            if T is not None and rms < 2.5 * max(1.0, self.cam_model.size[0] / 1280):
+            T, rms, _ = solve.relocalize(cam.model, board, detect(self.rgb(), board), self.T_base_board)
+            if T is not None and rms < 2.5 * max(1.0, cam.model.size[0] / 1280):
                 Ts.append(T)
         if not Ts:
             raise HarnessError("the scene camera cannot see enough of the board (3+ markers, 12+ ChArUco corners, or the whole checkerboard): clear the view and try again")
         T = solve.average_T(Ts)
-        moved = None if self.T_base_cam is None else round(float(np.linalg.norm(T[:3, 3] - self.T_base_cam[:3, 3])) * 1000, 1)
-        self.T_base_cam = T
+        moved = None if cam.T is None else round(float(np.linalg.norm(T[:3, 3] - cam.T[:3, 3])) * 1000, 1)
+        cam.T = T
         self._save("scene_camera", {"T_base_cam": T, "relocalized": True})
         self.tracker = P.Tracker()
         self._perceive()
@@ -239,7 +237,7 @@ class CalibMixin:
     def check_calibration(self):
         """Where the model says the gripper marker is, against where the camera sees it, right now. No motion."""
         gm = self._cal()["gripper_marker"]
-        name = "overhead" if self.overhead is not None else "scene"  # the camera that watches the marker
+        name = "overhead" if "overhead" in self.cams else "scene"  # the camera that watches the marker
         src = self._cam(name)
         if self.T_tcp_marker is None:
             return {"ok": None, "why": "no robot calibration yet: run calibrate_scene()"}
@@ -247,7 +245,7 @@ class CalibMixin:
         if gm["id"] not in dets:
             return {"ok": None, "why": "the gripper marker is not in view; move the arm so it faces the camera"}
         pts = geom.apply(self.arm.pose(self.q_now()) @ self.T_tcp_marker, square_corners(gm["size"]))
-        uv, z = src.model.project(geom.inv(self.T_base_overhead if name == "overhead" else self.T_base_cam), pts)
+        uv, z = src.model.project(geom.inv(src.T), pts)
         err = float(np.sqrt(np.mean(np.sum((uv - dets[gm["id"]]) ** 2, axis=1))))
         mm = 1000 * err * float(z.mean()) / src.model.K[0, 0]
         return {"ok": bool(mm < 5.0), "error_px": round(err, 2), "error_mm": round(float(mm), 1)}
@@ -259,10 +257,11 @@ class CalibMixin:
         cam = self._cam("scene")
         if not cam.has_depth:
             raise HarnessError("the scene camera has no depth (a webcam): nothing to calibrate")
+        cam.depth_bias = None  # measure the raw depth, not what the old fit already corrected
         self._sync_world()
         with np.errstate(all="ignore"):
             d = np.nanmean([cam.depth() for _ in range(frames)], axis=0)
-        m, T = self.cam_model, self.T_base_cam
+        m, T = cam.model, cam.T
         h, w = d.shape
         uv = np.column_stack([c.ravel() for c in np.meshgrid(np.arange(w), np.arange(h))]).astype(float)
         table = geom.apply(geom.inv(T), m.to_plane(T, uv, self.cfg["table_z"]))[:, 2].reshape(h, w)  # depth the bare table should read
@@ -273,7 +272,7 @@ class CalibMixin:
         A = _quad(h, w)
         coef = np.linalg.lstsq(A[ok.ravel()], err[ok], rcond=None)[0]
         left = err[ok] - A[ok.ravel()] @ coef
-        self.depth_bias = coef
+        cam.depth_bias = coef
         self._save("depth_bias", {"coef": coef})
         return {"bias_mm_before": round(float(np.median(err[ok])) * 1000, 1), "spread_mm_before": round(float(err[ok].std()) * 1000, 1),
                 "spread_mm_after": round(float(left.std()) * 1000, 1), "worst_mm_after": round(float(np.percentile(np.abs(left), 99)) * 1000, 1),
@@ -291,7 +290,7 @@ class CalibMixin:
         for k, cs in seen.items():
             if len(cs) < frames // 3:
                 continue
-            p = self.cam_model.to_plane(self.T_base_cam, np.mean(cs, axis=0), self.cfg["table_z"])
+            p = self.cams["scene"].model.to_plane(self.cams["scene"].T, np.mean(cs, axis=0), self.cfg["table_z"])
             if np.all(np.abs(np.linalg.norm(p - np.roll(p, 1, axis=0), axis=1) - size) < 0.0015):
                 tags[k] = p
         return tags
@@ -300,7 +299,7 @@ class CalibMixin:
         """The wrist camera's mount on the gripper. **Moves the arm.** Targets: loose tags taped flat around the workspace
         (`calibration.table_tags`, surveyed by the scene camera first), or else the ChArUco or marker-grid board."""
         self._cam("scene")
-        wrist = self._cam("wrist")
+        wrist = self._cam("wrist", posed=False)  # finding its mount is what this is for
         c, board = self._cal(), self._board()
         tt = c.get("table_tags")
         self.execute(self.plan_named("ready", speed))
@@ -315,7 +314,7 @@ class CalibMixin:
             raise HarnessError("the wrist camera needs loose tags (calibration.table_tags) or a ChArUco or marker-grid board placed by calibrate_scene(): "
                                "close up it never sees a whole checkerboard")
         field, m = TagField(tags), wrist.model
-        guess = self.T_tcp_wrist if self.T_tcp_wrist is not None else self._wrist_nominal()
+        guess = wrist.T if wrist.T is not None else self._wrist_nominal()
         centres = np.array([np.mean(t, axis=0) for t in tags.values()])
         rng = np.random.default_rng(seed)
         samples, visited = [], 0
@@ -338,7 +337,7 @@ class CalibMixin:
             out = solve.eye_in_hand(m, self.arm.pose, self.arm.offsets, field, samples)
         except ValueError as e:
             raise HarnessError(str(e))
-        self.T_tcp_wrist = out["T_tcp_cam"]
+        wrist.T = out["T_tcp_cam"]
         self._save("wrist_camera", {"T_tcp_cam": out["T_tcp_cam"], "rms_px": out["rms_px"], "views": out["views_used"]})
         good = out["rms_px"] < 2.5 * max(1.0, m.size[0] / 640) and out["views_used"] >= 10
         return {"rms_px": round(out["rms_px"], 2), "views_used": out["views_used"], "views_given": len(samples),
