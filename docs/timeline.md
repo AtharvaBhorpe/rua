@@ -941,6 +941,14 @@ cell, as the ElRobots have never run with it. Today's calibrations put the arms'
 (-0.22, -0.37), (0.15, -0.37) and (0.00, 0.39) m from the board's centre, the two ElRobots facing the
 SO-101.
 
+**Task 3, where each arm stands.** Every arm's `calibrate_scene` found the same board, so its base
+in the cell is the inverse of where it saw the board (`scripts/cell_bases.py` writes
+`config/cell/bases.yaml`). The ChArUco frame has its origin at a corner and z into the table; the cell
+frame is its centre with z up. From today's calibrations: orange (-0.218, -0.372, +0.003) m at 86.7
+degrees, black (0.149, -0.377, -0.013) at 84.8, SO-101 (0.000, 0.390, +0.006) at -90.1. The black
+stands 1.3 cm lower and 1.8 degrees tilted by its calibration; not yet checked with a ruler. An arm
+without a calibration stops the script, which names it and writes nothing.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

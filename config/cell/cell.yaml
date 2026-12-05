@@ -1,0 +1,8 @@
+# The cell: three arms in one robot model (src/rua_cell), one harness. The cell frame is the centre of the board taped to
+# the table, z up. An arm's own settings stay in its single-arm harness config; its base pose comes from its calibration
+# (scripts/cell_bases.py writes bases.yaml from these).
+arms:
+  # config: rua_agent/config/<name>.yaml   calib: ~/.rua/calib/<name>   serial: its servo bus as Station names it
+  orange: {config: elrobot,        prefix: orange_, calib: elrobot,        serial: 5B8E113741, joint_file: config/elrobot/elrobot.control.yaml}
+  black:  {config: elrobot_black,  prefix: black_,  calib: elrobot_black,  serial: 5B79018826, joint_file: config/elrobot_black/elrobot.control.yaml}
+  so101:  {config: so101_pgripper, prefix: so101_,  calib: so101_pgripper, serial: 5B91029197, joint_file: config/so101/so101.control.yaml}
