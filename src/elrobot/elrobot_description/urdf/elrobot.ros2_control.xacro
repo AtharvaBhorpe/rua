@@ -10,7 +10,7 @@
     </joint>
   </xacro:macro>
 
-  <!-- hardware: mock (no arm) | real (ST3215 servos straight on the Feetech bus, no NormaCore Station).
+  <!-- hardware: mock (no arm) | station (NormaCore Station owns the bus; rua_agent's station bridge) | real (ST3215 servos straight on the Feetech bus).
        The real driver is the generic Feetech STS plugin from the so_arm101_pgripper workspace: it reads
        each joint's id from here and its calibration (center_tick, direction, homing_offset, range) from
        joint_config_file, which elrobot_calibrate writes. -->
@@ -19,6 +19,9 @@
       <hardware>
         <xacro:if value="${hardware == 'mock'}">
           <plugin>mock_components/GenericSystem</plugin>
+        </xacro:if>
+        <xacro:if value="${hardware == 'station'}">
+          <plugin>topic_based_ros2_control/TopicBasedSystem</plugin>   <!-- the station bridge, on /robot_joint_states and /robot_joint_commands -->
         </xacro:if>
         <xacro:if value="${hardware == 'real'}">
           <plugin>so_arm101_pgripper_hardware/SoArm101PgripperHardwareInterface</plugin>

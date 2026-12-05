@@ -113,6 +113,11 @@ station = "bash -c 'exec bin/station --config config/station/station.yaml --tcp 
 so101-station-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch rua_agent so101_station.launch.py read_only:=true use_rviz:=true joint_config_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.state.yaml joint_limits_file:=$PWD/config/so101/so101.joint_limits.yaml'", depends-on = ["build"] }   # torque off: move the arm by hand, the model follows
 so101-station = { cmd = "bash -c 'source install/setup.bash && ros2 launch rua_agent so101_station.launch.py confirm_hardware:=MOVE_REAL_ARM joint_config_file:=$PWD/config/so101/so101.control.yaml joint_limits_file:=$PWD/config/so101/so101.joint_limits.yaml'", depends-on = ["build"] }
 
+# --- the ElRobots on NormaCore Station (pixi run station first). RUA_SERIAL: the arm's servo bus; RUA_JOINTS: its joint file.
+#     orange: RUA_SERIAL=5B8E113741 RUA_JOINTS=config/elrobot/elrobot.control.yaml (.state.yaml for -rviz). Own ROS domain per arm.
+elrobot-station-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=station read_only:=true rviz:=true serial:=$RUA_SERIAL joint_config_file:=$PWD/$RUA_JOINTS'", depends-on = ["build"] }
+elrobot-station = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=station confirm_hardware:=MOVE_REAL_ARM serial:=$RUA_SERIAL joint_config_file:=$PWD/$RUA_JOINTS rviz:=${RUA_RVIZ:-false}'", depends-on = ["build"] }
+
 # --- ElRobot hardware (servos straight on the Feetech bus; no NormaCore Station)
 elrobot-calibrate = "bash -c 'python src/elrobot/elrobot_description/scripts/elrobot_calibrate.py --port ${RUA_PORT:-/dev/ttyACM0}'"
 elrobot-real-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=real read_only:=true rviz:=true usb_port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/config/elrobot/elrobot.state.yaml'", depends-on = ["build"] }

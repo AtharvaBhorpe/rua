@@ -14,7 +14,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, RegisterEventHandler, Shutdown
+from launch.event_handlers import OnProcessExit
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -25,7 +26,9 @@ def _setup(context):
     arg = lambda n: LaunchConfiguration(n).perform(context)  # noqa: E731
     hw = arg("hardware")
     read_only = arg("read_only") == "true"
-    if hw == "real":
+    if hw == "station" and not arg("serial"):
+        raise RuntimeError("hardware:=station needs serial:=<the arm's servo bus, as Station names it>")
+    if hw in ("real", "station"):
         if not read_only and arg("confirm_hardware") != "MOVE_REAL_ARM":
             raise RuntimeError("The real arm needs confirm_hardware:=MOVE_REAL_ARM (it switches torque on)")
         if not os.path.isfile(arg("joint_config_file")):
@@ -53,17 +56,26 @@ def _setup(context):
     rsp = Node(package="robot_state_publisher", executable="robot_state_publisher", parameters=[mc.robot_description])
     cm = Node(package="controller_manager", executable="ros2_control_node", output="screen",
               parameters=[mc.robot_description, os.path.join(cfg, "config", "ros2_controllers.yaml")])
+    bridge = Node(package="rua_agent", executable="station_bridge", output="screen", on_exit=Shutdown(reason="the station bridge stopped"),
+                  parameters=[{"station": arg("station"), "arms": ["elrobot"], "elrobot.serial": arg("serial"),
+                               "elrobot.joint_file": arg("joint_config_file"), "elrobot.read_only": read_only}])
     if read_only:  # torque off: watch the real joints in RViz to check calibration (no move_group, so a TF-driven RobotModel)
         rviz = Node(package="rviz2", executable="rviz2", condition=IfCondition(LaunchConfiguration("rviz")),
                     arguments=["-d", os.path.join(cfg, "config", "check.rviz")])
         return [rsp, cm, rviz, Node(package="controller_manager", executable="spawner",
-                                     arguments=["joint_state_broadcaster", "--controller-manager", "/controller_manager"])]
+                                     arguments=["joint_state_broadcaster", "--controller-manager", "/controller_manager"])] + ([bridge] if hw == "station" else [])
+    spawners = [Node(package="controller_manager", executable="spawner", arguments=[c, "--controller-manager", "/controller_manager"])
+                for c in ("joint_state_broadcaster", "arm_controller", "gripper_controller")]
+    if hw == "station":
+        # a controller takes the arm's angles as it finds them when it starts, and the topic-based hardware reports 0.0 until the
+        # bridge's first message: start the controllers after it (as rua_agent's so101_station.launch.py)
+        first = ExecuteProcess(cmd=["ros2", "topic", "echo", "--once", "/robot_joint_states", "sensor_msgs/msg/JointState"], output="log")
+        spawners = [first, RegisterEventHandler(OnProcessExit(target_action=first, on_exit=spawners)), bridge]
     return [
         Node(package="robot_state_publisher", executable="robot_state_publisher", parameters=[mc.robot_description]),
         Node(package="controller_manager", executable="ros2_control_node", output="screen",
              parameters=[mc.robot_description, os.path.join(cfg, "config", "ros2_controllers.yaml")]),
-        *[Node(package="controller_manager", executable="spawner", arguments=[c, "--controller-manager", "/controller_manager"])
-          for c in ("joint_state_broadcaster", "arm_controller", "gripper_controller")],
+        *spawners,
         Node(package="moveit_ros_move_group", executable="move_group", output="screen", parameters=[mc.to_dict(), extra]),
         Node(package="rviz2", executable="rviz2", condition=IfCondition(LaunchConfiguration("rviz")),
              arguments=["-d", os.path.join(cfg, "config", "moveit.rviz")],
@@ -74,7 +86,9 @@ def _setup(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument("hardware", default_value="mock", choices=["mock", "real"]),
+        DeclareLaunchArgument("hardware", default_value="mock", choices=["mock", "station", "real"]),
+        DeclareLaunchArgument("serial", default_value="", description="hardware:=station: the arm's servo bus, as Station names it"),
+        DeclareLaunchArgument("station", default_value="127.0.0.1:8888"),
         DeclareLaunchArgument("usb_port", default_value="/dev/ttyACM0"),
         DeclareLaunchArgument("joint_config_file", default_value=""),
         DeclareLaunchArgument("confirm_hardware", default_value=""),

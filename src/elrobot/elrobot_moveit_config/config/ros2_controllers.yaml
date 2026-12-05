@@ -14,6 +14,7 @@ arm_controller:
     command_interfaces: [position]
     state_interfaces: [position, velocity]
     allow_nonzero_velocity_at_trajectory_end: false
+    set_last_command_interface_value_as_state_on_activation: false   # start from the measured angles (the topic-based hardware's commands begin at 0.0)
     constraints:
       stopped_velocity_tolerance: 0.05
       goal_time: 1.0
@@ -33,6 +34,7 @@ gripper_controller:
     command_interfaces: [position]
     state_interfaces: [position, velocity]
     allow_nonzero_velocity_at_trajectory_end: false
+    set_last_command_interface_value_as_state_on_activation: false   # start from the measured angles (the topic-based hardware's commands begin at 0.0)
     constraints:
       goal_time: 0.0          # the jaws stop on the object: don't fail the goal for that
       gripper:
