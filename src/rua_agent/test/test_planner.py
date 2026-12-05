@@ -53,7 +53,7 @@ def test_a_plan_goes_around_a_box(P):
     P.set_objects(changed=[("box", "box", size, T)])
     swing = [{j: qa[j] + a * (qb[j] - qa[j]) for j in qa} for a in np.linspace(0, 1, 41)]
     assert P.valid(qa)[0] and P.valid(qb)[0] and not all(P.valid(q)[0] for q in swing)
-    path, why = P.plan(qa, qb)
+    path, why = P.plan(qa, qb, P.joints)
     assert path is not None, why
     assert all(P.valid(dict(zip(P.joints, x)))[0] for x in path)
     assert np.allclose(path[0], [qa[j] for j in P.joints], atol=1e-3) and np.allclose(path[-1], [qb[j] for j in P.joints], atol=1e-2)
@@ -85,7 +85,7 @@ def test_a_held_object_is_checked_and_may_rest_where_allowed(P):
     P.allow_pair("bolt", "table")
     assert P.valid(low)[0] or P.fk(low)[2, 3] < P.table_top   # the box may rest on the table (the gripper itself may not go in)
     P.detach()
-    assert "bolt" in P.objects and P.held is None
+    assert "bolt" in P.objects and not P.held
 
 
 def test_float64_fk_agrees_with_curobos(P):

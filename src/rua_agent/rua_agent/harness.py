@@ -50,10 +50,11 @@ def merged(cfg, over):
 
 
 class Harness(SceneMixin, CalibMixin, AssistMixin):
-    def __init__(self, cfg_path=None, workdir=None, world=None, allow_truth=False, confirm=False, arm_name=None, prefix="", shared=None, T_world_base=None, overrides=None):
+    def __init__(self, cfg_path=None, workdir=None, world=None, allow_truth=False, confirm=False, arm_name=None, prefix="", shared=None, T_world_base=None, overrides=None, planner=None):
         """One arm. Alone: nothing after `confirm`. In the cell (cell.py): `arm_name` is its planning group, `prefix` what its
         links, joints and controllers start with, `T_world_base` where its own frame stands in the cell frame, and `shared`
-        another arm's harness whose ROS client, scene model and table it uses. Positions in and out are then in the cell frame."""
+        another arm's harness whose ROS client, scene model, table and planner it uses (the first arm makes the planner with
+        `planner(ros)`). Positions in and out are then in the cell frame."""
         cfg_path = self._resolve_cfg(cfg_path or os.environ.get("RUA_CONFIG") or "so101_pgripper")
         self.cfg, self.cfg_name = merged(yaml.safe_load(Path(cfg_path).read_text()), overrides), Path(cfg_path).stem   # overrides: what the cell changes (cell.yaml)
         self.workdir = Path(workdir or os.environ.get("RUA_WORKDIR", Path.home() / ".rua"))
@@ -74,10 +75,15 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         self.ros.wait_ready()
         self.link = self.ros.arm(self.name, (prefix + "arm_controller", prefix + "gripper_controller"), self.gripper_joint)   # its controllers, gripper, servo-reading age
         # the planner (cuRobo, planner.py): one per robot model, so the arms of a cell share it
-        self.planner = shared.planner if shared else Planner(c.get("curobo", self.cfg_name), self.tcp, c["touch_links"], c.get("table_links") or [c["base_link"]], c["table_z"])
+        # the planner (cuRobo, planner.py): one per robot model, so the arms of a cell share it; this arm's view of it
+        P = shared.planner.P if shared else planner(self.ros) if planner else Planner(
+            c.get("curobo", self.cfg_name), self.tcp, c["touch_links"], c.get("table_links") or [c["base_link"]], c["table_z"],
+            (c.get("ik_tol_m", 0.003), c.get("ik_tol_deg", 3.0)))
+        self.planner = P.view(self.tcp, self.q_now)
         self.arm = Arm(CuroboArm(self.planner, None if self.in_cell else self.cfg.get("frame")), self.cfg["named_poses"].values())  # where the tool is: arm.py
         self.link.joints = self.arm.joints
         self.arm.margin = math.radians(self.cfg.get("joint_margin_deg", 0.0))   # poses and grasps keep this far from the ends of each joint's range
+        self.planner.margin = self.arm.margin
         # This arm's own frame in the frame positions are given in. In the cell it is read from the robot model itself
         # (the link `<arm>_root`), so it is always the base pose the planner plans with; one arm alone: the same frame.
         if T_world_base is None and self.in_cell:
@@ -341,12 +347,14 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             path.append(q.copy())
         return self._register(self._time_path(np.array(path), self._speed(speed)), f"swivel {joint} {deg:+.0f} deg, tool held")
 
-    def _time_path(self, path, speed, min_seg=0.02):
-        """Time a dense joint path: each segment as slow as the slowest joint needs (velocity
-        limit x speed), with the first and last 20% eased in and out."""
+    def _time_path(self, path, speed, min_seg=0.02, joints=None):
+        """Time a dense joint path (columns: `joints`, this arm's by default): each segment as slow as the slowest joint
+        needs (velocity limit x speed), with the first and last 20% eased in and out."""
+        vel = self.planner.P.vel_limits if joints else self.arm.vel_limits   # several arms: the whole model's
+        joints = list(joints or self.arm.joints)
         if len(path) < 2:   # already there
-            return {"joint_names": list(self.arm.joints), "points": [(0.0, list(map(float, path[0])), [0.0] * len(path[0]))]}
-        vmax = np.array([self.arm.vel_limits.get(j, 1.5) for j in self.arm.joints]) * speed
+            return {"joint_names": joints, "points": [(0.0, list(map(float, path[0])), [0.0] * len(path[0]))]}
+        vmax = np.array([vel.get(j, 1.5) for j in joints]) * speed
         d = np.abs(np.diff(path, axis=0))
         seg = np.maximum((d / vmax).max(axis=1), min_seg)
         k = len(seg)
@@ -359,7 +367,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         t = np.concatenate([[0.0], np.cumsum(seg * ease)])
         vel = np.zeros_like(path)
         vel[1:-1] = (path[2:] - path[:-2]) / (t[2:] - t[:-2])[:, None]
-        return {"joint_names": list(self.arm.joints), "points": [(float(ti), q, v) for q, v, ti in zip(path.tolist(), vel.tolist(), t)]}
+        return {"joint_names": joints, "points": [(float(ti), q, v) for q, v, ti in zip(path.tolist(), vel.tolist(), t)]}
 
     def _register(self, traj, kind):
         """Check a trajectory and keep it as a plan the agent can run once (plan.py holds the rules)."""

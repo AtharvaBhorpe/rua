@@ -462,3 +462,12 @@ against a limit of 4). The NumPy chain also answers one pose faster than a GPU r
 `src/rua_agent/test/test_planner.py` (needs a GPU).
 
 ![A cuRobo plan in the practice world](images/curobo_plan_over_box.jpg)
+
+**The cell: three arms, one planner.** cuRobo fixes its locked joints when the model is built, so three per-arm planners
+would each need a rebuild (30 s) whenever another arm moved. Instead there is one planner on the whole cell:
+- `planner.cell_model` builds the model at start from the URDF the cell publishes (bases as calibrated) and each arm's
+  own spheres, renamed with its prefix.
+- Each harness sees it through an `ArmView`: its own joints and tool, with the other arms taken from the live joint states.
+- IK asks the other tools to stay where they are. A plan holds the other arms' joints where they are and checks every
+  point again; `plan_together` moves the named arms together.
+- Code: `planner.py` (`cell_model`, `ArmView`) and `cell.py` (`cell_planner`). Test: `test_cell_mock.py`.

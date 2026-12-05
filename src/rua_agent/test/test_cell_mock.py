@@ -1,70 +1,83 @@
-"""The cell's three-arm model under MoveIt, on mock hardware. Needs the mock stack on its own ROS domain:
+"""The cell's three-arm model, planned by cuRobo (planner.py), on mock hardware. Needs the mock stack on its own ROS domain:
 
   ROS_DOMAIN_ID=31 pixi run cell-mock
   ROS_DOMAIN_ID=31 RUA_CELL_MOCK=1 python -m pytest src/rua_agent/test/test_cell_mock.py
 
-Skipped unless RUA_CELL_MOCK=1: without it this file would talk to whatever MoveIt is on the domain, perhaps a real arm's."""
+Skipped unless RUA_CELL_MOCK=1: without it this file would talk to whatever runs on the domain, perhaps a real arm."""
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 pytestmark = pytest.mark.skipif(os.environ.get("RUA_CELL_MOCK") != "1", reason="RUA_CELL_MOCK=1 and `pixi run cell-mock` on this ROS domain")
 
 ARM_JOINTS = {"orange": 7, "black": 7, "so101": 5}
-SUCCESS = 1
 
 
 @pytest.fixture(scope="module")
 def ros():
-    from rua_agent.ros_client import MoveItClient
-    c = MoveItClient("cell_mock_test")
+    from rua_agent.ros_client import RosClient
+    c = RosClient("cell_mock_test")
     c.wait_ready(timeout=30)
-    assert "<robot name=\"cell\"" in c.urdf, "this MoveIt is not the cell's: wrong ROS domain?"
+    assert "<robot name=\"cell\"" in c.urdf, "this robot model is not the cell's: wrong ROS domain?"
     yield c
     c.shutdown()
+
+
+@pytest.fixture(scope="module")
+def P(ros):
+    from rua_agent.cell import cell_planner
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[3] / "config" / "cell" / "cell.yaml").read_text())
+    return cell_planner(cfg, ros.urdf)
 
 
 def first_joint(arm):
     return f"{arm}_shoulder_pan" if arm == "so101" else f"{arm}_joint_1"
 
 
+def tcp(arm):
+    return f"{arm}_gripper_frame_link"
+
+
 @pytest.mark.parametrize("arm", ARM_JOINTS)
-def test_each_arm_group_plans(ros, arm):
-    code, traj = ros.plan_joints(arm, {first_joint(arm): 0.4}, speed=0.5)
-    assert code == SUCCESS
-    names = traj.joint_trajectory.joint_names
-    assert len(names) == ARM_JOINTS[arm] and all(n.startswith(arm + "_") for n in names)
+def test_each_arm_plans_and_the_others_stay(ros, P, arm):
+    v = P.view(tcp(arm), lambda: ros.joint_positions()[0])
+    assert len(v.joints) == ARM_JOINTS[arm] and all(n.startswith(arm + "_") for n in v.joints)
+    now = ros.joint_positions()[0]
+    path, why = v.plan({j: now[j] for j in v.joints}, {first_joint(arm): 0.4})
+    assert path is not None, why
+    assert path.shape[1] == ARM_JOINTS[arm] and path[-1][0] == pytest.approx(0.4, abs=2e-3)
 
 
-def test_combined_group_plans_two_arms(ros):
-    code, traj = ros.plan_joints("orange_so101", {"orange_joint_1": 0.4, "so101_shoulder_pan": -0.4}, speed=0.5)
-    assert code == SUCCESS
-    assert len(traj.joint_trajectory.joint_names) == 12
-    last = dict(zip(traj.joint_trajectory.joint_names, traj.joint_trajectory.points[-1].positions))
-    assert last["orange_joint_1"] == pytest.approx(0.4, abs=2e-3) and last["so101_shoulder_pan"] == pytest.approx(-0.4, abs=2e-3)
+def test_two_arms_plan_together(ros, P):
+    now = ros.joint_positions()[0]
+    joints = [j for j in P.joints if j.startswith(("orange_", "so101_"))]
+    path, why = P.plan(now, {**now, "orange_joint_1": 0.4, "so101_shoulder_pan": -0.4}, joints)
+    assert path is not None, why
+    last = dict(zip(joints, path[-1]))
+    assert len(joints) == 12 and last["orange_joint_1"] == pytest.approx(0.4, abs=2e-3) and last["so101_shoulder_pan"] == pytest.approx(-0.4, abs=2e-3)
 
 
 # With the orange at its mock rest pose, this puts the black's wrist camera into the orange's forearm (found by search, 5 Dec 2026).
 BLACK_INTO_ORANGE = {"black_joint_1": 1.37, "black_joint_2": 1.39, "black_joint_3": -0.81, "black_joint_4": -0.74,
-                     "black_joint_5": 0.0, "black_joint_6": 0.0, "black_joint_7": 0.0}   # all seven: a free wrist joint lets the planner turn the camera away
+                     "black_joint_5": 0.0, "black_joint_6": 0.0, "black_joint_7": 0.0}
 
 
-def test_mock_arm_is_an_obstacle(ros):
-    """An arm on mock hardware is not driven, but it is in the scene: a state inside it is a collision between the two arms."""
-    from sensor_msgs.msg import JointState
-    q, _ = ros.joint_positions()
-    q = {**q, **BLACK_INTO_ORANGE}
-    ok, contacts = ros.state_valid("cell", JointState(name=list(q), position=[float(v) for v in q.values()]))
-    assert not ok
-    assert any({a.split("_")[0], b.split("_")[0]} == {"orange", "black"} for a, b in contacts), contacts
+def test_mock_arm_is_an_obstacle(ros, P):
+    """An arm on mock hardware is not driven, but it is in the model: a state inside it is a collision between the two arms."""
+    q = {**ros.joint_positions()[0], **BLACK_INTO_ORANGE}
+    assert not P.valid(q)[0]
 
 
-def test_goal_inside_another_arm_is_refused(ros):
-    code, _ = ros.plan_joints("black", BLACK_INTO_ORANGE, speed=0.5, time_s=2.0)
-    assert code != SUCCESS
-    code, _ = ros.plan_joints("black", {**BLACK_INTO_ORANGE, "black_joint_1": -1.37}, speed=0.5)   # the same pose turned away from the orange
-    assert code == SUCCESS
+def test_goal_inside_another_arm_is_refused(ros, P):
+    v = P.view(tcp("black"), lambda: ros.joint_positions()[0])
+    now = ros.joint_positions()[0]
+    start = {j: now[j] for j in v.joints}
+    assert v.plan(start, BLACK_INTO_ORANGE)[0] is None
+    path, why = v.plan(start, {**BLACK_INTO_ORANGE, "black_joint_1": -1.37})   # the same pose turned away from the orange
+    assert path is not None, why
 
 
 # ---------------------------------------------------------------- the harness as a cell: also `rua serve --cell --world none` on RUA_SERVER_PORT
@@ -133,7 +146,9 @@ def test_two_arms_move_at_once(cell):
     """One plan, two arms, both moving in the same seconds. (The orange and the SO-101: the black cannot move in the mock cell.)"""
     import threading
     import time
-    goal = {"orange": {"pos": [-0.20, -0.15, 0.10]}, "so101": {"q": {"so101_shoulder_pan": 25}}}
+    # 8 cm up: at 10 cm straight down needs joint_6 at 100.9 deg, inside the 5 deg margin from its 101 deg end (MoveIt's IK
+    # passed it with the approach tilted by up to 5 deg; cuRobo's holds the orientation exactly)
+    goal = {"orange": {"pos": [-0.20, -0.15, 0.08]}, "so101": {"q": {"so101_shoulder_pan": 25}}}
     plan = cell.plan_together(goal, speed=0.3)
     assert plan["ok"] and plan["arms"] == ["orange", "so101"] and plan["duration"] > 1.0
     seen = []
@@ -146,7 +161,7 @@ def test_two_arms_move_at_once(cell):
     qm = (mid.call("orange.observe")["q"], mid.call("so101.observe")["q"])
     t.join(30)
     assert seen and seen[0]["done"]
-    assert np.linalg.norm(np.array(seen[0]["tcp"]["orange"]) - [-0.20, -0.15, 0.10]) < 0.005
+    assert np.linalg.norm(np.array(seen[0]["tcp"]["orange"]) - [-0.20, -0.15, 0.08]) < 0.005
     assert cell.so101.observe()["q"]["so101_shoulder_pan"] == pytest.approx(25, abs=0.5)
     assert abs(qm[1]["so101_shoulder_pan"] - q0[1]) > 2 and abs(qm[1]["so101_shoulder_pan"] - 25) > 2   # half way, the SO-101 was under way
     assert any(abs(qm[0][j] - cell.orange.observe()["q"][j]) > 2 for j in qm[0])                        # and so was the orange

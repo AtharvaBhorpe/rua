@@ -72,3 +72,4 @@ sim:                  # the practice world (see rua_agent/simworld.py)
     - {id: red, color: red, size: [0.03, 0.03, 0.03], xy: [0.20, 0.07], yaw_deg: 20}
     - {id: green, color: green, size: [0.06, 0.03, 0.025], xy: [0.20, -0.07], yaw_deg: -40}
     - {id: grey, color: grey, size: [0.035, 0.035, 0.035], xy: [0.14, -0.13], yaw_deg: 0}
+curobo: elrobot   # the same arm as the orange one: config/curobo/elrobot.yml

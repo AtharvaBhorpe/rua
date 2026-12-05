@@ -28,7 +28,7 @@ class FakeAction:
 
     def send_goal_async(self, goal):
         self.goals.append(goal)
-        return SimpleNamespace(accepted=True, get_result_async=lambda: SimpleNamespace(result=SimpleNamespace(error_code=0)))
+        return SimpleNamespace(accepted=True, get_result_async=lambda: SimpleNamespace(status=4, result=SimpleNamespace(error_code=0)))
 
 
 def client():

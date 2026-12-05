@@ -1710,3 +1710,32 @@ which the axis rewrite keeps), but whether they also failed before the change wa
 failed to allocate while the real SO-101 stack from `rua-main` was also on the GPU: 1.9 + 2.5 GB with SAM).
 The planner's table is 3.2 mm under the real one (the base links' spheres reach below the table plane): the
 tool could go that far into the table before a plan is refused.
+
+## 5–6 Dec 2026, 23:00–00:40: Step 1 finished: the SO-101 and the cell on cuRobo
+
+**What changed.**
+- *SO-101 model:* `python scripts/build_curobo.py so101_pgripper` gives 61 spheres on 12 links, 87 to 98 % cover (base 48 %, clipped at the table). The pgripper's tilted finger axes are rewritten exactly, as the ElRobot's were (6e-9 m).
+- *IK tolerance per arm:* the planner takes the harness's `ik_tol_m`/`ik_tol_deg`, because the 5-joint arm cannot reach every orientation exactly.
+- *The black ElRobot's config:* now says `curobo: elrobot`, the same model as the orange.
+- *The cell:* one planner for all three arms. `planner.cell_model` builds it at start from the URDF the cell publishes, so the bases are the calibrated ones. It reuses each arm's spheres, ignore pairs and joint speeds under its prefix, so nothing is fitted again and a new base calibration needs no rebuild.
+  - Each harness plans through an `ArmView`: its own joints and tool, with the other arms taken from the live joint states.
+  - IK asks the other tools to stay where they are. A plan holds the other arms' joints fixed and checks every point again.
+  - `plan_together` moves the union of the named arms.
+  - The SRDF planning groups are no longer used.
+
+**What went wrong, and the fixes.**
+1. *`stop` did not stop:* a cancelled joint_trajectory_controller goal ends with error code 0 (SUCCESSFUL); only its status (CANCELED) says it did not finish. MoveIt used to translate that. `ros_client.execute` now reads the status.
+2. *No IK for the orange at (-0.20, -0.15, 0.10), straight down, in the cell:* every answer needs joint_6 at 100.9 deg, inside the harness's 5 deg margin from its 101 deg end. The joint_5 flip misses its margin by 0.3 deg. MoveIt's IK passed because it took the approach up to 5 deg tilted; cuRobo holds the orientation exactly.
+   - The planner now prefers the answers inside the margin (all 32 ranked, then once more with wide seeds).
+   - The test goal is 2 cm lower (8 cm), which is reachable.
+
+**Measured.**
+- SO-101 in the practice world, 10 trials: found 10, picked 10, placed 9. Place error 3.5 mm, 42 s per trial. No MoveIt baseline exists for the SO-101.
+- Cell, mock hardware: all 12 tests pass (`test_cell_mock.py`, planner level and harness level).
+- Full suite on the ElRobot sim: 176 passed, 12 skipped.
+
+**Open issues.**
+- Practice-world flakiness: the look test sees one box 11 to 15 mm off (limit 10), and pick-and-place inherits it.
+- In one of three runs a straight line was blocked at 58 % (the margin-aware IK pick may no longer be the nearest answer: not checked).
+
+**Not tested:** the cell's planner on the real arms; GPU memory with the cell plus SAM 3.

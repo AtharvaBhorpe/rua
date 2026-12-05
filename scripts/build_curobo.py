@@ -14,10 +14,16 @@ import numpy as np
 import torch
 import yaml
 
+from rua_agent.planner import principal_axes   # also used at run time, for a cell's model
+
 ROOT = Path(__file__).resolve().parents[1]
 ROBOTS = {   # xacro, the folder `package://` paths start in, joints locked (the gripper: open is the wider, safer shape)
     "elrobot": ("src/elrobot/elrobot_description/urdf/elrobot.urdf.xacro", "src/elrobot", {"gripper": 2.2028}, "base_link",
                 "src/elrobot/elrobot_moveit_config/config/elrobot.srdf", "src/elrobot/elrobot_moveit_config/config/joint_limits.yaml"),
+    "so101_pgripper": ("src/so_arm101_pgripper/src/so_arm101_pgripper_description/urdf/so_arm101_pgripper.urdf.xacro",
+                       "src/so_arm101_pgripper/src", {"gripper": 0.0}, "base_link",
+                       "src/so_arm101_pgripper/src/so_arm101_pgripper_moveit_config/config/so_arm101_pgripper.srdf",
+                       "src/so_arm101_pgripper/src/so_arm101_pgripper_moveit_config/config/joint_limits.yaml"),
 }
 
 
@@ -26,55 +32,6 @@ def srdf_pairs(path):
     some of them, e.g. the turntable bracket Joint_01_1 overlapping base_link by 0.3 to 1.2 mm at some joint_1 angles."""
     import xml.etree.ElementTree as E
     return [(d.get("link1"), d.get("link2")) for d in E.parse(ROOT / path).getroot().iter("disable_collisions")]
-
-
-def _T(el):
-    from scipy.spatial.transform import Rotation
-    o = el.find("origin") if el is not None else None
-    T = np.eye(4)
-    if o is not None:
-        T[:3, :3] = Rotation.from_euler("xyz", [float(v) for v in o.get("rpy", "0 0 0").split()]).as_matrix()
-        T[:3, 3] = [float(v) for v in o.get("xyz", "0 0 0").split()]
-    return T
-
-
-def _set_T(el, T):
-    import xml.etree.ElementTree as E
-    from scipy.spatial.transform import Rotation
-    o = el.find("origin")
-    if o is None:
-        o = E.SubElement(el, "origin")
-    o.set("xyz", " ".join(f"{v:.9g}" for v in T[:3, 3]))
-    o.set("rpy", " ".join(f"{v:.9g}" for v in Rotation.from_matrix(T[:3, :3]).as_euler("xyz")))
-
-
-def principal_axes(xml):
-    """cuRobo takes only joint axes along +-x, y or z; the ElRobot's CAD export tilts them by up to 1 deg. Each tilted joint
-    is rewritten exactly: its origin turned by R (z onto the axis), the axis z, and everything placed in its child link
-    (visuals, collisions, inertia, the joints below) turned back by R^T. Only that link's frame turns, about the joint;
-    every other frame, the tool and the cameras included, stays where it was."""
-    import xml.etree.ElementTree as E
-    from scipy.spatial.transform import Rotation
-    r = E.fromstring(xml)
-    for j in r.findall("joint"):
-        a = j.find("axis")
-        if a is None or j.get("type") == "fixed":
-            continue
-        ax = np.array([float(v) for v in a.get("xyz").split()])
-        ax /= np.linalg.norm(ax)
-        if np.isclose(np.abs(ax).max(), 1.0, atol=1e-9):
-            continue
-        R = np.eye(4)
-        R[:3, :3] = Rotation.align_vectors([ax], [[0, 0, 1]])[0].as_matrix()   # R @ z = ax
-        _set_T(j, _T(j) @ R)
-        a.set("xyz", "0 0 1")
-        child = j.find("child").get("link")
-        link = next(l for l in r.findall("link") if l.get("name") == child)
-        Rt = R.T
-        for el in [*link.findall("visual"), *link.findall("collision"), *link.findall("inertial"),
-                   *[k for k in r.findall("joint") if k.find("parent").get("link") == child]]:
-            _set_T(el, Rt @ _T(el))
-    return E.tostring(r, encoding="unicode")
 
 
 def velocities(xml, path):

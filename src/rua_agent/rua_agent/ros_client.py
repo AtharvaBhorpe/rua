@@ -16,6 +16,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
+from action_msgs.msg import GoalStatus
 from control_msgs.action import FollowJointTrajectory
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
@@ -162,10 +163,12 @@ class RosClient:
                     raise RosError(f"{a.name}: the arm controller rejected the trajectory")
                 handles.append(gh)
                 self._goal_handles.append(gh)
-            codes = [self._wait(gh.get_result_async(), timeout, "executing the trajectory").result.error_code for gh in handles]
+            res = [self._wait(gh.get_result_async(), timeout, "executing the trajectory") for gh in handles]
         finally:
             for gh in handles:
                 self._goal_handles.remove(gh)
+        # a cancelled goal (stop) ends with error code 0, SUCCESSFUL: only its status says it did not finish
+        codes = [r.result.error_code or (0 if r.status == GoalStatus.STATUS_SUCCEEDED else "CANCELLED (stopped)") for r in res]
         return next((c for c in codes if c != 0), 0)
 
     def stop(self):

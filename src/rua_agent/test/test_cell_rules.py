@@ -122,20 +122,11 @@ def test_the_kernels_cell_object_sends_each_call_to_its_arm():
 
 
 # ---------------------------------------------------------------- several arms in one plan
-from pathlib import Path
-
-SRDF = (Path(__file__).parents[3] / "src/rua_cell/config/cell.srdf").read_text()
-
-
-def test_together_picks_the_pair_group():
-    cell = SimpleNamespace(ros=SimpleNamespace(srdf=SRDF), arms=dict.fromkeys(("orange", "black", "so101")))
-    assert C.Cell._group(cell, ["orange", "so101"]) == "orange_so101"
-    assert C.Cell._group(cell, ["so101", "orange"]) == "orange_so101"
-    assert C.Cell._group(cell, ["black", "orange"]) == "orange_black"
-    assert C.Cell._group(cell, ["orange", "black", "so101"]) == "cell"
-    for bad in (["orange"], ["orange", "orange"], ["orange", "purple"]):
-        with pytest.raises(HarnessError):
-            C.Cell._group(cell, bad)
+def test_together_takes_two_or_more_arms_of_the_cell():
+    cell = SimpleNamespace(arms=dict.fromkeys(("orange", "black", "so101")))
+    for bad in ({"orange": "home"}, {"orange": "home", "purple": "home"}):
+        with pytest.raises(HarnessError, match="two or more"):
+            C.Cell.plan_together(cell, bad)
 
 
 def test_a_goal_is_a_named_pose_joint_angles_or_a_tool_pose():

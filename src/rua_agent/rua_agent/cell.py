@@ -9,18 +9,27 @@ refused once another arm has moved, and one arm moves at a time.
 import itertools
 import math
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
 import yaml
-from moveit_msgs.msg import MoveItErrorCodes
-from sensor_msgs.msg import JointState
-
 from .harness import Harness, _err
 from .plan import Plan
+from .planner import Planner, cell_model
 from .ros_client import RosError
 from .rpc import HarnessError
+
+
+def cell_planner(cfg, urdf, workdir=None):
+    """One planner for the cell (`cfg`: cell.yaml), its model made from the robot model the cell runs (`urdf`: the bases as
+    calibrated) and each arm's own cuRobo model (planner.cell_model)."""
+    own = {a["prefix"]: (yaml.safe_load(Path(Harness._resolve_cfg(a["config"])).read_text()), Path(Harness._resolve_cfg(a["config"])).stem)
+           for a in cfg["arms"].values()}
+    d = cell_model(urdf, {p: c.get("curobo", name) for p, (c, name) in own.items()}, Path(workdir or Path.home() / ".rua") / "curobo" / "cell.urdf")
+    cs = {p: c for p, (c, _) in own.items()}
+    return Planner(d, {p + c["tcp_link"]: [p + l for l in c["touch_links"]] for p, c in cs.items()},
+                   table_links=[p + l for p, c in cs.items() for l in c.get("table_links") or [c.get("base_link", "base_link")]],
+                   ik_tol=(max(c.get("ik_tol_m", 0.003) for c in cs.values()), max(c.get("ik_tol_deg", 3.0) for c in cs.values())))
 
 
 class Cell:
@@ -30,7 +39,8 @@ class Cell:
         for name, a in cfg["arms"].items():   # each arm's base pose is read from the running robot model (Harness)
             first = next(iter(self.arms.values()), None)   # the first arm's harness makes what the others share
             self.arms[name] = Harness(a["config"], workdir=workdir, world=world, confirm=confirm, arm_name=name, prefix=a["prefix"], shared=first,
-                                      overrides={**(a.get("overrides") or {}), "cell_area": cfg.get("area")})
+                                      overrides={**(a.get("overrides") or {}), "cell_area": cfg.get("area")},
+                                      planner=lambda ros: cell_planner(cfg, ros.urdf, workdir))
         for h in self.arms.values():
             h.peers = list(self.arms.values())
         first = next(iter(self.arms.values()))
@@ -106,15 +116,6 @@ class Cell:
         return {"cancelled": n}
 
     # ------------------------------------------------------------------ several arms in one plan
-    def _group(self, arms):
-        """The planning group that is exactly these arms (the cell's SRDF has one per pair, and `cell` for all)."""
-        arms = list(arms)
-        if len(arms) < 2 or len(set(arms)) != len(arms) or not set(arms) <= set(self.arms):
-            raise HarnessError(f"plan_together takes goals for two or more different arms of {sorted(self.arms)}; for one arm use its own plan calls")
-        for g in ET.fromstring(self.ros.srdf).findall("group"):
-            if {s.get("name") for s in g.findall("group")} == set(arms) and not g.findall("joint") and not g.findall("chain"):
-                return g.get("name")
-        raise HarnessError(f"the robot model has no planning group for {arms} together")
 
     def _joint_goal(self, name, goal):
         """One arm's goal as joint angles (rad, every joint of the arm). A goal is a named pose, {"q": {joint: deg}} (joints not
@@ -145,28 +146,29 @@ class Cell:
 
     def plan_together(self, goals, speed=None):
         """One plan that moves several arms at once: `goals` {arm: goal}, a goal being a named pose, {"q": {joint: deg}} or a tool
-        pose {"pos", "pitch_deg", "yaw_deg"}. MoveIt checks the arms against each other along the whole motion. Planned in
+        pose {"pos", "pitch_deg", "yaw_deg"}. The planner checks the arms against each other along the whole motion. Planned in
         joint space (no straight tool lines); it is not reactive: if one arm falls behind, all stop. Run it with cell.execute."""
-        group = self._group(goals)
+        if len(goals) < 2 or not set(goals) <= set(self.arms):
+            raise HarnessError(f"plan_together takes goals for two or more different arms of {sorted(self.arms)}; for one arm use its own plan calls")
         hs = [self.arms[n] for n in goals]
         q = {}
         for n, g in goals.items():
             q.update(self._joint_goal(n, g))
-        code, traj = self.ros.plan_joints(group, q, min(h._speed(speed) for h in hs), time_s=5.0)
-        if code != MoveItErrorCodes.SUCCESS:
-            raise HarnessError(f"MoveIt could not plan {' and '.join(goals)} together: {_err(code)}. One goal may put an arm in another's way: "
-                               "check each goal alone with that arm's plan call, or move them one after the other.")
-        jt = traj.joint_trajectory
-        if len(jt.points) < 2:
+        now, joints = hs[0].q_now(), [j for h in hs for j in h.arm.joints]
+        if max(abs(q[j] - now[j]) for j in q) < 1e-3:
             raise HarnessError("the arms are already there: nothing to plan")
-        names, qs = list(jt.joint_names), np.array([p.positions for p in jt.points])
-        ts = np.array([p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in jt.points])
+        path, why = hs[0].planner.P.plan(now, {**now, **q}, joints)
+        if path is None:
+            raise HarnessError(f"could not plan {' and '.join(goals)} together: {why}. One goal may put an arm in another's way: "
+                               "check each goal alone with that arm's plan call, or move them one after the other.")
+        traj = hs[0]._time_path(path, min(h._speed(speed) for h in hs), joints=joints)
+        names, qs, ts = joints, np.array([x[1] for x in traj["points"]]), np.array([x[0] for x in traj["points"]])
         pid, kind = f"t{next(self._ids)}", "together: " + ", ".join(goals)
         parts = [Plan(pid, kind, names, qs, ts, [h.arm.pose(dict(zip(names, x))) for x in qs], h.cfg["workspace"], h.cfg["max_tcp_speed"],
                       h.scene_version, traj, to_box=h.T_bw) for h in hs]   # each arm's tool against its own box and speed cap
         p = parts[0]
         p.issues = [{**i, "message": f"{h.name}: {i['message']}"} for h, part in zip(hs, parts) for i in part.issues]
-        p.ok, p.arms, p.group = all(part.ok for part in parts), list(goals), group
+        p.ok, p.arms = all(part.ok for part in parts), list(goals)
         now = hs[0].q_now()
         p.others = {j: now[j] for h in self.arms.values() if h not in hs for j in h.arm.joints}
         self.plans[pid] = p
@@ -189,7 +191,7 @@ class Cell:
         if why:
             raise HarnessError(why)
         for t, x in p.waypoints():   # against the scene as it is now
-            ok, contacts = self.ros.state_valid(p.group, JointState(name=p.names, position=[float(v) for v in x]))
+            ok, contacts = hs[0].planner.P.valid({**q, **dict(zip(p.names, map(float, x)))})
             if not ok:
                 raise HarnessError(f"plan {p.id} now collides at t={t:.2f}s: {contacts[:3]}. Plan again.")
         hs[0]._ask(f"execute {p.id}: {p.kind}, {p.duration} s")
@@ -206,7 +208,7 @@ class Cell:
         for h in hs:
             h._record("execute", p.id, p.kind)
             h._perceive()
-        if code != MoveItErrorCodes.SUCCESS:
+        if code != 0:
             raise HarnessError(f"execution ended with {_err(code)} (stopped, or a controller fell behind: then every arm in the plan stops). Call observe() on each.")
         return {"done": True, "tcp": {h.name: h.arm.pose(h.q_now())[:3, 3].round(4).tolist() for h in hs}}
 
