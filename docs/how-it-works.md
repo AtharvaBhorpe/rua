@@ -28,7 +28,18 @@ object's height against the table beside it, because stereo depth on a plain tab
 to a centimetre while the outline in the colour picture is good to a few millimetres. The store is
 mirrored into MoveIt's planning scene, and the harness looks before and after every motion.
 
-Code: `rua_agent/scene.py`, `perception/boxes.py`.
+The model is one module that owns its state: the objects, the one in the jaws, the ones the gripper
+may touch, and what MoveIt has been sent. Everything that changes it is a method (a look, an agent's
+object, forget, attach, carry, detach), and what MoveIt's copy lacks is a question it answers with
+plain data, `changes()`: the ids to take out and the objects to add or replace, each reported once,
+and an object again only when it has moved 4 mm or turned 4 degrees. Sending that to MoveIt is a
+short step in the harness. So the rules (forgetting, what a released object stands on, when MoveIt
+needs an update) are tested without ROS. The practice world drops boxes by the same "stands on"
+rule.
+
+Code: `rua_agent/scene_model.py` (the model), `rua_agent/scene.py` (the agent's calls and the step
+that sends to MoveIt), `perception/boxes.py` (boxes from the camera); tests in
+`test/test_scene_model.py`.
 
 ## 3. Where is the camera? Calibration from a tag on the gripper
 

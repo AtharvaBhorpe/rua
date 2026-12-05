@@ -57,14 +57,14 @@ class AssistMixin:
         """Grasp proposals for an object, best first: {"best", "feasible", "candidates", "message"}. Each has the tool
         pose at the grasp (`pos`, `quat`), the `hover` point before it, `open` (percent) for the jaws, `pitch`, `yaw_deg`,
         `width` of the side the jaws close across, `ok` and `notes`. Draw one before using it: annotate(grasp=g, zoom=True)."""
-        o = self._obj(ref)
+        o = self.scene.obj(ref)
         jaw_max = self.cfg["gripper"]["jaw_max_m"]
         l, w, h = (float(v) for v in o.size)
         yaw, tz = math.radians(o.yaw_deg), self.cfg["table_z"]
         spans = [(w, np.array([-math.sin(yaw), math.cos(yaw), 0.0]), "across the short side"), (l, np.array([math.cos(yaw), math.sin(yaw), 0.0]), "across the long side")]
         z = max(o.bottom_z + float(np.clip(h * 0.5, 0.012, h - 0.008 if h > 0.025 else h * 0.6)), tz + 0.014, self.cfg["workspace"]["z"][0])
         seed = {j: v for j, v in self.q_now().items() if j in self.arm.joints}
-        touching = o.id in self._touch
+        touching = o.id in self.scene.touch
         if not touching:  # the jaws go around the object: let them, for the checks only
             self.ros.set_allowed(o.id, self.cfg["touch_links"], True)
         cands = []
@@ -137,8 +137,8 @@ class AssistMixin:
         for axis, col, name in (([0.1, 0, 0], R.RED, "x 10cm"), ([0, 0.1, 0], R.GREEN, "y")):
             d.path([[0, 0, tz], np.array(axis) + [0, 0, tz]], col, 2)
             d.point(np.array(axis) + [0, 0, tz], col, name, 2)
-        held = self.held and self.held["id"]
-        for o in (self.tracker.all() if objects is True else [self._obj(x) for x in objects or ()]):
+        held = self.scene.held and self.scene.held["id"]
+        for o in (self.scene.all() if objects is True else [self.scene.obj(x) for x in objects or ()]):
             col = R.ORANGE if o.id == held else R.YELLOW if o.source == "agent" else R.GREEN
             d.box(o.corners(), col, f"{o.id} {o.label.split(' ·')[0]} {o.size[2] * 1000:.0f}mm" + ("" if o.state == "visible" else f" ({o.state})"))
         for p in points:
@@ -168,7 +168,7 @@ class AssistMixin:
         d.gripper(Tn, self._pct(q.get("gripper", 0.0)) / 100 * jaw_max, R.WHITE, "now")
         img = d.img
         if zoom is not None and zoom is not False:
-            at = focus if zoom is True else self._obj(zoom).center if isinstance(zoom, (str, dict)) else np.asarray(zoom, float)
+            at = focus if zoom is True else self.scene.obj(zoom).center if isinstance(zoom, (str, dict)) else np.asarray(zoom, float)
             if at is None:
                 raise HarnessError("zoom=True needs a plan or a grasp to zoom on; or give an object id or [x, y, z]")
             img = R.closeup(img, d.px([at])[0][0])

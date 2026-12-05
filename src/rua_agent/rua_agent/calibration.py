@@ -109,7 +109,7 @@ class CalibMixin:
         With an overhead camera, that one watches the marker, and the scene camera is placed from the board at the end."""
         name = "overhead" if "overhead" in self.cams else "scene"
         src, scene = self._cam(name, posed=False), self._cam("scene", posed=False)
-        if self.held:
+        if self.scene.held:
             raise HarnessError("open the gripper and detach() first")
         c, board, model = self._cal(), self._board(), src.model
         if name == "overhead" and not board:
@@ -192,7 +192,7 @@ class CalibMixin:
             except HarnessError as e:
                 report["scene_camera"] = f"NOT placed, no perception yet: {e} Then run relocalize_camera()"
             return report
-        self.tracker = P.Tracker()  # what the old calibration put on the table is not to be trusted
+        self.scene.clear()  # what the old calibration put on the table is not to be trusted
         self._perceive()
         self._bump()
         return report
@@ -229,7 +229,7 @@ class CalibMixin:
         moved = None if cam.T is None else round(float(np.linalg.norm(T[:3, 3] - cam.T[:3, 3])) * 1000, 1)
         cam.T = T
         self._save("scene_camera", {"T_base_cam": T, "relocalized": True})
-        self.tracker = P.Tracker()
+        self.scene.clear()
         self._perceive()
         self._bump()
         return {"moved_mm": moved, "check": self.check_calibration()}
