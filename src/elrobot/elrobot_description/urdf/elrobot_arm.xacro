@@ -438,7 +438,7 @@
     <parent link="${prefix}ST3215_2_v1_1"/>
     <child link="${prefix}Joint_02_1"/>
     <axis xyz="-0.999962 -7.6e-05 0.008726"/>
-    <limit upper="1.6122" lower="-1.6122" effort="2.94" velocity="4.71"/>
+    <limit upper="1.6122" lower="-1.65" effort="2.94" velocity="4.71"/>
   </joint>
   <joint name="${prefix}Rigid 7" type="fixed">
     <origin xyz="0.019863 -0.000487 0.055827" rpy="0 0 0"/>

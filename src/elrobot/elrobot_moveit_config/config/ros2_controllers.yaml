@@ -27,7 +27,7 @@ arm_controller:
       joint_4: {trajectory: 0.3}
       joint_5: {trajectory: 0.3}
       joint_6: {trajectory: 0.3}
-      joint_7: {trajectory: 0.3}
+      joint_7: {trajectory: 0.6}   # the wrist roll lags under the gripper's weight on both ElRobots (5 Dec): 0.3 aborted the black's calibration
 
 gripper_controller:
   ros__parameters:

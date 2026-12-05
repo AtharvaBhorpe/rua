@@ -404,7 +404,7 @@ class SceneMixin:
         self._bump()
         return self._json(o)
 
-    def view(self, path=None, cam="scene"):
+    def view(self, cam="scene", path=None):
         """The camera picture with the model drawn on it: annotate() with nothing extra. Returns a PNG path (show() it)."""
         return self.annotate(cam, path=path)
 

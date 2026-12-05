@@ -201,3 +201,14 @@ within what two or three trials change; not investigated.
 | SO-101 to black | the cube set down at `handover`'s spot (2.8 cm inside both reaches); the black's pick not done |
 
 Not measured: a repeated handover (a success rate), anything with the cameras as they stand now.
+
+### Real arms: calibration after the move to the short side (5 Dec, 22:45 to 23:30)
+
+| Arm | Watching camera | Fit | Views | Joint offsets (deg) | Table tilt | Check |
+|---|---|---|---|---|---|---|
+| SO-101 | KD overhead | 3.68 px | 24 (44 poses) | lift 2.99, elbow -1.84, wrist 0.42 | 0.99 deg | jaws drawn on the real jaws (by eye) |
+| Orange | UGREEN | 6.24 px (7.5 and 6.3 refused at the 6 px limit) | 32 (42 poses) | 1.35, 4.80, -1.28, -3.25, -0.18 | 0.34 deg | tag on the D435: 1.8 px, 0.6 mm |
+| Black | UGREEN | 4.29 px | 32 | 4.40, 1.99, -0.44, -3.57, 2.37 | 2.07 deg | D435 from its tag 35 mm / 2.3 deg from the board's: placed from the board instead |
+
+Board after the black's fall, through the UGREEN: 1.0 mm (black) and 2.7 mm (orange) from the saved placements. D435
+placed from the board for both ElRobots: 12 looks of 10 markers, 0.21 px. Not measured: `check_calibration`, a pick.

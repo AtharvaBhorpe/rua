@@ -222,7 +222,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/linux-64/libpython-3.12.16-ha57cdbe_0_cpython.conda
       - conda: https://prefix.dev/conda-forge/linux-64/libraqm-0.11.0-h6406941_0.conda
       - conda: https://prefix.dev/conda-forge/linux-64/libraw-0.22.3-hab3bfc1_0.conda
-      - conda: https://prefix.dev/conda-forge/linux-64/librealsense-2.58.3-cpu_py313_hfafb1d9_2.conda
+      - conda: https://prefix.dev/conda-forge/linux-64/librealsense-2.58.3-cpu_py312_h2c5e82c_2.conda
       - conda: https://prefix.dev/conda-forge/linux-64/librsvg-2.62.4-ha427ee3_0.conda
       - conda: https://prefix.dev/conda-forge/linux-64/libsanitizer-15.3.0-h54950a5_7.conda
       - conda: https://prefix.dev/conda-forge/linux-64/libsdformat14-14.8.0-py312h955cec7_6.conda
@@ -294,6 +294,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/linux-64/pybullet-3.25-np2py312h403d57f_6.conda
       - conda: https://prefix.dev/conda-forge/linux-64/pyqt-5.15.11-py312h82c0db2_2.conda
       - conda: https://prefix.dev/conda-forge/linux-64/pyqt5-sip-12.17.0-py312h1289d80_2.conda
+      - conda: https://prefix.dev/conda-forge/linux-64/pyrealsense2-2.58.3-cpu_py312_hbda876a_2.conda
       - conda: https://prefix.dev/conda-forge/linux-64/python-3.12.16-h5f976f7_0_cpython.conda
       - conda: https://prefix.dev/conda-forge/linux-64/python-orocos-kdl-1.5.4-py312ha6a3dbb_1.conda
       - conda: https://prefix.dev/conda-forge/linux-64/pyyaml-6.0.3-py312h8b7ec3f_4.conda
@@ -4470,24 +4471,24 @@ packages:
     - libraw >=0.22.3,<0.23.0a0
   size: 750787
   timestamp: 1793041625190
-- conda: https://prefix.dev/conda-forge/linux-64/librealsense-2.58.3-cpu_py313_hfafb1d9_2.conda
-  sha256: c5dd0c7c034bf43bd2ae09f32a423b89801cedbaf1bb35467c8a537de4024a11
-  md5: a508a9e292f24b7698ef6fccd31d096f
+- conda: https://prefix.dev/conda-forge/linux-64/librealsense-2.58.3-cpu_py312_h2c5e82c_2.conda
+  sha256: 0df06b27f0ee51f4ad556a4c1e974bde7afa5046b7cf99ebb9e3b8347c4372c4
+  md5: 5ecf1d8e809e7ecf0d410d3505582ffc
   depends:
   - __glibc >=2.17,<3.0.a0
   - libgcc >=15
   - libstdcxx >=15
+  - libudev1 >=257.13
   - pybind11-abi ==12
   - libusb >=1.0.30,<2.0a0
-  - libudev1 >=257.13
   license: Apache-2.0
   license_family: APACHE
   purls: []
   run_exports:
     weak:
     - librealsense >=2.58.3,<2.59.0a0
-  size: 8238717
-  timestamp: 1795023635402
+  size: 8238511
+  timestamp: 1795023616631
 - conda: https://prefix.dev/conda-forge/linux-64/librsvg-2.62.4-ha427ee3_0.conda
   sha256: b8036adad17ceddcef416790131492fd236d34c64a0b2754934903087fa84279
   md5: f9bda2728debbde4c641bd1af103c623
@@ -5681,6 +5682,20 @@ packages:
   run_exports: {}
   size: 85800
   timestamp: 1759495565076
+- conda: https://prefix.dev/conda-forge/linux-64/pyrealsense2-2.58.3-cpu_py312_hbda876a_2.conda
+  sha256: efc10f3dc75038d7008f960942ff7173faee88c5d19234e83ce878e93a939fb7
+  md5: b60e59542239dedcf6d87167b8b6c4e4
+  depends:
+  - python
+  - librealsense ==2.58.3 cpu_py312_h2c5e82c_2
+  - numpy >=1.25,<3
+  - python_abi 3.12.* *_cp312
+  license: Apache-2.0
+  license_family: APACHE
+  purls: []
+  run_exports: {}
+  size: 16188
+  timestamp: 1795023616631
 - conda: https://prefix.dev/conda-forge/linux-64/python-3.12.16-h5f976f7_0_cpython.conda
   sha256: a40188b47c3995bc42a33820be4d780af5c11cc295409413fb925549f0abfe92
   md5: bef9f5422e5246840497b4ae3d968001

@@ -1437,6 +1437,56 @@ Not benchmarked (`scripts/bench.py` needs the practice world).
 ![placed, from above](images/orange_pink2_placed_overhead.jpg)
 ![placed, the D435](images/orange_pink2_placed_scene.jpg)
 
+## 5 December, 22:30: the cell on the short side of the table, calibrated again
+
+**The layout.** The operator moved the cell to the table's short side: the SO-101 in the middle of the short edge, an
+ElRobot on each long edge next to it, so the arms share more table for collaborative tasks. `cell_bases.py` agrees:
+the SO-101 at (0.00, -0.27) m facing along the table, the orange at (-0.41, 0.00) and the black at (0.37, 0.01) facing
+each other, 0.78 m apart, each about 0.49 m from the SO-101.
+
+![Every camera after the move](images/recal_all_cameras.jpg)
+
+**Cameras.** All seven opened in one tiled window (V4L2 by USB port, the RealSenses on their colour node with YUYV) and
+the operator named each. Every USB port had changed (`1.3.2.x` to `2.1.x`, PCI `67:00.4` to `67:00.0`):
+`config/cell/cameras.yaml` and the `so101-camera-overhead` task updated. `pyrealsense2` added (2.58.3, matching the
+driver's librealsense); it sees both RealSenses, both still at USB 2.1.
+
+**Calibration** (single-arm stacks on ROS domain 12, one arm at a time, wrist cameras left out with a copy of the config
+without its `wrist:` line). Results in benchmarks.md. The wrist cameras' poses are in the arm's own frame, so the move
+does not change them: not redone.
+
+- The SO-101 first: 3.68 px through the KD overhead.
+- The orange through the UGREEN: 7.5 px, then 6.3 px with 40 poses, both refused at the 6 px limit. Taken at 7 px:
+  6.24 px, and the tag lands 1.8 px (0.6 mm) from the model on the D435. The UGREEN's error is the lens at the edge
+  of its picture, where the orange stands; the D435, which the picks use, agrees.
+- The black: three failures before it ran. (1) Folded at rest, its model is in self-collision (`Joint_02` against
+  `Joint_05`/`Joint_06`): the operator lifted it by hand with torque off and held it while the stack started.
+  (2) `joint_2` rests on its hard stop at -1.6122 rad, exactly the URDF limit, and MoveIt refused the start state
+  (out by 0.01 mrad). (3) The wrist roll (`joint_7`) fell 0.30 rad behind and the stall watchdog aborted. At the
+  operator's call both limits were widened: `joint_2` lower limit -1.65 (the hard stop is the real limit), the
+  `joint_7` watchdog 0.6 rad (both ElRobots' wrist rolls sag under the gripper). Then 4.29 px over 32 views, base tilted
+  2.07 deg (open item 6 again). Its D435 placement from its own tag was 35 mm and 2.3 deg from the board's: the D435 was
+  placed from the board for both ElRobots (`place_cam.py`, 0.21 px). The black's model and the board disagree by about
+  3 cm somewhere: expect its picks to be the least accurate.
+
+![SO-101 after calibration, KD overhead](images/recal_so101_kd_after.jpg)
+![Orange after calibration, UGREEN](images/recal_orange_ugreen_after.jpg)
+
+**Fixed on the way:** `ep.view(cam)` took the camera as its second argument, against the agent guide and `annotate`:
+`ep.view("overhead")` wrote a file named "overhead" and OpenCV refused it. Arguments swapped (no caller passed `path`).
+`rua py` stops waiting after 300 s (`--timeout`): a 40-pose calibration outlives it, but the server carries on and
+saves.
+
+**Mistake: the black dropped again.** After its calibration I sent it to rest and stopped its stack in the same
+command. The plan to rest failed and the stop went ahead: torque off, the arm fell from its last calibration pose
+onto the board. Correction: stop an arm only after observe() shows it at rest; never chain the stop after the move.
+The board did not move (above). Damage: the operator to check.
+
+![The black after the drop](images/recal_black_dropped.jpg)
+
+**Not done:** `check_calibration` on each arm, a pick in the new layout, the cell stack started on the new
+`bases.yaml`, the KD overhead and D435F placement checked from the board in the cell.
+
 ## Open items
 
 1. ~~The D435 is not placed~~: placed again on 5 Dec, 16:40 (both cameras). Check the jaws drawn on the pictures.

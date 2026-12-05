@@ -72,6 +72,7 @@ matplotlib-base = "*"
 py-opencv = "<4.14"     # perception (box fitting) and the practice world; lerobot 0.6.1 needs <4.14
 pyyaml = "*"
 ros-jazzy-topic-based-ros2-control = ">=0.3.0,<0.4"
+pyrealsense2 = ">=2.58.3,<3"
 
 [pypi-dependencies]
 lerobot = { version = "==0.6.1", extras = ["feetech"] }   # servo calibration (both arms)
@@ -145,7 +146,7 @@ so101-camera-scene = "bash -c 'source install/setup.bash && ros2 launch so_arm10
 so101-camera-d435f = "bash -c 'source install/setup.bash && ros2 launch realsense2_camera rs_launch.py camera_namespace:=camera camera_name:=camera serial_no:=_327122077416 rgb_camera.color_profile:=640x480x15 depth_module.depth_profile:=640x480x15 align_depth.enable:=true tf_prefix:=d435_'"   # the D435f above the centre board (USB 2: 640x480 at 15 fps)
 cell-camera-d435 = "bash -c 'source install/setup.bash && ros2 launch realsense2_camera rs_launch.py camera_namespace:=camera camera_name:=camera serial_no:=_233522073120 rgb_camera.color_profile:=640x480x15 depth_module.depth_profile:=640x480x15 align_depth.enable:=true tf_prefix:=d435_'"   # the D435 in the cell. Place it from the board at 1280x720 (both RealSenses share a USB 2 bus: one at a time at that size)
 cell-camera-d435f = "bash -c 'source install/setup.bash && ros2 launch realsense2_camera rs_launch.py camera_namespace:=d435f camera_name:=camera serial_no:=_327122077416 rgb_camera.color_profile:=640x480x15 depth_module.depth_profile:=640x480x15 align_depth.enable:=true tf_prefix:=d435_'"   # the D435f above the centre board (USB 2: 640x480 at 15 fps)   # the D435f under its own name, for the cell (one ROS domain for every camera)
-so101-camera-overhead = "bash -c 'source install/setup.bash; exec ros2 run usb_cam usb_cam_node_exe --ros-args -r __ns:=/so101_overhead_kd -r __node:=usb_cam -p video_device:=$(readlink -f /dev/v4l/by-path/pci-0000:67:00.4-usb-0:1.3.1.2:1.0-video-index0) -p image_width:=1920 -p image_height:=1080 -p framerate:=10.0 -p pixel_format:=mjpeg2rgb -p io_method:=mmap -p camera_name:=so101_overhead_kd -p camera_info_url:=file://$PWD/config/so101/kd_overhead_camera_calibration.yaml'"   # the wide-angle KD-USB webcam behind the SO-101; by USB port: the two KD-USB cameras report the same serial
+so101-camera-overhead = "bash -c 'source install/setup.bash; exec ros2 run usb_cam usb_cam_node_exe --ros-args -r __ns:=/so101_overhead_kd -r __node:=usb_cam -p video_device:=$(readlink -f /dev/v4l/by-path/pci-0000:67:00.0-usb-0:2.1.2.4.1:1.0-video-index0) -p image_width:=1920 -p image_height:=1080 -p framerate:=10.0 -p pixel_format:=mjpeg2rgb -p io_method:=mmap -p camera_name:=so101_overhead_kd -p camera_info_url:=file://$PWD/config/so101/kd_overhead_camera_calibration.yaml'"   # the wide-angle KD-USB webcam behind the SO-101; by USB port: the two KD-USB cameras report the same serial
 so101-camera-wrist = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_cameras gripper_camera.launch.py'"
 
 # --- depth camera for the planning scene (edit src/rua_agent/config/camera_extrinsics.yaml first)
