@@ -72,7 +72,7 @@ def run(hz: float = 8.0, perceive: bool = True, memory: str = "2GB"):
     import rerun.blueprint as rrb
 
     from .perception.markers import detect
-    from .rpc import Remote
+    from .rpc import HarnessError, Remote
 
     cv2.setNumThreads(1)  # looking for tags twice a second needs no more
     rr.init("rua", recording_id="rua", spawn=False)  # one recording: a restart of this viewer or of the server carries on in the same window
@@ -108,6 +108,10 @@ def run(hz: float = 8.0, perceive: bool = True, memory: str = "2GB"):
             except (ConnectionError, EOFError, OSError):
                 print("the harness server has gone", flush=True)
                 break
+            except HarnessError as e:   # the server is up but could not answer (MoveIt restarting, a camera gone): try again, the window stays live
+                print(f"the server could not answer: {str(e).splitlines()[0][:200]}", flush=True)
+                time.sleep(1.0)
+                continue
             rr.set_time("time", timestamp=time.time())
             for j in tree.joints():
                 a = v["q"][j.mimic.joint] * j.mimic.multiplier + j.mimic.offset if j.mimic and j.mimic.joint in v["q"] else v["q"].get(j.name)
