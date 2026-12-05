@@ -6,6 +6,7 @@ import numpy as np
 
 from rua_agent.perception import boxes as P
 from rua_agent.perception.camera import height_map
+from rua_agent.scene_model import SceneModel
 from rua_agent.simworld import SimWorld
 
 WS = ((0.03, 0.45), (-0.35, 0.35))
@@ -25,7 +26,7 @@ def look(w, tracker=None, masks=(), use_depth=True):
     hm = height_map(w.depth(), w.model, T) if use_depth else None
     dets, _ = P.perceive(w.rgb(), w.model, T, 0.0, w.capsules, WS, height_map=hm, masks=masks)
     if tracker is not None:
-        tracker.update(dets, None)
+        tracker.update(dets)
     return dets
 
 
@@ -58,7 +59,7 @@ def test_grey_needs_depth_or_a_mask():
 
 
 def test_ids_persist_and_still_boxes_settle():
-    w, t = world(), P.Tracker()
+    w, t = world(), SceneModel()
     look(w, t)
     ids = {o.id: o.center.copy() for o in t.all()}
     spread = {i: [] for i in ids}

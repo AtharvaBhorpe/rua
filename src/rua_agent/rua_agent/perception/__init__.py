@@ -1,1 +1,1 @@
-"""Perception: boxes on the table from a calibrated camera, and the tracker that keeps their ids."""
+"""Perception: boxes on the table from a calibrated camera. The scene model (scene_model.py) keeps their ids."""

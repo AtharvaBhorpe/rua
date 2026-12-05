@@ -8,3 +8,6 @@
   encoder angle + offset.
 - **True pose**: where a link really is, from the true angles. Every tool pose the harness takes,
   reports or draws is a true pose.
+- **Scene model** (`rua_agent/scene_model.py`): what the harness believes is on the table, the
+  object in the jaws and what MoveIt has been sent. It answers what MoveIt's copy lacks
+  (`changes()`); the harness sends that.

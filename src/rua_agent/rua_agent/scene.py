@@ -6,6 +6,9 @@ replaces those). Each has an id that stays with it while it is pushed, picked, c
 down. The model is mirrored into MoveIt's planning scene as collision objects, so every plan is
 checked against it, and the object in the jaws is attached to the gripper.
 
+The model's state and rules are scene_model.py; this file is the agent's calls, the cameras and the
+adapter that sends the model's changes to MoveIt.
+
 Calls follow so101-amp (objects, reperceive, segment, define_object, forget_object), which follows
 Apple's AMP1.
 """
@@ -27,22 +30,15 @@ from .perception.boxes import Obj
 from .cameras import Camera
 from .perception.camera import height_map
 from .rpc import HarnessError
+from .scene_model import SceneModel
 
 PROTECTED = {"table"}
-MOVED_M, MOVED_DEG = 0.004, 4.0  # MoveIt's copy of an object is replaced when the model's has changed by this much
-
-
-def _wrap90(a):
-    return (a + 90.0) % 180.0 - 90.0
 
 
 class SceneMixin:
     # ------------------------------------------------------------------ setup
     def _init_scene(self, world=None):
-        self.tracker = P.Tracker()
-        self.held = None
-        self._mirrored = {}  # id -> (centre, size, yaw, shape) as MoveIt has it
-        self._touch = set()
+        self.scene = SceneModel()
         self._grasp = None  # the newest grasp proposal, for the viewer
         self._looked_t = 0.0
         self.world, self.cams = None, {}  # name -> Camera: 'scene' (perception), 'overhead' (watches the gripper marker while calibrating), 'wrist'
@@ -139,10 +135,8 @@ class SceneMixin:
         q = self.q_now()
         T, caps = self.arm.pose(q), self.capsules(q)
         g0, g1 = caps[-1][0], caps[-1][1]
-        objs = {o.id: o for o in self.tracker.all()}
-        held_o = objs.get(self.held["id"]) if self.held else None
-        if held_o is not None:
-            self._carry(held_o, T)
+        objs = {o.id: o for o in self.scene.all()}
+        held_o = self.scene.carry(T)
         stacked = [{"xy": o.center[:2].copy(), "colour": P.colour_name(np.array(o.color[::-1])), "z": objs[o.on].top_z, "r": 0.03}
                    for o in objs.values() if o.on in objs and o.state != "held"]
         ws = self.cfg["workspace"]
@@ -166,26 +160,15 @@ class SceneMixin:
             reach = max(held_o.size[:2]) / 2 + 0.03
             dets = [d for d in dets if not (P.colour_name(np.array(d.color[::-1])) == same and geom.seg_dist_xy(d.center[:2], T[:2, 3], far[:2]) < reach)]
             blockers |= cv2.dilate(P.box_mask(m, Tcb, held_o, img.shape).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
-        now = time.time()
-        for o in self.tracker.objects.values():  # not seeing what the camera cannot see is no reason to forget it
-            if (held_o is None or o.id != held_o.id) and P.hidden_fraction(m, Tcb, o, blockers) > 0.3:
-                o.seen_t = now
-        self.tracker.update(dets, held_o.id if held_o is not None else None, now=now)
-        for o in self.tracker.objects.values():
-            if o.state == "hidden" and not o.note:
-                o.note = "not seen in the last look: kept where it was last measured"
-        self.tracker.notes = notes
+        self.scene.update(dets, unseen=lambda o: P.hidden_fraction(m, Tcb, o, blockers) > 0.3)
+        self.scene.notes = notes
         self._looked_t = time.time()
         self._mirror()
 
-    def _carry(self, o: Obj, T_tcp):
-        T = T_tcp @ np.array(self.held["T_rel"])
-        o.center, o.bottom_z = T[:3, 3].copy(), float(T[2, 3] - o.size[2] / 2)
-        o.yaw_deg, o.state = _wrap90(math.degrees(math.atan2(T[1, 0], T[0, 0]))), "held"
-
     # ------------------------------------------------------------------ MoveIt's copy
-    def _co(self, o: Obj, op=CollisionObject.ADD):
-        co = CollisionObject(id=o.id, operation=op)
+    def _co(self, o, op=CollisionObject.ADD):
+        """`o`: an object to add, or with op REMOVE the id of one to take out."""
+        co = CollisionObject(id=o if op == CollisionObject.REMOVE else o.id, operation=op)
         co.header.frame_id = self.arm.frame
         if op == CollisionObject.REMOVE:
             return co
@@ -202,47 +185,30 @@ class SceneMixin:
                                    orientation=Quaternion(x=qx, y=qy, z=qz, w=qw))]
         return co
 
-    def _mirror(self) -> bool:
-        """Bring MoveIt's collision objects in line with the model. True if anything changed."""
-        want = {o.id: o for o in self.tracker.all() if not (self.held and self.held["id"] == o.id)}
-        cos = [self._co(Obj(i, "", (0, 0, 0), np.zeros(3), np.ones(3), 0.0, 0.0), CollisionObject.REMOVE) for i in self._mirrored if i not in want]
-        for i in [i for i in self._mirrored if i not in want]:
-            del self._mirrored[i]
-            self._touch.discard(i)
-        for i, o in want.items():
-            sig = (np.array([o.center[0], o.center[1], o.bottom_z]), np.array(o.size, float), float(o.yaw_deg), o.shape)
-            old = self._mirrored.get(i)
-            if old is None or np.abs(sig[0] - old[0]).max() > MOVED_M or np.abs(sig[1] - old[1]).max() > MOVED_M or abs(_wrap90(sig[2] - old[2])) > MOVED_DEG or sig[3] != old[3]:
-                cos.append(self._co(o))
-                self._mirrored[i] = sig
+    def _mirror(self):
+        """Send MoveIt what the scene model says its copy lacks."""
+        gone, changed = self.scene.changes()
+        cos = [self._co(i, CollisionObject.REMOVE) for i in gone] + [self._co(o) for o in changed]
         if cos:
             self.ros.apply_scene(PlanningScene(world=PlanningSceneWorld(collision_objects=cos)))
-        return bool(cos)
 
     def _bump(self):
         self.scene_version += 1
 
     # ------------------------------------------------------------------ the agent's calls
     def _json(self, o: Obj) -> dict:
-        return {**o.to_json(), "touch_allowed": o.id in self._touch}
+        return {**o.to_json(), "touch_allowed": o.id in self.scene.touch}
 
     def objects(self) -> list:
         """The scene model: every object with id, label, color, obb {center, size, yaw_deg}, aabb, top, state
         (visible | hidden | held), source (perception | agent), note."""
-        return [self._json(o) for o in self.tracker.all()]
+        return [self._json(o) for o in self.scene.all()]
 
     def reperceive(self) -> list:
         """Look again now and return objects(). (The harness also looks before and after every motion.)"""
         self._cam("scene")
         self._perceive()
         return self.objects()
-
-    def _obj(self, ref) -> Obj:
-        oid = ref["id"] if isinstance(ref, dict) else str(ref)
-        o = self.tracker.get(oid)
-        if o is None:
-            raise HarnessError(f"unknown object {oid!r}: call objects() and find it again by position, size or colour ({[x.id for x in self.tracker.all()]})")
-        return o
 
     def segment(self, cam, u, v, color_tol=None, label=None) -> dict:
         """One object from a pixel of the camera picture (SAM 3 mask when the setup has it, else colour flood-fill),
@@ -263,11 +229,10 @@ class SceneMixin:
             raise HarnessError("could not fit a box standing on the table to that region")
         col = np.median(img[mask], axis=0)
         l, w = fit["size"]
-        o = Obj(self.tracker.new_id(), label or f"{P.colour_name(col)} · {l * 100:.0f}x{w * 100:.0f}x{fit['height'] * 100:.0f} cm (segmented)",
+        o = Obj(self.scene.new_id(), label or f"{P.colour_name(col)} · {l * 100:.0f}x{w * 100:.0f}x{fit['height'] * 100:.0f} cm (segmented)",
                 tuple(int(x) for x in col[::-1]), np.array([*fit["center"], tz + fit["height"] / 2]), np.array([l, w, fit["height"]]),
                 float(fit["yaw"]), tz, source="agent", n_px=int(mask.sum()))
-        self._drop_perceived_under(o)
-        self.tracker.agent[o.id] = o
+        self.scene.add(o)
         self._mirror()
         self._bump()
         return self._json(o)
@@ -289,51 +254,38 @@ class SceneMixin:
             raise HarnessError("give obb={'center', 'size', 'yaw_deg'} or aabb=[[lo], [hi]]")
         if len(s) != 3 or np.any(s <= 0):
             raise HarnessError("size must be three positive numbers (metres)")
-        if id is not None and (id in PROTECTED or self.tracker.get(str(id)) is not None):
+        if id is not None and (id in PROTECTED or self.scene.get(str(id)) is not None):
             raise HarnessError(f"the id {id!r} is taken")
         for r in replace:
             self.forget_object(r)
-        o = Obj(str(id) if id is not None else self.tracker.new_id(), label or f"defined · {s[0] * 100:.0f}x{s[1] * 100:.0f}x{s[2] * 100:.0f} cm",
+        o = Obj(str(id) if id is not None else self.scene.new_id(), label or f"defined · {s[0] * 100:.0f}x{s[1] * 100:.0f}x{s[2] * 100:.0f} cm",
                 tuple(color or (200, 200, 200)), c.copy(), s, yaw, float(c[2] - s[2] / 2), source="agent", kind=kind or "object", shape=shape)
-        self._drop_perceived_under(o)
-        self.tracker.agent[o.id] = o
+        self.scene.add(o)
         self._mirror()
         self._bump()
         return self._json(o)
 
-    def _drop_perceived_under(self, a: Obj):
-        """The agent's box stands for what perception had at that place."""
-        for o in list(self.tracker.objects.values()):
-            if np.hypot(*(o.center[:2] - a.center[:2])) < max(a.size[:2]) * 0.6 and abs(o.top_z - a.top_z) < 0.015 and not (self.held and self.held["id"] == o.id):
-                del self.tracker.objects[o.id]
-
     def forget_object(self, ref) -> dict:
         """Take an object out of the model (a phantom, or one you are about to define better). Perception will
         not add it again at that place."""
-        o = self._obj(ref)
-        if self.held and self.held["id"] == o.id:
-            raise HarnessError(f"'{o.id}' is in the jaws: open the gripper and detach() first")
-        self.tracker.objects.pop(o.id, None)
-        self.tracker.agent.pop(o.id, None)
-        if o.source == "perception":
-            self.tracker.forgotten.append((o.center[:2].copy(), max(0.015, max(o.size[:2]) * 0.6)))
+        self.scene.forget(ref)
         self._mirror()
         self._bump()
         return {"ok": True}
 
     def allow_touch(self, ref, allowed=True):
         """Let the gripper touch an object (needed to reach around the one you are about to grasp)."""
-        o = self._obj(ref)
+        o = self.scene.obj(ref)
         self.ros.set_allowed(o.id, self.cfg["touch_links"], bool(allowed))
-        (self._touch.add if allowed else self._touch.discard)(o.id)
+        self.scene.allow_touch(o.id, bool(allowed))
         self._bump()
         return True
 
     def attach(self, ref):
         """Fix an object to the gripper: MoveIt then carries it along and checks it against the scene."""
-        o = self._obj(ref)
-        if self.held:
-            raise HarnessError(f"already holding '{self.held['id']}'")
+        o = self.scene.obj(ref)
+        if self.scene.held:
+            raise HarnessError(f"already holding '{self.scene.held['id']}'")
         T_tcp = self.arm.pose(self.q_now())
         T_obj = geom.make_T(G.matrix_from_quat(G.yaw_quat(math.radians(o.yaw_deg))), [o.center[0], o.center[1], o.bottom_z + o.size[2] / 2])
         rel = np.linalg.inv(T_tcp) @ T_obj
@@ -347,34 +299,22 @@ class SceneMixin:
         ps.robot_state.is_diff = True
         ps.robot_state.attached_collision_objects = [AttachedCollisionObject(link_name=self.tcp, object=co, touch_links=list(self.cfg["touch_links"]))]
         self.ros.apply_scene(ps)
-        self._mirrored.pop(o.id, None)
-        self.held = {"id": o.id, "T_rel": rel.round(5).tolist(), "size": [float(v) for v in o.size], "shape": o.shape}
-        o.state, o.on = "held", None
+        self.scene.attach(o, rel)
         self._bump()
         return True
 
     def detach(self):
         """Release the held object into the world where it is now (call after opening the gripper)."""
-        if not self.held:
+        if not self.scene.held:
             raise HarnessError("nothing is attached")
-        o = self._obj(self.held["id"])
-        self._carry(o, self.arm.pose(self.q_now()))
-        tz = self.cfg["table_z"]
-        under = [u for u in self.tracker.all() if u.id != o.id and np.hypot(*(u.center[:2] - o.center[:2])) < max(u.size[:2]) / 2 and u.top_z <= o.bottom_z + 0.02]
-        if under:  # let go above something: it now stands on that
-            top = max(under, key=lambda u: u.top_z)
-            o.on, o.bottom_z = top.id, top.top_z
-        else:
-            o.on, o.bottom_z = None, tz
-        o.center[2] = o.bottom_z + o.size[2] / 2
-        o.state, o.seen_t, o.misses = "visible", time.time(), 0
+        o, T_tcp = self.scene.obj(self.scene.held["id"]), self.arm.pose(self.q_now())
         ps = PlanningScene()
         ps.robot_state.is_diff = True
         ps.robot_state.attached_collision_objects = [AttachedCollisionObject(link_name=self.tcp, object=CollisionObject(id=o.id, operation=CollisionObject.REMOVE))]
         self.ros.apply_scene(ps)
-        self.held = None
+        self.scene.detach(T_tcp, self.cfg["table_z"])
         self._mirror()
-        if o.id in self._touch:
+        if o.id in self.scene.touch:
             self.ros.set_allowed(o.id, self.cfg["touch_links"], True)
         self._bump()
         return self._json(o)
@@ -389,11 +329,11 @@ class SceneMixin:
         `targets`: also the calibration targets (the marker board on the table, a marker on the gripper)."""
         if self.world is None:
             raise HarnessError("there is no practice world: the server was not started with --world sim")
-        if self.held:
+        if self.scene.held:
             raise HarnessError("open the gripper and detach() first")
         if clear:
             self.world.clear()
-            self.tracker = P.Tracker()
+            self.scene.clear()
             self._mirror()
             self._bump()
         for b in boxes:

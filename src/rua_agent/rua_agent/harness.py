@@ -91,13 +91,13 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             "jaw_max_m": self.cfg["gripper"]["jaw_max_m"],
             "tcp": {"pos": T[:3, 3].round(4).tolist(), "quat": G.quat_from_matrix(T[:3, :3]).round(4).tolist(),
                     "approach": T[:3, 2].round(3).tolist(), "jaw_yaw_deg": round(math.degrees(math.atan2(T[1, 0], T[0, 0])), 1)},
-            "held": self.held,
+            "held": self.scene.held,
             "objects": self.objects(),
             "workspace": self.cfg["workspace"],
             "joint_limits": {j: [round(math.degrees(a), 1), round(math.degrees(b), 1)] for j, (a, b) in self.arm.limits.items()},
             "named_poses": sorted(self.cfg["named_poses"]),
             "plans": sorted(self.plans),
-            "notes": list(self.tracker.notes),
+            "notes": list(self.scene.notes),
         }
 
     def view_state(self, perceive=False, urdf=False):
@@ -124,8 +124,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         ws = self.cfg["workspace"]
         out = {"robot": self.cfg_name, "q": {j: float(v) for j, v in self.arm.true(q).items()},  # true angles: the twin then lies on the arm in the pictures
                "tcp": T.tolist(), "gripper": self._pct(q.get("gripper", float("nan"))) / 100,
-               "jaw_max": self.cfg["gripper"]["jaw_max_m"], "box": [*ws["x"], *ws["y"]], "table_z": self.cfg["table_z"], "objects": self.objects(), "held": self.held and self.held["id"],
-               "plan": plan, "grasp": self._grasp, "last": [str(x) for x in self.log[-1]] if self.log else [], "notes": list(self.tracker.notes), "cams": cams,
+               "jaw_max": self.cfg["gripper"]["jaw_max_m"], "box": [*ws["x"], *ws["y"]], "table_z": self.cfg["table_z"], "objects": self.objects(), "held": self.scene.held and self.scene.held["id"],
+               "plan": plan, "grasp": self._grasp, "last": [str(x) for x in self.log[-1]] if self.log else [], "notes": list(self.scene.notes), "cams": cams,
                "board": None if self.T_base_board is None else self.T_base_board.tolist(), "gripper_tag": (self.cfg.get("calibration") or {}).get("gripper_marker", {}).get("id")}
         if urdf:
             out["urdf"] = self.ros.urdf
@@ -333,7 +333,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         arms = [np.array([f[l][:3, 3] for l in links]) for f in frames]
         path = Path(path) if path else self.workdir / "images" / f"plan_{p.id}_{int(time.time())}.png"
         objs = [{"id": o.id, "size": [float(v) for v in o.size], "center": [float(o.center[0]), float(o.center[1]), float(o.bottom_z + o.size[2] / 2)],
-                 "yaw_deg": float(o.yaw_deg)} for o in self.tracker.all() + [self._table]]
+                 "yaw_deg": float(o.yaw_deg)} for o in self.scene.all() + [self._table]]
         render_plan(path, np.array([t[:3, 3] for t in p.poses(len(p.qs))]), arms, objs, self.cfg["workspace"],
                     title=f"{p.id}: {p.kind} ({p.duration} s)", issues=p.issues)
         return str(path)

@@ -19,10 +19,7 @@ the best overlap wins. Good to about a centimetre in place and 5 mm in height fo
 unreliable for thin, grey, black or white things: the agent fixes those with segment() and
 define_object(), as AMP1's prompt tells it to.
 
-Ids persist across looks: a new detection takes the id of the nearest known object of the same
-colour (Hungarian matching on distance plus colour difference). An object the camera cannot see
-(behind the arm, out of the picture) stays in the model where it was last measured; one that is
-gone from a place the camera does see is forgotten after `MISS_LOOKS` looks.
+Keeping ids across looks is the scene model's job (scene_model.py).
 """
 
 import math
@@ -31,7 +28,6 @@ from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
-from scipy.optimize import linear_sum_assignment
 
 from . import geom
 from .camera import CameraModel
@@ -39,12 +35,8 @@ from .camera import CameraModel
 MIN_CHROMA = 38.0  # Lab chroma above which a pixel is "coloured"
 MIN_AREA_PX = 120
 HEIGHTS = np.arange(0.004, 0.121, 0.002)
-KEEP_S = 3.0  # something gone from where the camera could see it is forgotten after this long ...
-MISS_LOOKS = 3  # ... and this many looks in a row without it (looks happen around motions, not on a clock)
 DEPTH_MIN_H = 0.015  # stereo depth on a plain table is wrong by up to ~12 mm: only taller things count
 DEPTH_MIN_AREA_PX = 600
-STILL_M = 0.006  # a detection this close to the known box, and this close in size, is the same box unmoved
-BLEND = 0.3  # the weight of the new measurement then
 
 COLOURS = [("red", 0), ("orange", 30), ("yellow", 60), ("green", 120), ("cyan", 180), ("blue", 225), ("purple", 275), ("pink", 330)]
 
@@ -244,75 +236,6 @@ def _refine_sil_only(model, T_cam_base, best, table_z, blob_roi, roi) -> float:
     sil = np.zeros(blob_roi.shape, np.uint8)
     cv2.fillConvexPoly(sil, cv2.convexHull(np.round(uv - [roi[1].start, roi[0].start]).astype(np.int32)), 1)
     return -((sil & blob_roi).sum() / max(1, (sil | blob_roi).sum()))
-
-
-class Tracker:
-    def __init__(self):
-        self.objects: dict[str, Obj] = {}
-        self.agent: dict[str, Obj] = {}  # agent-defined objects: never replaced by perception
-        self.forgotten: list[tuple[np.ndarray, float]] = []  # (xy, radius) places perception must not re-add
-        self.n = 0
-        self.notes: list[str] = []
-
-    def new_id(self) -> str:
-        self.n += 1
-        return f"obj{self.n}"
-
-    def all(self) -> list[Obj]:
-        return list(self.objects.values()) + list(self.agent.values())
-
-    def get(self, oid: str) -> Obj | None:
-        return self.objects.get(oid) or self.agent.get(oid)
-
-    def update(self, dets: list[Obj], held_id: str | None, tcp_xy=None, now: float | None = None) -> None:
-        now = time.time() if now is None else now  # the robot's clock: simulated time in the simulator
-        dets = [d for d in dets if not any(np.hypot(*(d.center[:2] - xy)) < r for xy, r in self.forgotten)]
-        # an agent object suppresses a perceived one that is the same thing (same place, about as tall and as long),
-        # not something standing on it: a cube put on a flat mat the agent defined must still be seen
-        dets = [d for d in dets if not any(np.hypot(*(d.center[:2] - a.center[:2])) < max(a.size[:2]) * 0.6 and abs(d.top_z - a.top_z) < 0.01
-                                           and abs(max(d.size[:2]) - max(a.size[:2])) < 0.025 for a in self.agent.values())]  # fmt: skip
-        known = [o for o in self.objects.values() if o.id != held_id]
-        if known and dets:
-            cost = np.array([[np.hypot(*(o.center[:2] - d.center[:2])) + (0.0 if colour_name(o.color[::-1]) == colour_name(d.color[::-1]) else 0.08)
-                              for d in dets] for o in known])  # fmt: skip
-            rows, cols = linear_sum_assignment(cost)
-            pairs = [(r, c) for r, c in zip(rows, cols) if cost[r, c] < 0.12]
-        else:
-            pairs = []
-        matched_d = set()
-        for r, c in pairs:
-            o, d = known[r], dets[c]
-            matched_d.add(c)
-            if d.occluded:  # the arm hides part of it: keep what was measured whole
-                o.state, o.seen_t = "hidden", now
-                continue
-            if d.keep_pose and np.hypot(*(o.center[:2] - d.center[:2])) < 0.04:  # something stands on it: its own top is hidden
-                o.state, o.seen_t = "visible", now
-                continue
-            d.id, d.seen_t, d.on = o.id, now, (o.on if np.hypot(*(o.center[:2] - d.center[:2])) < 0.03 else None)
-            d.shape, d.kind = o.shape, o.kind
-            dyaw = (d.yaw_deg - o.yaw_deg + 90) % 180 - 90
-            if np.hypot(*(o.center[:2] - d.center[:2])) < STILL_M and np.abs(d.size - o.size).max() < STILL_M and abs(dyaw) < 10:
-                # it has not moved: average with what was measured before, so a still object's box settles instead of jittering
-                d.center, d.size = (1 - BLEND) * o.center + BLEND * d.center, (1 - BLEND) * o.size + BLEND * d.size
-                d.yaw_deg, d.bottom_z = o.yaw_deg + BLEND * dyaw, (1 - BLEND) * o.bottom_z + BLEND * d.bottom_z
-            self.objects[o.id] = d
-        for c, d in enumerate(dets):
-            if c not in matched_d and not d.occluded:
-                d.id, d.seen_t = self.new_id(), now
-                self.objects[d.id] = d
-        seen = {d.id for d in dets if d.id and not d.occluded} | {known[r].id for r, c in pairs}
-        for oid in list(self.objects):
-            o = self.objects[oid]
-            if oid in seen or oid == held_id:
-                o.misses = 0
-                continue
-            o.state = "hidden"
-            if o.seen_t >= now:  # the caller knows the camera cannot see its place now (behind the arm, out of view)
-                continue
-            o.misses += 1  # its place was in view and nothing was there
-            if o.misses >= MISS_LOOKS and now - o.seen_t > KEEP_S:
-                del self.objects[oid]
 
 
 def perceive(img: np.ndarray, model: CameraModel, T_base_cam: np.ndarray, table_z: float, capsules, workspace_xy, min_area: int = MIN_AREA_PX,

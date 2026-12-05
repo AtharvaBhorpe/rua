@@ -377,6 +377,52 @@ are gone; the table and its explanation make the package 4 lines longer overall.
 on (including "not part of the API" and `Remote().view_state`) was checked by reading against the
 new code.
 
+### The scene model owns its own state (candidate 5)
+
+What the harness believes is on the table was split over two objects. Perception's `Tracker` held
+the objects (perceived, agent-defined, forgotten places); the harness's scene code held the object
+in the jaws, the touch set and what MoveIt had been sent, and wrote into the tracker's dictionaries
+directly to forget an object or to drop what an agent's box replaced. `_mirror` worked out what had
+changed and sent it to MoveIt in one function, so none of that could be tested without MoveIt. The
+rule for what a released object stands on was written twice, once in `detach` and once in the
+practice world.
+
+**What changed.** `rua_agent/scene_model.py`: a `SceneModel` (the old `Tracker`, moved out of
+`perception/boxes.py` and renamed) holds all of it: the objects, `held`, `touch`, and what MoveIt
+has. Its interface: `update(dets, now, unseen)` for one look (the bookkeeping for objects the camera
+cannot see moved in from `_perceive`), `add` an agent's object, `forget`, `allow_touch`, `attach`,
+`carry` (the held object follows the tool), `detach` (onto what is under it, or the table),
+`clear`, `obj` (the "unknown object" refusal), and `changes()`, which returns what MoveIt's copy
+lacks as plain data, `(ids to remove, objects to add)`. The harness's `_mirror` is now three lines
+that turn that into collision objects and send them. No caller writes the model's dictionaries.
+The practice world drops a released box with the same `stands_on` function. Object ids, states,
+what MoveIt is sent and in which order, `scene_version` bumps and every message are as before.
+
+**Decision.** The stands-on rule is shared: read side by side, the two copies were the same rule
+(over the footprint, at most 2 cm under the underside, highest top wins), differing only in the
+type of box and in measuring heights from the table. Alternative: keep the practice world's own
+copy, so the world's physics stays independent of what the harness believes. Rejected because the
+copies could drift apart without anyone deciding it, and the practice world's physics is described
+as exactly this rule. The ROS messages stay in the harness, and only the sending is a step there:
+the review judged the seam hypothetical (one adapter, MoveIt), so there is no backend interface.
+The checks before an attach or detach that need the arm (how far the object is from the jaws) and
+the messages to MoveIt stay in the harness, in the same order as before, so a refused scene update
+leaves the model as it was.
+
+**Measured.** 39 offline tests pass (32 before, 7 new in `test_scene_model.py`: forgetting, an
+agent's box replacing a perceived one, attach and detach onto a mat and onto the table, the
+stands-on rule, `changes()` reported once and only past 4 mm or 4 deg, the held object kept out of
+the world copy, and `clear`). The practice world's release was checked by hand: a box let go over
+another lands on its top, elsewhere on the table. `scene.py` is 60 lines shorter, `boxes.py` 77; the
+new module is 202 lines with its explanations, 63 more in the package overall.
+
+**Not tested.** The simulator suite and the benchmark: the real arm was plugged in. Every scene
+behaviour the simulator suite relies on (pick and place keeping the object and its id, stacking,
+forget then reperceive, `define_object` with an id, `segment`'s refusal, the stale-plan refusal
+after `define_object`) was checked by reading against the new code. While checking, collecting the
+simulator suite with pytest made it try the harness port once at import (it connects to see whether
+a server is up); nothing was sent beyond that probe.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

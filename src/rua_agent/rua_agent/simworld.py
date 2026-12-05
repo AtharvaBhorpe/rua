@@ -24,6 +24,7 @@ import numpy as np
 from .perception import geom
 from .perception.camera import CameraModel
 from .perception.markers import DICT, Board, square_corners
+from .scene_model import stands_on
 
 DEPTH = {  # sigma_z = k * z^2 (m); blur: edge smoothing (px); bias: slow error across the table (m)
     "ideal": dict(k=0.0, blur=0, bias=0.0),
@@ -126,11 +127,8 @@ class SimWorld:
     def _release(self):
         b = self.held
         self.held, b.held, self.held_T = None, False, None
-        support = 0.0
-        for o in self.boxes:
-            if o is not b and math.hypot(o.xy[0] - b.xy[0], o.xy[1] - b.xy[1]) < max(o.size[:2]) / 2 and o.z + o.size[2] <= b.z + 0.02:
-                support = max(support, o.z + o.size[2])
-        b.z = support
+        top = stands_on(b.xy, b.z, [(o, o.xy, o.size, o.z + o.size[2]) for o in self.boxes if o is not b])
+        b.z = top.z + top.size[2] if top is not None else 0.0
 
     # ------------------------------------------------------------------ the camera
     def _project(self, pts):
