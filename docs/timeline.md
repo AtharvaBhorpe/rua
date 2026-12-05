@@ -916,6 +916,19 @@ the readings following; torque on: all 8 servos on, both controllers active, the
 commands of 0.0 rad that ros2_control sent before its first reading (as designed), and no joint moved
 more than 2.2 degrees.
 
+## 5 December, 12:30: stage 2, the cell as one robot model
+
+The plan: `docs/superpowers/plans/2026-12-05-cell-stage2-single-model.md`. Decision by the user: one
+URDF, one move_group and one harness for all three arms (the alternative, a thin layer over the three
+running stacks with the other arms as obstacle boxes, was about half a day but cannot plan two arms
+moving at once). Work is on the branch `cell-stage2`.
+
+**Task 1, the ElRobot's model takes a prefix.** `elrobot_arm.xacro` is now a macro
+(`elrobot_arm prefix`); its ros2_control block takes the prefix and the two topics of the Station
+bridge. The single-arm model is unchanged: same links, joints and origins as before (a test compares
+with the saved URDF), and the whole harness suite passes on its practice world (118 tests, own ROS
+domain 31, port 6051, own working folder so the real calibrations in `~/.rua` cannot be written).
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
