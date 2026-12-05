@@ -29,9 +29,9 @@ def _workdir():
 
 
 def cmd_serve(a):
-    from .harness import API, Harness
+    from .harness import Harness
     h = Harness(cfg_path=a.config, workdir=_workdir(), world=a.world, allow_truth=a.truth, confirm=a.confirm)
-    listener, _ = rpc.serve(h, API)
+    listener, _ = rpc.serve(h)
     print(f"rua harness serving on {rpc.SERVER_ADDR[0]}:{rpc.SERVER_ADDR[1]}  (workdir {h.workdir})", flush=True)
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

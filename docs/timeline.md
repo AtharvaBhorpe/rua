@@ -344,6 +344,39 @@ the state spread out.
 **Not tested.** The simulator suite and the benchmark: the real arm was plugged in. Not run on the
 real cameras either. The harness's refusal messages for a missing camera are unchanged.
 
+### Each harness call declared once (candidate 4)
+
+Which harness methods cross the wire was written down in three lists that had to agree by hand:
+`harness.API` (what the server allows), `sdk.PRIMITIVES` (what `ep.<name>` forwards) and the
+`nolock` set in `rpc.serve` with a special case for `view_state` (what does not wait for a running
+motion). They drifted several times this week, and once a viewer method named `view` silently
+replaced the agent's `ep.view()`. There were also two `HarnessError` classes.
+
+**What changed.** `rpc.CALLS`, one table in the module both sides already import, gives each call
+its name, who may call it (`agent`, or `server` for the viewer's `view_state`) and how it waits
+(`lock`, `free`, or `idle` for "never waits, and looks again only while nothing else runs"). The
+server serves it, `sdk.PRIMITIVES` is derived from it, and the new `test_calls.py` checks it: every
+name is exactly one method on `Harness` and its mixins, no `ep` skill hides a call, and no name is
+in the table twice. `HarnessError` now lives once, in `rpc.py`. The calls allowed, the lock-free
+ones and the refusal for an unknown call are the same as before (compared name by name against the
+old lists). The `agent/CLAUDE.md` table gained `ep.view`, `ep.sim_setup` and `ep.sim_truth`, which
+the agent could call but were not listed, and lost `rh.footprint`, which does not exist.
+
+**Decision.** A table in `rpc.py`, not a decorator next to each method: the agent's kernel imports
+only `sdk.py` and `rpc.py`, never the harness and its ROS imports, so a decorator on the harness
+methods would not be readable by the client without asking the server. Alternative considered: the
+client asks the server for the list on connect. That would make `ep.<anything>` open a connection
+just to say "no such call", and fail without a server where it now fails with the list of calls.
+
+**Measured.** 32 offline tests pass (30 before, 2 new). The three lists and the second error class
+are gone; the table and its explanation make the package 4 lines longer overall. Planting the old
+`view` clash (a `view` method on `Harness`), an undeclared name, a misspelt wait, or a skill named
+`stop` each makes the new test fail.
+
+**Not tested.** The simulator suite: the real arm was plugged in. Every call and refusal it relies
+on (including "not part of the API" and `Remote().view_state`) was checked by reading against the
+new code.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

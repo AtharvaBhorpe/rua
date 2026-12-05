@@ -8,16 +8,10 @@ powers by living here. Names follow so101-amp. Metres, degrees, gripper in perce
 
 import numpy as np
 
-from .rpc import Remote
+from .rpc import CALLS, HarnessError, Remote
 
-PRIMITIVES = ["observe", "objects", "reperceive", "segment", "define_object", "forget_object", "rgb", "depth", "height_map", "camera", "view", "annotate", "grasps",
-              "allow_touch", "attach", "detach", "ik", "plan_pose", "plan_joints", "plan_named", "plan_line", "plan_swivel", "preview", "execute", "gripper",
-              "stop", "sim_setup", "sim_truth", "calibrate_scene", "calibrate_depth", "calibrate_wrist", "relocalize_camera", "check_calibration"]
+PRIMITIVES = [n for n, how in CALLS.items() if how.split()[0] == "agent"]
 NUDGE_MAX = 0.03
-
-
-class HarnessError(Exception):
-    pass
 
 
 class Episode:
