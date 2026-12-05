@@ -211,5 +211,9 @@ Not measured: a repeated handover (a success rate), anything with the cameras as
 | Black | UGREEN | 4.29 px | 32 | 4.40, 1.99, -0.44, -3.57, 2.37 | 2.07 deg | D435 from its tag 35 mm / 2.3 deg from the board's: placed from the board instead |
 
 Board after the black's torque cut, through the UGREEN: 1.0 mm (black) and 2.7 mm (orange) from the saved placements. D435
-placed from the board for both ElRobots: 12 looks of 10 markers, 0.21 px. In the cell, `check_calibration`: the orange 0.9 mm
-(2.4 to 2.5 px); the black and the SO-101 not measured (tags facing away). Not measured: a pick.
+placed from the board for both ElRobots: 12 looks of 10 markers, 0.21 px. In the cell, `check_calibration` on every camera: the orange 0.9 mm (UGREEN); the SO-101 3.7 mm (UGREEN), 6.6 mm (KD);
+the black 15 mm (D435 and D435f agree), after the D435f was placed again (it had moved 31 mm). Not measured: a pick.
+
+Black calibrated again through the D435 (6 Dec, 00:30): 1.71 px over 32 views (4.29 through the UGREEN), table tilt
+0.74 deg (2.07). D435 against the board 0.0 mm for both ElRobots. UGREEN placed again after a knock (it had moved 23 mm),
+D435f placed again on the clear board (11 mm). Not measured: the black's tag at a raised pose with the new calibration.

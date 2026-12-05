@@ -1492,8 +1492,48 @@ shared USB 2 bus (watchdog on its depth endpoint) until it ran at 6 fps. `check_
 by the UGREEN, but the cell checks it on the D435F). By eye on the UGREEN, every arm's drawn jaws sit on its real
 jaws.
 
-**Not done:** `check_calibration` for the black and the SO-101 (needs each turned to face its camera), a pick in the
-new layout.
+**Every camera for every arm (00:00).** At the operator's request: in the cell each arm now also looks through every
+other arm's fixed cameras (`cell.py`: their poses are all in the cell frame, so a peer's `Camera` is used as it is, each
+physical camera once, by its topic); the SO-101's KD overhead is back in the cell (`overhead: null` dropped from
+`cell.yaml`). `check_calibration` measures the tag on every fixed camera that sees it and reports each (`cameras`); ok
+when every one is within 5 mm. Alternative not taken: fusing the cameras in perception (one height map from all) — a
+larger change, not asked for yet.
+
+Measured with it, three cameras the SO-101's check could not use before: the SO-101 3.7 mm (UGREEN) and 6.6 mm (KD),
+without moving it. The black, raised and its wrist turned 90 deg so its tag faced the cameras: first 16.8 mm (D435) and
+74 mm (D435f). The two disagreeing showed a camera, not the arm: the D435f had moved 31 mm and 4.5 deg since the SO-101's
+calibration placed it at 22:45 (measured from the board, 9 markers); placed again (0.15 px). The D435 and the KD
+measured 0.0 mm from their placements. Then the black: 15.2 to 15.7 mm on the D435, 14.4 to 14.9 mm on the D435f — the
+two cameras agree, so the black's own calibration is 15 mm off at that pose (the wrist roll, `joint_7`, is not solved
+by calibration, and its base is tilted 2 deg). The orange 0.9 mm throughout.
+
+![The black on the KD overhead: the model's jaws on the real ones, the tag edge-on](images/recal_black_kd_jaws.jpg)
+
+**The black calibrated again, through the D435 (6 Dec, 00:30).** The operator asked for the wrist roll to be solved. It
+cannot be: the tag rides after `joint_7`, so its zero only turns the tag about the roll axis, the same as a different
+tag mount (`T_tcp_marker`), and the solve cannot tell them apart; it would also move the tag alike at every roll, not
+15 mm at one pose. The numbers pointed at the black's board pose (`table.json`), seen through the UGREEN (the weakest
+lens): both board-placed cameras put its tag 15 mm off, and its tag-derived D435 had been 35 mm from the board's. Taken
+instead: calibrate_scene with the D435 watching the tag (a config copy without `overhead:`), so the tag and the board are
+read by the one camera the picks use. The SO-101 was left where it lay, 0.45 m from the black's base (calibration keeps
+the tool within 0.36 m): its rest and the only folded pose MoveIt accepted would both have brought it nearer. Its own
+base and arm, measured as boxes by perception (open item 3), had blocked every SO-101 plan: forgotten by hand.
+
+Result: 1.71 px over 32 views (4.29 before), 74 poses visited; the table's tilt 0.74 deg (2.07: the tilt was the
+UGREEN's, not the base's). `cell_bases.py`: the black 9 mm and 1.7 deg from before. The D435 against the board: 0.0 mm
+for both ElRobots (the 35 mm mismatch gone).
+
+![The black after calibrating through the D435](images/recal_black_d435_after.jpg)
+
+**The UGREEN knocked by the operator, placed again.** The SO-101 raised off the board in the cell first (its gripper hid
+the markers): 9 markers, 0.22 px; it had moved 23 mm and turned 1.8 deg. The D435f, placed earlier from 9 markers with
+the black's gripper over the board, was 11 mm and 0.9 deg off on the clear board: placed again (0.16 px). The KD 1 mm.
+By eye on the UGREEN every arm's drawn jaws sit on its real jaws; the black at rest, through the KD, 11.5 mm (the KD
+reads high: the SO-101 6.6 mm there against 3.7 mm on the UGREEN). Every arm left at rest.
+
+![The UGREEN placed again: every arm's model on it](images/recal_ugreen_replaced.jpg)
+
+**Not done:** the black's tag checked at a raised pose with the new calibration; a pick in the new layout.
 
 ## 5 December, 22:30: the gate, for teammates on the wifi
 

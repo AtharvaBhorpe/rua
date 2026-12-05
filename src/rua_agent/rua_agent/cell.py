@@ -33,6 +33,15 @@ class Cell:
                                       overrides=a.get("overrides"))
         for h in self.arms.values():
             h.peers = list(self.arms.values())
+        topic = lambda c: getattr(c.source, "topics", {}).get("rgb", id(c))  # noqa: E731
+        own = {p.name: dict(p.cams) for p in self.arms.values()}
+        for h in self.arms.values():   # every arm looks through every fixed camera of the cell (all posed in the cell frame), each once
+            have = {topic(c) for c in h.cams.values()}
+            for p in self.arms.values():
+                for n, c in own[p.name].items():
+                    if not c.on_tool and c.T is not None and topic(c) not in have:
+                        h.cams[f"{p.name}_{n}"] = c
+                        have.add(topic(c))
         first = next(iter(self.arms.values()))
         self.ros, self.workdir = first.ros, first.workdir
         self.plans, self._ids = {}, itertools.count(1)   # plans that move several arms

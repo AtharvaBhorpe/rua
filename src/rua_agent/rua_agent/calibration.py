@@ -269,20 +269,26 @@ class CalibMixin:
         return {"moved_mm": moved, "check": self.check_calibration()}
 
     def check_calibration(self):
-        """Where the model says the gripper marker is, against where the camera sees it, right now. No motion."""
+        """Where the model says the gripper marker is, against where every fixed camera that sees it puts it, right now
+        (in the cell: every camera of the cell). ok when each is within 5 mm. No motion."""
         gm = self._cal()["gripper_marker"]
-        name = "overhead" if "overhead" in self.cams else "scene"  # the camera that watches the marker
-        src = self._cam(name)
         if self.T_tcp_marker is None:
             return {"ok": None, "why": "no robot calibration yet: run calibrate_scene()"}
-        dets = detect(self.rgb(name))
-        if gm["id"] not in dets:
-            return {"ok": None, "why": "the gripper marker is not in view; move the arm so it faces the camera"}
         pts = geom.apply(self.arm.pose(self.q_now()) @ self.T_tcp_marker, square_corners(gm["size"]))
-        uv, z = src.model.project(geom.inv(src.T), pts)
-        err = float(np.sqrt(np.mean(np.sum((uv - dets[gm["id"]]) ** 2, axis=1))))
-        mm = 1000 * err * float(z.mean()) / src.model.K[0, 0]
-        return {"ok": bool(mm < 5.0), "error_px": round(err, 2), "error_mm": round(float(mm), 1)}
+        per = {}
+        for name, src in self.cams.items():
+            if src.on_tool or src.T is None:
+                continue
+            dets = detect(self.rgb(name))
+            if gm["id"] not in dets:
+                continue
+            uv, z = src.model.project(geom.inv(src.T), pts)
+            err = float(np.sqrt(np.mean(np.sum((uv - dets[gm["id"]]) ** 2, axis=1))))
+            per[name] = {"error_px": round(err, 2), "error_mm": round(float(1000 * err * float(z.mean()) / src.model.K[0, 0]), 1)}
+        if not per:
+            return {"ok": None, "why": f"the gripper marker is not in view of any camera ({', '.join(n for n, c in self.cams.items() if not c.on_tool)}); move the arm so it faces one"}
+        worst = max(per.values(), key=lambda r: r["error_mm"])
+        return {"ok": bool(worst["error_mm"] < 5.0), **worst, "cameras": per}
 
     # ------------------------------------------------------------------ 2. depth
     def calibrate_depth(self, frames=12):

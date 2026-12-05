@@ -77,7 +77,7 @@ Robot and scene (`ep`):
 | `ep.allow_contact(a, b, allowed=True)` | let two things touch: a held object and `"table"`, or two objects (a nut on a bolt). Without it every plan in which they meet is refused. Take it back when the work is done |
 | `ep.attach(id)` / `ep.detach()` | the object now moves with the gripper / is released where it is |
 | `ep.stop()` | cancel motion |
-| `ep.check_calibration()` | is the scene camera still where calibration put it? Compares the gripper tag in the model and in the picture (no motion) |
+| `ep.check_calibration()` | is the arm still where calibration put it? Compares the gripper tag in the model and in every fixed camera that sees it (in the cell: all the cell's cameras); `cameras` gives each (no motion) |
 | `ep.relocalize_camera()` | the tripod was bumped: find the camera again from the table board (no motion; the board must be uncovered) |
 | `ep.calibrate_scene()`, `ep.calibrate_depth()`, `ep.calibrate_wrist()` | full calibration; **scene and wrist move the arm for minutes**: only when the operator asks |
 | `ep.sim_setup(boxes, clear=True, targets=False)`, `ep.sim_truth()` | practice world only: lay out boxes `[{id, color, size, xy, yaw_deg}]` (the model is not told: look); the true boxes, refused unless the server allows it |
