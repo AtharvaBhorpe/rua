@@ -174,3 +174,38 @@ def test_a_second_fixed_camera_is_placed_from_the_board_in_one_picture():
     r = CalibMixin.relocalize_camera(h, "overhead")
     assert np.linalg.norm(over.T[:3, 3] - w.T_world_cam[:3, 3]) < 0.005 and "overhead_camera" in saved
     assert scene_cam.T == "the scene camera's pose" and r["moved_mm"] is None
+
+
+def _views(rng, model, T_world_cam, T_tcp_marker, true_off, size, n):
+    """Synthetic sightings of the gripper marker by one camera: joint angles and the marker's corner pixels."""
+    T_cw, out = geom.inv(T_world_cam), []
+    while len(out) < n:
+        q = rng.uniform([-0.8, -1.0, 0.2, -1.0], [0.8, -0.2, 1.4, 1.0])
+        T_m = fk(q, true_off) @ T_tcp_marker
+        uv, z = model.project(T_cw, geom.apply(T_m, square_corners(size)))
+        if T_m[:3, 2] @ geom.unit(T_world_cam[:3, 3] - T_m[:3, 3]) > 0.4 and np.all(z > 0) and np.all((uv > 20) & (uv < np.array(model.size) - 20)):
+            out.append({"q": q, "corners": uv + rng.normal(0, 0.2, uv.shape)})
+    return out
+
+
+def test_two_cameras_watching_the_marker_are_solved_together():
+    # 5 Dec: the black ElRobot at the corner of the UGREEN's picture fitted to 6.1 px alone; the D435 saw the same tag
+    rng = np.random.default_rng(2)
+    w = SimWorld(camera_deg=0, camera_m=0)
+    true_off, size = np.radians([0, 1.5, -2.0, 0]), 0.03
+    T_second = geom.look_at([0.55, 0.35, 0.50], [0.20, 0.0, 0.05])
+    a = _views(rng, w.model, w.T_world_cam, w.T_tcp_marker, true_off, size, 16)
+    b = _views(rng, w.model, T_second, w.T_tcp_marker, true_off, size, 16)
+    out = solve.eye_to_hand_multi([(w.model, a), (w.model, b)], fk, size, np.zeros(4), free=[1, 2])
+    assert out["rms_px"] < 1.0 and out["views_used"] == [16, 16]
+    assert np.linalg.norm(out["T_base_cam"][0][:3, 3] - w.T_world_cam[:3, 3]) < 0.004
+    assert np.linalg.norm(out["T_base_cam"][1][:3, 3] - T_second[:3, 3]) < 0.004
+    assert np.abs(np.degrees(out["joint_offsets"] - true_off)).max() < 0.5
+
+
+def test_a_second_camera_with_too_few_views_is_left_out():
+    rng = np.random.default_rng(3)
+    w = SimWorld(camera_deg=0, camera_m=0)
+    a = _views(rng, w.model, w.T_world_cam, w.T_tcp_marker, np.zeros(4), 0.03, 16)
+    out = solve.eye_to_hand_multi([(w.model, a), (w.model, a[:3])], fk, 0.03, np.zeros(4))
+    assert out["views_used"] == [16, 0] and out["T_base_cam"][1] is None

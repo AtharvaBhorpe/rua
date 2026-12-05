@@ -76,7 +76,9 @@ def _setup(context):
         Node(package="controller_manager", executable="ros2_control_node", output="screen",
              parameters=[mc.robot_description, os.path.join(cfg, "config", "ros2_controllers.yaml")]),
         *spawners,
-        Node(package="moveit_ros_move_group", executable="move_group", output="screen", parameters=[mc.to_dict(), extra]),
+        Node(package="moveit_ros_move_group", executable="move_group", output="screen", parameters=[mc.to_dict(), extra, {
+            # the real arms settle slowly at the end of a move: MoveIt gave up on calibration views the arm then reached (5 Dec)
+            "trajectory_execution.allowed_execution_duration_scaling": 2.0, "trajectory_execution.allowed_goal_duration_margin": 2.0}]),
         Node(package="rviz2", executable="rviz2", condition=IfCondition(LaunchConfiguration("rviz")),
              arguments=["-d", os.path.join(cfg, "config", "moveit.rviz")],
              parameters=[mc.robot_description, mc.robot_description_semantic, mc.robot_description_kinematics,

@@ -114,7 +114,7 @@ class CalibMixin:
         return True
 
     # ------------------------------------------------------------------ 1. scene
-    def calibrate_scene(self, n_poses=30, seed=0, solve_offsets=True, speed=None):
+    def calibrate_scene(self, n_poses=30, seed=0, solve_offsets=True, speed=None, max_rms_px=None):
         """The scene camera, the robot's joint offsets and the table board, from the gripper marker.
         **Moves the arm** through about `n_poses` poses (2 to 4 minutes). Clear the table of everything but the board first.
         With an overhead camera, that one watches the marker, and the scene camera is placed from the board at the end."""
@@ -127,7 +127,7 @@ class CalibMixin:
             raise HarnessError("with an overhead camera the scene camera is placed from the table board: set calibration.board")
         gm = c["gripper_marker"]
         rng = np.random.default_rng(seed)
-        samples, boards, visited = [], [], 0
+        samples, boards, visited, second = [], [], 0, []   # second: the scene camera's sightings of the marker, when the overhead leads
         zero = np.zeros(len(self.arm.joints))
         old, scene.T = scene.T, None  # no perception through a pose that is being replaced
         try:
@@ -137,6 +137,10 @@ class CalibMixin:
                 dets = detect(self.rgb(name), board)
                 if gm["id"] in dets:
                     samples.append({"q": self._q_arr(), "corners": dets[gm["id"]]})
+                if name == "overhead":  # the scene camera may see the marker too: both are solved together
+                    d2 = detect(self.rgb("scene"))
+                    if gm["id"] in d2:
+                        second.append({"q": self._q_arr(), "corners": d2[gm["id"]]})
                 if board:
                     T, rms, _ = solve.board_pose(model, board, dets, min_markers=3)
                     if T is not None and rms < 2.5 * max(1.0, model.size[0] / 1280):
@@ -160,7 +164,15 @@ class CalibMixin:
                                    "and check gripper_marker (id, size) in the config.")
             if board and not boards:
                 raise HarnessError("the scene camera never saw the table board: is it in view, and are its sizes right in the config?")
-            limit = 4.0 * max(1.0, model.size[0] / 1280)
+            both = None
+            if len(second) >= 6:
+                both = solve.eye_to_hand_multi([(model, samples), (scene.model, second)], self.arm.pose, gm["size"], zero, free)
+                if both["T_base_cam"][1] is not None:
+                    out = {**out, "T_base_cam": both["T_base_cam"][0], "T_tcp_marker": both["T_tcp_marker"], "joint_offsets": both["joint_offsets"],
+                           "rms_px": both["rms_px_per_camera"][0]}
+                else:
+                    both = None
+            limit = max_rms_px or 4.0 * max(1.0, model.size[0] / 1280)   # max_rms_px: the operator accepts a worse fit, knowingly
             if out["rms_px"] > limit:
                 raise HarnessError(f"calibration is poor ({out['rms_px']:.1f} px over {out['views_used']} views, limit {limit:.0f}) and was not kept: check the marker "
                                    "size in the config against a ruler, that the marker is flat and stuck firmly, the camera's lens calibration, and the joint directions")
@@ -184,6 +196,15 @@ class CalibMixin:
                 self._table_at(table["table_z"])
                 self._add_table()
         report["advice"] = self._advice_scene(report)
+        if both is not None:  # the scene camera watched the marker too: its place comes from the same solve
+            src.T, scene.T = T_cam, both["T_base_cam"][1]
+            self.calib.save("scene_camera", {"T_base_cam": scene.T, "rms_px": both["rms_px_per_camera"][1], "views": both["views_used"][1]})
+            report["scene_camera"] = {"solved_with_the_marker": True, "rms_px": round(both["rms_px_per_camera"][1], 2), "views_used": both["views_used"][1],
+                                      "camera_pos": scene.T[:3, 3].round(4).tolist()}
+            self.scene.clear()
+            self._perceive()
+            self._bump()
+            return report
         if name == "overhead":
             src.T, scene.T = T_cam, None  # the scene camera's old place belonged to the old calibration
             self.calib.drop("scene_camera")

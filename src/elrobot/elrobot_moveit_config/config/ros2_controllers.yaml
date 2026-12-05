@@ -17,16 +17,17 @@ arm_controller:
     set_last_command_interface_value_as_state_on_activation: false   # start from the measured angles (the topic-based hardware's commands begin at 0.0)
     constraints:
       stopped_velocity_tolerance: 0.05
-      goal_time: 1.0
+      # no tolerance at the goal: stretched out, a joint settles a few tenths of a degree short and slowly, and the end check
+      # aborted calibration views for it (the black ElRobot, 5 Dec). The stall watchdog below still aborts a joint 0.3 rad behind.
       # Stall watchdog (decision D8): a joint more than 0.3 rad from where the trajectory wants it (blocked, or
       # too weak for the load) aborts the motion and the controller holds position. Tune on the arm.
-      joint_1: {trajectory: 0.3, goal: 0.05}
-      joint_2: {trajectory: 0.3, goal: 0.05}
-      joint_3: {trajectory: 0.3, goal: 0.05}
-      joint_4: {trajectory: 0.3, goal: 0.05}
-      joint_5: {trajectory: 0.3, goal: 0.05}
-      joint_6: {trajectory: 0.3, goal: 0.05}
-      joint_7: {trajectory: 0.3, goal: 0.05}
+      joint_1: {trajectory: 0.3}
+      joint_2: {trajectory: 0.3}
+      joint_3: {trajectory: 0.3}
+      joint_4: {trajectory: 0.3}
+      joint_5: {trajectory: 0.3}
+      joint_6: {trajectory: 0.3}
+      joint_7: {trajectory: 0.3}
 
 gripper_controller:
   ros__parameters:

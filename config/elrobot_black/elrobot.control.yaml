@@ -75,8 +75,8 @@ joints:
     direction: 1
     range_min: 122
     range_max: 3974
-    p_coefficient: 16
-    i_coefficient: 0
+    p_coefficient: 32   # stronger, as joints 2-4: at P 16 the wrist roll fell 0.3 rad behind on long swings (5 Dec)
+    i_coefficient: 4
     d_coefficient: 32
     # if RViz moves the other way: direction: -1, center_tick: 1896, range_min: 122, range_max: 3974
   gripper:

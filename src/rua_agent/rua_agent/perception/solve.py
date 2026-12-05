@@ -120,6 +120,50 @@ def eye_to_hand(model, fk, samples, marker_size: float, offsets, free=()) -> dic
             "per_view_rms_px": per.tolist(), "views_used": len(used), "views_given": len(samples)}
 
 
+def eye_to_hand_multi(cams, fk, marker_size: float, offsets, free=()) -> dict:
+    """Several fixed cameras watching the same gripper marker: cams = [(model, samples)], samples as eye_to_hand's.
+    One marker mount and one set of joint offsets for all; each camera its own pose. A camera with fewer than 6 usable
+    views is left out (its pose None). The first camera must have enough: it starts the solve."""
+    first = eye_to_hand(cams[0][0], fk, cams[0][1], marker_size, offsets, free)
+    sq, base, free = square_corners(marker_size), np.asarray(offsets, float).copy(), list(free)
+    used, starts = [], []
+    for model, samples in cams:
+        ok = [(s, T) for s in samples for T, rms in [pnp(model, sq, s["corners"])] if T is not None and rms < 3.0 * max(1.0, model.size[0] / 1280)]
+        if len(ok) < 6:
+            used.append([]); starts.append(None)
+            continue
+        used.append([s for s, _ in ok])
+        starts.append(average_T([fk(s["q"], first["joint_offsets"]) @ first["T_tcp_marker"] @ geom.inv(T) for s, T in ok]))
+    live = [k for k, u in enumerate(used) if u]
+
+    def unpack(x):
+        off = base.copy()
+        off[free] += x[6 + 6 * len(live):]
+        return T_from_vec(x[:6]), {k: T_from_vec(x[6 + 6 * i: 12 + 6 * i]) for i, k in enumerate(live)}, off
+
+    def residual(x):
+        T_tm, T_bc, off = unpack(x)
+        r = []
+        for k in live:
+            model, T_cb = cams[k][0], geom.inv(T_bc[k])
+            pts = np.vstack([geom.apply(T_cb @ fk(s["q"], off) @ T_tm, sq) for s in used[k]])
+            proj, _ = cv2.projectPoints(pts.reshape(-1, 1, 3), np.zeros(3), np.zeros(3), model.K, model.dist)
+            r.append((proj.reshape(-1, 2) - np.vstack([s["corners"] for s in used[k]])).ravel())
+        return np.concatenate(r + [(x[6 + 6 * len(live):] / math.radians(5)) * 0.5])
+
+    x0 = np.concatenate([vec_from_T(first["T_tcp_marker"])] + [vec_from_T(starts[k]) for k in live] + [(first["joint_offsets"] - base)[free]])
+    res = least_squares(residual, x0, loss="soft_l1", f_scale=2.0)
+    T_tm, T_bc, off = unpack(res.x)
+    n = sum(len(used[k]) for k in live) * 8
+    r, per, i = residual(res.x)[:n].reshape(-1, 2), [], 0
+    for k in range(len(cams)):
+        m = len(used[k]) * 4
+        per.append(float(np.sqrt(np.mean(np.sum(r[i:i + m] ** 2, axis=1)))) if m else None)
+        i += m
+    return {"T_base_cam": [T_bc.get(k) for k in range(len(cams))], "T_tcp_marker": T_tm, "joint_offsets": off,
+            "rms_px": float(np.sqrt(np.mean(np.sum(r**2, axis=1)))), "rms_px_per_camera": per, "views_used": [len(u) for u in used]}
+
+
 def rough_camera(model, Ts_tcp, corners, marker_size: float):
     """A first guess from a few views, good enough to aim the next poses at the camera: (T_base_cam,
     the marker's normal in the tool frame). The marker is taken to sit at the tool point (it is a

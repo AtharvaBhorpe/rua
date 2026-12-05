@@ -1,0 +1,67 @@
+# Harness policy for the black ElRobot (bus 5B79018826): elrobot.yaml with its own gripper tag and wrist camera, and its own
+# calibration store (~/.rua/calib/elrobot_black). The orange ElRobot uses elrobot.yaml.
+# Harness policy for the ElRobot (7 joints + pgripper). The server enforces these on every
+# motion; the agent cannot change them at run time.
+workspace:            # the tool point must stay inside this box, metres, world frame (x forward, z up, origin on the table)
+  x: [-0.05, 0.30]   # narrower than the orange's: stretched further, the black's shoulder fell 0.3 rad behind its trajectory (5 Dec)
+  y: [-0.30, 0.30]
+  z: [0.008, 0.28]
+table_z: 0.0
+max_speed: 0.5
+default_speed: 0.3
+plan_ttl_s: 120
+start_tolerance_rad: 0.03
+max_tcp_speed: 0.25
+gripper:
+  open: 2.2028        # rad on the gripper gear joint (wider = larger)
+  closed: 0.0
+  jaw_max_m: 0.0507   # distance between the jaws, fully open (each jaw slides 0.0115 m per rad of the gear)
+arm_group: arm
+tcp_link: gripper_frame_link
+touch_links: [Gripper_Base_v1_1, ST3215_8_v1_1, Gripper_Gear_v1_1, Gripper_Jaw_01_v1_1, Gripper_Jaw_02_v1_1,
+              camera_mount_link, camera_link]
+named_poses:          # joint_1 .. joint_7, rad
+  home: [0, 0, 0, 0, 0, 0, 0]
+  ready: [0, -0.13, -0.67, 0.43, 0, 1.65, 0]      # tool pointing down, 14 cm above the table
+  rest: [0, -1.571, 0, 1.571, 0, 0, 0]       # folded, as the arm sits at start-up
+ik_tol_m: 0.003       # how far a solved tool pose may be from the asked one along straight lines
+ik_tol_deg: 3.0
+
+# The arm's outline for perception (to keep it out of the objects): link origins joined by tubes.
+capsule_links: [ST3215_1_v1_1, Joint_01_1, ST3215_2_v1_1, Joint_02_1, ST3215_3_v1_1, Joint_03_v1_1, ST3215_4_v1_1, Joint_04_v1_1,
+                ST3215_5_v1_1, Joint_05_v1_1, ST3215_6_v1_1, Joint_06_v1_1, ST3215_7_v1_1, Gripper_Base_v1_1, gripper_frame_link]
+arm_radius: 0.028
+gripper_radius: 0.04
+
+perception:
+  backend: none       # none | sim (the practice world; or start with `rua serve --world sim`) | ros (the real camera)
+  segmenter: colour   # colour | sam3 (needs torch + transformers + a GPU): what segment() uses
+  fresh_s: 1.5        # look again before a motion if the last look is older than this
+  # the scene camera, for perception: the RealSense D435 (pixi run camera-d435), colour plus depth aligned to colour
+  scene: {rgb_topic: /camera/camera/color/image_raw, info_topic: /camera/camera/color/camera_info, depth_topic: /camera/camera/aligned_depth_to_color/image_raw}
+  # the overhead UGREEN webcam (pixi run elrobot-camera-scene), only for calibrate_scene: it watches the gripper tag, and the D435 is placed from the board.
+  # Must be running before serve with --world ros; comment out to calibrate with the scene camera itself
+  overhead: {rgb_topic: /elrobot/scene_camera/image_raw, info_topic: /elrobot/scene_camera/camera_info}
+  wrist: {rgb_topic: /black_wrist_kd/image_raw, info_topic: /black_wrist_kd/camera_info}   # the KD-USB on the black's gripper (lens: config/elrobot/kd_wrist_camera_calibration.yaml)   # must be running (pixi run elrobot-camera-wrist) before serve with --world ros; comment out to go without
+
+calibration:          # the targets, measured with a ruler (see README "Calibration"). Ids: ArUco 4x4 = id, AprilTag 25h9 = 100 + id
+  gripper_marker: {id: 104, size: 0.0191}     # the tag on the back of the wrist camera mount; size = side of its black square.
+                                              # normal_tcp: the way it faces in the tool frame, to about 10 deg (measured 2 Dec 2026): fewer wasted poses. Remove if the tag is moved
+  # the board on the table, for both cameras. `rua markers` writes it and the gripper tag as PDFs; after printing, measure a square and a marker
+  board: {charuco: [9, 6], size: 0.0289, marker: 0.021, thickness: 0.0}   # the board taped to the centre of the cell (paper, flat)   # ChArUco: squares along and across, square side, marker side, what it is glued on
+  # a checkerboard instead (the wrist camera then needs table_tags): board: {chess: [9, 6], size: 0.025, thickness: 0.0}   # inner corners: one count odd, one even
+  # table_tags: {size: 0.0191}                # loose AprilTags taped flat on the table: the wrist camera's targets when the board is a checkerboard
+  offset_joints: [joint_2, joint_3, joint_4, joint_5, joint_6]   # joint zeros solved by calibrate_scene (not the first joint or the last roll: a camera cannot see those)
+
+sim:                  # the practice world (see rua_agent/simworld.py)
+  seed: 0
+  depth: oak          # oak | d435 | ideal: how noisy its depth is
+  camera_deg: 0.3     # how far the camera really is from where calibration says
+  camera_m: 0.002
+  joint_deg: 0.0      # hidden error of each joint's zero (raise it to practise calibration)
+  eye: [0.60, -0.40, 0.55]
+  target: [0.20, 0.0, 0.0]
+  boxes:
+    - {id: red, color: red, size: [0.03, 0.03, 0.03], xy: [0.20, 0.07], yaw_deg: 20}
+    - {id: green, color: green, size: [0.06, 0.03, 0.025], xy: [0.20, -0.07], yaw_deg: -40}
+    - {id: grey, color: grey, size: [0.035, 0.035, 0.035], xy: [0.14, -0.13], yaw_deg: 0}
