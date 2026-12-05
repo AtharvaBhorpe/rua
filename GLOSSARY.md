@@ -8,6 +8,8 @@
   not a workspace.
 - **Handover zone**: a patch of table that two arms can both reach, where one puts an object down
   for the other.
+- **Visible area**: the part of the table the perceiving cameras see. An object outside it is not
+  found, so the agent takes and places objects only inside it. Not a workspace: that is one arm's.
 - **Encoder angles**: the joint angles the servos report and a trajectory commands. Joint goals,
   named poses, joint limits and MoveIt's collision checks are in encoder angles.
 - **Joint offsets**: what `calibrate_scene` solves for each joint's zero, in radians. True angle =

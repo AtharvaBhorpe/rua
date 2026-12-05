@@ -515,6 +515,52 @@ the config's height, `check_calibration`, `relocalize_camera`, `calibrate_wrist`
 checked by reading against the new code. Not run on the real arm: no calibration was redone, and the
 saved files were only read.
 
+## 5 December, 04:00: three arms on one table, and a first test of NormaCore Station
+
+At the venue the table now holds three arms (orange ElRobot, black ElRobot, an SO-101 opposite
+them), two RealSenses, two overhead webcams, three wrist cameras and two RPLidar C1. The aim is one
+**cell** (see [GLOSSARY.md](../GLOSSARY.md)): all arms and objects in one MoveIt scene, with the
+agent choosing which arm does what. Nothing of that is built yet; this entry is the survey and one
+throwaway test. The design is still being agreed.
+
+![One frame from each of the seven cameras, after they were aimed at the board taped to the centre of the table](images/cell_seven_cameras.jpg)
+
+**What was found.**
+
+| | |
+|---|---|
+| Cameras | All seven stream at once on one USB 2 port (webcams as MJPEG 640x480, RealSense colour at 424x240). Both RealSenses see all 27 markers of the centre board, the UGREEN 23, the low webcam 14 |
+| Tags | The arms carry different tags: SO-101 102, orange ElRobot 103, black ElRobot 104. The UGREEN reads the ElRobots' tags only when its 720p picture is enlarged twice (they are 20 to 35 px wide) |
+| Servo buses | `5B8E113741`: 8 servos, offsets and limits equal to `config/elrobot/elrobot.control.yaml` (the calibrated ElRobot). `5B79018826`: 8 servos, limits 0..4095, never calibrated. `5B91029197`: 6 servos, calibrated (the SO-101) |
+| Overload setting | The calibrated ElRobot's lifting joints read 25 %, not the 60 % of its config. Our driver writes its config when it starts; whatever replaces it must do the same |
+
+**The Station test.** NormaCore sponsors the track, so the question was whether their Station can
+be the hardware layer under MoveIt instead of our own serial driver. Station 0.1.0-beta.11 ran on
+the laptop with only its servo driver enabled (cameras left to the kernel), found all three buses,
+and left every servo's torque off. Through its Python client the SO-101's wrist roll was turned 100
+steps (about 9 degrees) and back, with torque on that servo only.
+
+| measured | |
+|---|---|
+| Position writes with no Station calibration | accepted: goal 2185 reached 2176, back to 2091 from 2085 |
+| State updates | about 1000 per second for 22 servos, longest gap 17.5 ms |
+
+**Decisions so far**, each with what it was chosen over:
+
+- One MoveIt scene for all three arms (the user's choice), over one harness and MoveIt per arm
+  with turn-taking. It costs a combined robot model; it gives collision checks between the arms.
+- Station owns the servo buses and a bridge feeds `ros2_control`, over keeping our C++ driver.
+  Only one program can hold a serial port, so it is one or the other.
+- The existing servo calibrations stay. Station passes raw steps, so our step-to-angle files keep
+  working. Station's Auto Calibrate is not to be used: it rewrites the overload threshold and gains.
+- The board taped to the centre of the table is the origin of the cell.
+
+**Clip.** `recordings/20261205-035621-station-spike-so101.mp4`: the low overhead webcam during the
+wrist turn (6 s; not reviewed).
+
+**Not tested.** Depth streams with all cameras running. Station under load (a trajectory at 50 Hz on
+three buses). Any motion of either ElRobot. The bridge itself does not exist yet.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
