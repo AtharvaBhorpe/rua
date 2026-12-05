@@ -832,6 +832,50 @@ cycle of the black's 12 V supply restored Station's offsets (read back: 0xF917 .
 **Not done:** the black's torque-on with the fixes, and its calibrations. The SO-101's and orange's
 wrist calibrations are poor (22 and 28 px) and not understood yet.
 
+## 5 December, 11:10: the black ElRobot calibrated, with both cameras watching its tag
+
+**What went wrong on the way, and the fix each time.**
+
+| failure | cause | correction |
+|---|---|---|
+| MoveIt refused the start state | the arm was folded tight, joint 4 at 98 degrees, in self-collision | the operator unfolded it by hand |
+| `TIMED_OUT` on long moves at speed 0.15 | the ElRobot's servos run slower than MoveIt's time estimate | `allowed_execution_duration_scaling: 2.0` in the bringup |
+| state tolerance abort on joint 7 (0.304 > 0.3 rad) | the wrist roll lagged | joint 7 P32 I4, as the SO-101's joints |
+| `goal_time` abort at the end of a move | the arm sags a few mrad under gravity | goal tolerances removed (the trajectory tolerance 0.3 stays) |
+| rms 7.2 and 6.1 px, over the limit of 6 | poses near the edge of reach | a narrower workspace for the black (x -0.05..0.30, y ±0.30) and `max_rms_px` per run (7) |
+| rms 23.1 px | the UGREEN moved during the run (two pictures compared) | the cameras were fixed in place; see below |
+
+**Decision: both cameras watch the tag.** Before, the overhead camera watched the gripper's tag and the
+scene camera was placed from the board alone. The new solve (`solve.eye_to_hand_multi`) fits the joint
+offsets, the tag's mount and every camera with at least 6 sightings at once, so the D435 is placed by
+the arm's own motion as well as by the board. Alternatives: keep the board-only placement (one picture,
+but any board error goes straight into the D435's pose), or calibrate each camera separately (two runs
+of arm motion, and two answers for the same joint offsets). Result: rms 5.13 px over 32 UGREEN views;
+the D435 2.52 px over 25 views. Joint offsets 2 +5.4, 3 -2.2, 5 -3.9, 6 +2.0 degrees.
+
+**Cameras moved.** The operator moved both RealSenses and fixed the UGREEN. Live views with the board's
+corner count on each (`camera aiming` recording in Rerun) helped place them. Only camera poses change
+when a camera moves: each is placed again from the board, with no arm motion. The SO-101's D435f came
+back 0.6 mm from its old pose and its KD overhead 5.3 mm, but the check after it fails: the SO-101's
+tag is 36 mm from where its model puts it. The SO-101 itself has probably moved relative to the
+board, so it needs `calibrate_scene` again. The orange's cameras could not be placed: the D435 and
+UGREEN now publish on the black's ROS domain 12, and the orange's harness runs on 11.
+
+**Wrist:** 17.9 px over 17 of 20 views (SO-101 22, orange 28). At 10 to 30 cm from the tag, 18 px is
+about 5 mm of arm error; the camera's lens fits to 0.26 px, so the arm is the limit, not the camera.
+
+**Webcams:** none has autofocus. The KD-USB cameras shipped with `exposure_dynamic_framerate` on,
+which slows them in dim light; `config/udev/99-rua-cameras.rules` keeps it off (install with sudo).
+The real limit is one USB 2 bus shared by four cameras: 8.5 to 12 frames a second at 1080p.
+
+![The black's jaws drawn on the UGREEN's picture after the calibration](images/black_jaws_ugreen_after_two_camera_calib.jpg)
+![The same on the D435's picture](images/black_jaws_d435_after_two_camera_calib.jpg)
+![The camera aiming view](images/camera_aiming_view.jpg)
+
+**Clip:** `recordings/20261205-110734-black_wrist_calib.mp4` (the scene calibration was not recorded).
+
+**Not tested:** a pick with the black; the SO-101 and orange after the cameras moved.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
