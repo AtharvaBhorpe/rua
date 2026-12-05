@@ -191,19 +191,35 @@ class Cell:
 
     # ------------------------------------------------------------------ the viewer
     def view_state(self, perceive=False, urdf=False):
-        """What `rua view` draws, for the whole cell: the first arm's view (its cameras, the shared objects) with every arm's
-        joints, and per arm its workspace box in the cell frame, its tool, its jaws and what its scene camera sees of the table."""
+        """What `rua view` draws, for the whole cell: every arm's joints, each camera once (a camera two arms share is shown
+        through the first arm's calibration), the shared objects, the newest plan and grasp proposal of any arm, and per arm
+        its workspace box in the cell frame, its jaws and what its scene camera sees of the table."""
         hs = list(self.arms.values())
-        v = hs[0].view_state(perceive=perceive, urdf=urdf)
+        self._turn = (getattr(self, "_turn", -1) + 1) % len(hs)   # one arm looks per poll, in turn: three SAM 3 runs at once would stall the server
+        topics, views = set(), {}
+        for i, h in enumerate(hs):
+            topic = lambda c: getattr(c.source, "topics", {}).get("rgb", id(c))  # noqa: E731
+            mine = [n for n, c in h.cams.items() if topic(c) not in topics]
+            topics |= {topic(c) for c in h.cams.values()}
+            views[h.name] = h.view_state(perceive=perceive and i == self._turn, urdf=urdf and i == 0, only_cams=mine)
+        v = views[hs[0].name]
         v["robot"], v["arms"] = "cell", []
+        for h in hs[1:]:   # the other arms' own cameras, named after their arm
+            for n, c in views[h.name]["cams"].items():
+                v["cams"][f"{h.name}_{n}"] = c
+            v["areas"].update(views[h.name]["areas"])
+        plans = [x["plan"] for x in views.values() if x["plan"]]
+        v["plan"] = max(plans, key=lambda p: p["made"]) if plans else None
+        lead = self.arms[v["plan"]["arm"]] if v["plan"] else next((h for h in hs if h._grasp), hs[0])   # the arm that is being planned for
+        v["grasp"], v["jaw_max"] = lead._grasp, lead.cfg["gripper"]["jaw_max_m"]
+        v["tcp"], v["gripper"] = views[lead.name]["tcp"], views[lead.name]["gripper"]
+        v["notes"] = [f"{a}: {n}" for a, x in views.items() for n in x["notes"]]
+        v["last"] = max((x["last"] for x in views.values() if x["last"]), key=lambda l: float(l[0]), default=[])
         q = hs[0].q_now()
         for h in hs:
             v["q"].update({j: float(a) for j, a in h.arm.true(q).items() if j in h.arm.joints or j == h.gripper_joint})
             ws = h.cfg["workspace"]
             box = np.array([[x, y, 0.0, 1.0] for x, y in ((ws["x"][0], ws["y"][0]), (ws["x"][1], ws["y"][0]), (ws["x"][1], ws["y"][1]), (ws["x"][0], ws["y"][1]), (ws["x"][0], ws["y"][0]))]) @ h.T_wb.T
-            c = h.cams.get("scene")
-            if h is not hs[0] and c is not None and c.T is not None:
-                v["areas"][f"{h.name}'s scene camera"] = h._visible_area(c, h.cfg["table_z"])
             v["arms"].append({"name": h.name, "box": [[float(x), float(y), 0.001] for x, y, *_ in box], "tcp": h.arm.pose(q).tolist(),
                               "gripper": h._pct(q.get(h.gripper_joint, float("nan"))) / 100, "jaw_max": h.cfg["gripper"]["jaw_max_m"],
                               "held": h.scene.held and h.scene.held["id"]})

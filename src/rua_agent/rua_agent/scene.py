@@ -73,12 +73,16 @@ class SceneMixin:
     def _add_table(self):
         if self.in_cell and self.shared is not None:   # one table for the cell: the first arm's harness put it there
             self._table = self.shared._table
-            self.ros.set_allowed("table", [self.cfg["base_link"]], True)
+            self.ros.set_allowed("table", self._table_links(), True)
             return
         z = self.cfg["table_z"]
         self._table = Obj("table", "table", (176, 196, 214), np.array([0.0 if self.in_cell else 0.2, 0.0, z - 0.026]), np.array([1.2, 1.2, 0.05]), 0.0, z - 0.051, source="harness", kind="table")
         self.ros.apply_scene(PlanningScene(world=PlanningSceneWorld(collision_objects=[self._co(self._table)])))
-        self.ros.set_allowed("table", [self.cfg.get("base_link", "base_link")], True)   # the base stands on it
+        self.ros.set_allowed("table", self._table_links(), True)   # the base stands on it
+
+    def _table_links(self):
+        """The links that stand on the table and may touch it: `table_links` in the config, else the base."""
+        return list(self.cfg.get("table_links") or [self.cfg.get("base_link", "base_link")])
 
     def _region(self):
         """The part of the table this arm looks at for objects: its workspace box and 5 cm around, as ((x0, x1), (y0, y1)) in the

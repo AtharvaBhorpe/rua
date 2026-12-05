@@ -68,8 +68,8 @@ joints:
     homing_offset: -577
     range_min: 1039
     range_max: 3058
-    p_coefficient: 16
-    i_coefficient: 0
+    p_coefficient: 32   # stronger, as joints 2-4: at P 16 it fell 0.3 rad behind on the cell's first move (5 Dec)
+    i_coefficient: 4
     d_coefficient: 32
     # if RViz moves the other way: direction: -1, center_tick: 2174, range_min: 1038, range_max: 3057
   joint_7:

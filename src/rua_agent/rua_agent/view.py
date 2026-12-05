@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 
 GREEN, YELLOW, ORANGE, BLUE, RED, CYAN = (60, 200, 90), (240, 200, 40), (255, 140, 0), (70, 130, 255), (235, 60, 60), (0, 220, 220)
-CAMS = ("scene", "overhead", "wrist")
+CAMS = ("scene", "overhead", "wrist", "so101_scene")   # so101_scene: in the cell, the SO-101's own scene camera (the D435f)
 
 
 def jaws(T, opening: float) -> list:
@@ -52,7 +52,8 @@ def blueprint(rrb, robot: str):
         rrb.Horizontal(
             rrb.Vertical(
                 rrb.Spatial2DView(origin="/scene/rgb", name="scene camera, with the model drawn on it", contents=drawn + ["+ /trail/**", "+ /workspace/**"]),
-                rrb.Horizontal(rrb.Spatial2DView(origin="/wrist/rgb", name="wrist camera, with the model drawn on it", contents=drawn),
+                rrb.Horizontal(rrb.Spatial2DView(origin="/so101_scene/rgb", name="the SO-101's scene camera (D435f), with the model drawn on it", contents=drawn + ["+ /trail/**", "+ /workspace/**"])
+                               if robot == "cell" else rrb.Spatial2DView(origin="/wrist/rgb", name="wrist camera, with the model drawn on it", contents=drawn),
                                rrb.Spatial2DView(origin="/overhead/rgb", name="overhead camera, with the model drawn on it", contents=drawn + ["+ /trail/**", "+ /workspace/**"])),
             ),
             rrb.Vertical(

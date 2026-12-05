@@ -65,6 +65,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         c = self.cfg   # the arm's names as they are in the model it is part of
         c["tcp_link"], c["base_link"] = prefix + c["tcp_link"], prefix + c.get("base_link", "base_link")
         c["touch_links"] = [prefix + l for l in c["touch_links"]]
+        if c.get("table_links"):
+            c["table_links"] = [prefix + l for l in c["table_links"]]
         if c.get("capsule_links"):
             c["capsule_links"] = [prefix + l for l in c["capsule_links"]]
         if (c.get("perception") or {}).get("wrist"):
@@ -129,7 +131,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             "notes": list(self.scene.notes),
         }
 
-    def view_state(self, perceive=False, urdf=False):
+    def view_state(self, perceive=False, urdf=False, only_cams=None):
         """Everything the Rerun viewer (`rua view`) draws, in one call. Not for the agent: it changes nothing, except
         that `perceive` looks at the scene again (the server only passes it on while no other call is running)."""
         if perceive:
@@ -139,6 +141,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         cams = {}
         self._sync_world()
         for name, c in self.cams.items():
+            if only_cams is not None and name not in only_cams:   # the cell asks each arm only for the cameras no other arm has shown
+                continue
             img, K, size = c.pinhole()  # the viewer draws through a plain pinhole: the lens distortion taken out
             d = c.depth(fresh=False)
             Tc = c.pose(T)
@@ -148,7 +152,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         plan = None
         if self.plans:  # the newest plan is drawn until it has run (a plan that ran is forgotten)
             p = list(self.plans.values())[-1]
-            plan = {"id": p.id, "ok": p.ok, "kind": p.kind, "steps": [int(i) for i in p.sample(40)], "n": len(p.qs),
+            plan = {"id": p.id, "ok": p.ok, "kind": p.kind, "made": p.made, "arm": self.name, "steps": [int(i) for i in p.sample(40)], "n": len(p.qs),
                     "issues": [i["message"] for i in p.issues], "tcp": [t.tolist() for t in p.poses(40)]}
         ws = self.cfg["workspace"]
         out = {"robot": self.cfg_name, "q": {j: float(v) for j, v in self.arm.true(q).items()},  # true angles: the twin then lies on the arm in the pictures
