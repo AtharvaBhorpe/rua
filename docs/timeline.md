@@ -876,6 +876,38 @@ The real limit is one USB 2 bus shared by four cameras: 8.5 to 12 frames a secon
 
 **Not tested:** a pick with the black; the SO-101 and orange after the cameras moved.
 
+## 5 December, 11:45: the SO-101 calibrated again; the orange's cameras placed through a relay
+
+**The SO-101's failed check had a different cause.** Its arm stack (Station bridge, ros2_control,
+MoveIt) and its wrist camera had stopped; its harness server was still answering from old readings,
+and a server started before `max_rms_px` existed refused the option. Stack, wrist camera and server
+were started again; torque on moved no joint more than 6 steps (0.5 degrees). A screen recording from
+05:37 had never stopped (4.5 GB); stopped by its PID.
+
+**SO-101 scene calibration, both cameras watching the tag:** 5.25 px over 32 KD overhead views, the
+D435f 2.16 px over 17. Shoulder lift +3.09 degrees (this morning +3.29), elbow -1.2. Table at -7.7 mm,
+tilted 0.4 degrees. The jaws drawn on the D435f's picture sit on the fingers.
+
+**The orange and the shared cameras.** The D435 and UGREEN publish on the black's ROS domain 12; the
+orange runs on 11. Moving the orange to 12 was asked for, but both ElRobot stacks use the same node and
+topic names (`/move_group`, `/controller_manager`, `/joint_states`, `/station_bridge`), so on one
+domain each would command the other's arm. Decision: relay the five camera topics from 12 to 11 (a
+40-line rclpy script with one context per domain, in the scratchpad) until stage 2 gives every arm its
+namespace. Alternatives: namespace the ElRobot launch now (that is stage 2's work), or compute the
+orange's camera poses offline from the black's (a second code path for the same thing). Through the
+relay the D435 arrives at 9 frames a second, the UGREEN at 4 (1080p raw over the loopback).
+
+The orange's stack was also down; it was started read-only (torque off) so the harness sees its real
+joints. The D435 moved 41 mm and the UGREEN 209 mm from their old poses; the check: the orange's tag
+3 mm (6 px) from where its model puts it.
+
+![The SO-101's jaws on the D435f's picture after the calibration](images/so101_jaws_d435f_after_recalib.jpg)
+![The orange's jaws on the D435's picture, through the relay](images/orange_jaws_d435_after_cameras_moved.jpg)
+
+**Clip:** `recordings/20261205-111354-so101_recalib.mp4`.
+
+**Not tested:** the orange with torque on; the SO-101's wrist camera after its recalibration.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
