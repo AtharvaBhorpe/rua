@@ -339,7 +339,14 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         return str(path)
 
     # ------------------------------------------------------------------ motion
+    def _fresh(self):
+        """Nothing moves on old servo readings (the station bridge says how old they are)."""
+        age = self.ros.readings_age()
+        if age is not None and age > 1.0:
+            raise HarnessError(f"the servo readings are {age:.1f} s old: Station or the bridge has stopped. Nothing was moved. Tell the operator.")
+
     def execute(self, plan_id):
+        self._fresh()
         p = self._plan(plan_id)
         if p.noop:
             del self.plans[p.id]
@@ -368,6 +375,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
     def gripper(self, position="open", duration=1.0):
         """'open', 'close', or percent open (0 = closed, 100 = fully open). Returns where the jaws stopped:
         `stalled` means they stopped short of what was asked, which is how a held object shows."""
+        self._fresh()
         g = self.cfg["gripper"]
         if isinstance(position, str):
             if position not in ("open", "close", "closed"):

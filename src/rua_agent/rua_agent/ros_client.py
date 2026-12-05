@@ -3,6 +3,8 @@
 Everything here talks ROS; nothing here decides what is safe. That is harness.py's job.
 """
 
+import json
+import math
 import threading
 import time
 
@@ -54,6 +56,8 @@ class MoveItClient:
         self.execute_ac = ActionClient(n, ExecuteTrajectory, "/execute_trajectory", callback_group=cb)
         self.gripper_ac = ActionClient(n, FollowJointTrajectory, "/gripper_controller/follow_joint_trajectory", callback_group=cb)
         self._goal_handles = []
+        self._fresh_at = None   # when the station bridge last reported every arm's servo readings fresh; None: no bridge
+        n.create_subscription(String, "/station_bridge/status", self._on_bridge, 1, callback_group=cb)
         # Stopping: MoveIt's own "stop" event, plus an empty trajectory to each controller
         # (joint_trajectory_controller treats that as "hold where you are").
         from trajectory_msgs.msg import JointTrajectory
@@ -68,6 +72,17 @@ class MoveItClient:
     def _on_js(self, msg):
         with self._js_lock:
             self._js = msg
+
+    def _on_bridge(self, msg):
+        if all(a["fresh"] for a in json.loads(msg.data)["arms"].values()):
+            self._fresh_at = time.monotonic()
+        elif self._fresh_at is None:
+            self._fresh_at = -math.inf   # a bridge that has not been fresh yet
+
+    def readings_age(self):
+        """Seconds since the station bridge last reported every arm fresh. None without a bridge (mock hardware, the
+        practice world, the serial driver)."""
+        return None if self._fresh_at is None else time.monotonic() - self._fresh_at
 
     def wait_ready(self, timeout=60):
         t0 = time.time()
