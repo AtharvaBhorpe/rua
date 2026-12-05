@@ -1370,6 +1370,43 @@ group: the bridge got it from me and again from `ros2 launch`, and the second on
 (`KeyboardInterrupt` in `stop()`). Torque was then written off straight through Station and read back 0 on all 22
 servos. Correction: SIGINT to the launch process only. Proposed, not done: `stop()` ignores SIGINT while it writes.
 
+## 5 December, 17:00: the first real pick on Ubuntu (orange, pink cube), and a place that would not start
+
+**Pick: done.** The operator moved the pink cube fully into the D435's view; three looks measured it 4 x 3 x 3 cm
+(it had swung between 4 and 12 cm long at the picture's edge). The first grasps were all refused by `obj8`, a
+6 x 5 x 12 cm box that was the orange's own second link, plus four smaller boxes at its base (open item 3): forgotten
+by hand. Then: a top-down grasp across the 33 mm side, jaws 48 mm open; the move to hover drawn on both cameras and
+run; `pick`: `holding: True`, the jaws stalled at 36 mm. **Measured:** the arm stopped 8 mm below and 7 mm beside
+the hover point it was sent to (joint offsets not checked since the move, or sag); the 48 mm opening absorbed it.
+
+![At the hover point](images/orange_pink_hover.jpg)
+![Holding the pink cube](images/orange_pink_held.jpg)
+
+**Place on the board's near corner: refused by the bridge, twice.** Straight down does not reach (0.33 m from the
+base); 70 degrees plans (6.6 s, lowest 39 mm). Both runs ended `CONTROL_FAILED`: the bridge would not write
+`orange_joint_7` (the wrist roll), whose command started more than `ARM_RAD` (0.05 rad) from where the joint was
+(0.45 against 0.50, then 0.14 against 0.23): it never took a first command, fell 0.31 rad behind, and the controller
+aborted. Under the cube's weight the wrist roll sank between the tries. Stopped after the second try; the jaws were
+opened where the arm stood and the cube dropped about 1 cm onto its old place. **Not known yet:** whether joint 7's
+servo is too weak or its gains too low for a held load at 70 degrees, or whether the rule should take the
+controller's own start point. Next: watch joint 7's error during a move with a held cube, then decide.
+
+**Joint calibration check (17:10).** `check_calibration` (the gripper tag in the model against the camera): the black
+6.6 mm (13 px, overhead), the SO-101 7.5 mm (7 px, D435f), both just over the 5 mm limit; the orange's tag (103)
+not decoded from any pose tried (pointing down at the cube, and drawn back to 10 cm), though its drawn jaws sit on
+its real jaws by eye. Each arm wears its own tag: orange 103, black 104, SO-101 102.
+
+## 5 December, 17:30: the black and the SO-101 calibrated again
+
+The SO-101 (single-arm stack, the D435f watching its tag): 1.51 px over 24 views; joints off by up to 2.35 degrees
+(shoulder lift). The black: MoveIt would plan nothing, because at its folded rest its gripper base touched its own
+first link in the model (`Gripper_Base - Joint_01`, the start state in collision): the operator lifted it by hand,
+torque off. Then 5.63 px over 24 views (the UGREEN watching); joints off by up to 4.2 degrees (joint 5); its base now
+1 mm from the table instead of 12.5 mm under it (open item 6). Both fixes of the joint zeros are still to be folded
+into the servo zeros (the harness allows for them meanwhile). The D435 had moved again (28 to 42 mm): placed at
+1280 x 720, 0.26 px. `cell_bases.py`: the black up 12 mm, the SO-101 by 6 to 10 mm. **Mistake:** before stopping
+the black's stack I sent it to "ready", not to rest; with torque off it dropped onto the table (no damage seen).
+
 ## Open items
 
 1. ~~The D435 is not placed~~: placed again on 5 Dec, 16:40 (both cameras). Check the jaws drawn on the pictures.
@@ -1393,3 +1430,4 @@ servos. Correction: SIGINT to the launch process only. Proposed, not done: `stop
 10. A harness call made while MoveIt is down breaks the kernel's connection (`rua reset` restores it).
 11. The black's D435f jaws were not judged (at the picture's edge); the wrist cameras are not used in the
     cell.
+12. **The orange's wrist roll (`orange_joint_7`) cannot start a move while holding:** it sags more than the bridge's 0.05 rad first-command rule allows (5 Dec, 17:00).
