@@ -29,7 +29,8 @@ class Cell:
         self.arms = {}
         for name, a in cfg["arms"].items():   # each arm's base pose is read from the running robot model (Harness)
             first = next(iter(self.arms.values()), None)   # the first arm's harness makes what the others share
-            self.arms[name] = Harness(a["config"], workdir=workdir, world=world, confirm=confirm, arm_name=name, prefix=a["prefix"], shared=first)
+            self.arms[name] = Harness(a["config"], workdir=workdir, world=world, confirm=confirm, arm_name=name, prefix=a["prefix"], shared=first,
+                                      overrides=a.get("overrides"))
         for h in self.arms.values():
             h.peers = list(self.arms.values())
         first = next(iter(self.arms.values()))

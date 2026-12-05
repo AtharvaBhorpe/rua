@@ -166,3 +166,14 @@ def test_a_grasp_pose_leans_towards_its_own_base():
     assert T[:2, 2] / np.linalg.norm(T[:2, 2]) == pytest.approx([0.0, -1.0], abs=1e-6)   # the approach points away from that base
     assert abs(T[:3, 0] @ [1.0, 0.0, 0.0]) == pytest.approx(1.0, abs=1e-6)              # the jaws close along the cell's x, as asked
     assert tool_pose([0.2, 0.0, 0.03], 60, np.array([0.0, 1.0, 0.0])) == pytest.approx(tool_pose([0.2, 0.0, 0.03], 60, np.array([0.0, 1.0, 0.0]), np.eye(4)))
+
+
+# ---------------------------------------------------------------- what the cell changes in an arm's own config
+def test_the_cell_can_override_parts_of_an_arms_config():
+    from rua_agent.harness import merged
+    cfg = {"max_speed": 0.5, "perception": {"scene": {"rgb_topic": "/camera/camera/color/image_raw", "depth_topic": "/d"}, "wrist": {"rgb_topic": "/w"}, "segmenter": "sam3"}}
+    out = merged(cfg, {"perception": {"wrist": None, "scene": {"rgb_topic": "/d435f/camera/color/image_raw"}}})
+    assert out["perception"]["wrist"] is None                       # left out in the cell
+    assert out["perception"]["scene"] == {"rgb_topic": "/d435f/camera/color/image_raw", "depth_topic": "/d"}   # one key changed, the rest kept
+    assert out["perception"]["segmenter"] == "sam3" and out["max_speed"] == 0.5
+    assert merged(cfg, None) == cfg and cfg["perception"]["wrist"] == {"rgb_topic": "/w"}                      # the arm's own config is not touched

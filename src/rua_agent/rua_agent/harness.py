@@ -45,13 +45,20 @@ def _err(code):
     return ERR.get(code, str(code))
 
 
+def merged(cfg, over):
+    """`cfg` with `over` laid on top: a dict is merged key by key, anything else replaces (None: left out)."""
+    if not over:
+        return cfg
+    return {**cfg, **{k: merged(cfg[k], v) if isinstance(v, dict) and isinstance(cfg.get(k), dict) else v for k, v in over.items()}}
+
+
 class Harness(SceneMixin, CalibMixin, AssistMixin):
-    def __init__(self, cfg_path=None, workdir=None, world=None, allow_truth=False, confirm=False, arm_name=None, prefix="", shared=None, T_world_base=None):
+    def __init__(self, cfg_path=None, workdir=None, world=None, allow_truth=False, confirm=False, arm_name=None, prefix="", shared=None, T_world_base=None, overrides=None):
         """One arm. Alone: nothing after `confirm`. In the cell (cell.py): `arm_name` is its planning group, `prefix` what its
         links, joints and controllers start with, `T_world_base` where its own frame stands in the cell frame, and `shared`
         another arm's harness whose ROS client, scene model and table it uses. Positions in and out are then in the cell frame."""
         cfg_path = self._resolve_cfg(cfg_path or os.environ.get("RUA_CONFIG") or "so101_pgripper")
-        self.cfg, self.cfg_name = yaml.safe_load(Path(cfg_path).read_text()), Path(cfg_path).stem
+        self.cfg, self.cfg_name = merged(yaml.safe_load(Path(cfg_path).read_text()), overrides), Path(cfg_path).stem   # overrides: what the cell changes (cell.yaml)
         self.workdir = Path(workdir or os.environ.get("RUA_WORKDIR", Path.home() / ".rua"))
         (self.workdir / "images").mkdir(parents=True, exist_ok=True)
         self.in_cell, self.name, self.peers = arm_name is not None, arm_name or self.cfg_name, [self]   # peers: every arm of the cell (cell.py fills it)
