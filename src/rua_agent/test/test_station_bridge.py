@@ -239,3 +239,15 @@ def test_a_short_register_dump_is_a_missing_reading_not_a_crash():
     assert fake.calls == [] and b.status()["arms"]["so101"]["fresh"] is False
     fake._dump = full                                    # the next full reading: fresh again
     assert b.state("so101") is not None
+
+
+def test_an_unexpected_end_leaves_the_arms_holding():
+    """The operator's choice after the drop of 5 Dec: if the bridge ends by an error, the servos keep torque and hold their
+    last goal (the arms freeze); a deliberate stop, or a start that did not finish, switches torque off as before."""
+    from rua_agent.station_bridge import end
+    for started, deliberate, off in ((True, True, True), (False, False, True), (True, False, False)):
+        b, fake = so101(); b.start(); fake.calls.clear()
+        said = []
+        end(b, started, deliberate, said.append)
+        assert bool(fake.calls) == off, (started, deliberate)
+        assert off or "holding" in said[0]

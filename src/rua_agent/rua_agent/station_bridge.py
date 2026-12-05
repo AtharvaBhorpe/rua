@@ -149,6 +149,16 @@ class Bridge:
             log.warning(*msg)
 
 
+def end(bridge, started, deliberate, say):
+    """How the bridge leaves the arms. A deliberate stop, or a start that did not finish: torque off, as the driver does.
+    An end by an error: torque stays on and every servo holds its last goal (the arms freeze, with nothing driving them),
+    the operator's choice after all three arms dropped on 5 Dec."""
+    if deliberate or not started:
+        bridge.stop()
+    else:
+        say("the station bridge ended by an error: torque left on, every servo holding its last goal. Start the stack again.")
+
+
 def main():
     """The ROS node. It holds no rules: parameters and messages onto a Bridge."""
     import json
@@ -189,8 +199,10 @@ def main():
     deadline = time.monotonic() + 15.0
     while link.latest()[1] == 0.0 and time.monotonic() < deadline:   # Station's first state
         time.sleep(0.1)
+    started = deliberate = False
     try:
         bridge.start()
+        started = True
         node.get_logger().info(f"station bridge: {', '.join(f'{a} on {arm.serial}' + (' (read only)' if arm.read_only else '') for a, arm in arms.items())}")
 
         def publish():
@@ -217,6 +229,6 @@ def main():
         node.create_timer(0.2, report)
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
-        pass
+        deliberate = True
     finally:
-        bridge.stop()   # torque off, as the driver does when it is deactivated; also when start() fails partway
+        end(bridge, started, deliberate, node.get_logger().error)
