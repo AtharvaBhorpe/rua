@@ -1007,6 +1007,17 @@ wrong: my stop test first passed for the wrong reason: it used the black, whose 
 outside its narrowed box, so its plan was refused before it moved and the test took that refusal for
 a stop. It now uses the orange and checks that the move began and did not arrive.
 
+**Task 8, several arms in one plan.** `cell.plan_together({arm: goal})`, then `cell.execute(id)`. A goal
+is a named pose, joint angles or a tool pose; each tool pose is turned into that arm's joint angles
+by its own reach, and MoveIt plans one joint-space trajectory for the SRDF group that is exactly those
+arms, checking them against each other along the whole motion. Each arm's tool path is checked
+against its own box and speed cap. Limits, stated to the agent in the call's text: no straight tool
+lines, and no reaction: if one arm falls behind, all stop. Measured on the mock stack: the orange to
+a tool pose and the SO-101's first joint to 25 degrees in one plan; half-way through both were under
+way; the orange ended within 5 mm, the SO-101 within 0.5 degrees. A goal one arm cannot reach is
+refused by that arm's name. 10 live tests, 142 offline. Not tested: two ElRobots together (the
+black cannot move in the mock cell), and anything on the real arms.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

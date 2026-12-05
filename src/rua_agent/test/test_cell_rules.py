@@ -118,3 +118,42 @@ def test_the_kernels_cell_object_sends_each_call_to_its_arm():
     assert cell.orange.tcp().tolist() == [0, 0, 0]              # the skills in plain Python work per arm
     with pytest.raises(AttributeError):
         cell.orange._perceive
+
+
+# ---------------------------------------------------------------- several arms in one plan
+from pathlib import Path
+
+SRDF = (Path(__file__).parents[3] / "src/rua_cell/config/cell.srdf").read_text()
+
+
+def test_together_picks_the_pair_group():
+    cell = SimpleNamespace(ros=SimpleNamespace(srdf=SRDF), arms=dict.fromkeys(("orange", "black", "so101")))
+    assert C.Cell._group(cell, ["orange", "so101"]) == "orange_so101"
+    assert C.Cell._group(cell, ["so101", "orange"]) == "orange_so101"
+    assert C.Cell._group(cell, ["black", "orange"]) == "orange_black"
+    assert C.Cell._group(cell, ["orange", "black", "so101"]) == "cell"
+    for bad in (["orange"], ["orange", "orange"], ["orange", "purple"]):
+        with pytest.raises(HarnessError):
+            C.Cell._group(cell, bad)
+
+
+def test_a_goal_is_a_named_pose_joint_angles_or_a_tool_pose():
+    a, _ = pair()
+    a.cfg["named_poses"] = {"up": [0.0, 0.1, -0.2, 0.0]}
+    a.solve_ik = lambda pos, pitch_deg=90.0, yaw_deg=None, quat=None: {j: 0.5 for j in a.arm.joints} if pos[0] < 0 else (_ for _ in ()).throw(HarnessError("no collision-free IK"))
+    cell = SimpleNamespace(arms={"left": a})
+    assert C.Cell._joint_goal(cell, "left", "up") == dict(zip(a.arm.joints, [0.0, 0.1, -0.2, 0.0]))
+    q = C.Cell._joint_goal(cell, "left", {"q": {"left_yaw": 90}})
+    assert q["left_yaw"] == pytest.approx(math.pi / 2) and q["left_shoulder"] == a.q["left_shoulder"]   # joints not named stay
+    assert C.Cell._joint_goal(cell, "left", {"pos": [-0.1, 0, 0.05], "pitch_deg": 60}) == {j: 0.5 for j in a.arm.joints}
+
+
+def test_together_refused_when_one_goal_unreachable():
+    a, _ = pair()
+    a.cfg["named_poses"] = {}
+    a.solve_ik = lambda *args, **k: (_ for _ in ()).throw(HarnessError("no collision-free IK for pos=[0.9, 0, 0]"))
+    cell = SimpleNamespace(arms={"left": a})
+    for goal, word in (({"pos": [0.9, 0, 0]}, "no collision-free IK"), ("nowhere", "known poses"), ({"q": {"left_yaw": 400}}, "limits"), ({"q": {"right_yaw": 1}}, "left_yaw"), (42, "goal")):
+        with pytest.raises(HarnessError, match="left") as e:
+            C.Cell._joint_goal(cell, "left", goal)
+        assert word in str(e.value)

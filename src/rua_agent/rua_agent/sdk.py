@@ -139,7 +139,8 @@ class Episode:
 # ---------------------------------------------------------------- helpers
 class Cell:
     """The cell: `cell.orange`, `cell.black`, `cell.so101` are each an arm with every `ep` call and skill; what spans the
-    arms is here (`describe`, `objects`, `who_reaches`, `handover`, `stop`). All positions are in the cell frame: origin at the centre
+    arms is here (`describe`, `objects`, `who_reaches`, `handover`, `stop`, and `plan_together` with `execute` to move
+    several arms in one plan). All positions are in the cell frame: origin at the centre
     of the board on the table, z up."""
 
     def __init__(self, remote, arms):

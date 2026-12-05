@@ -34,7 +34,8 @@ CALLS = {
 
 
 # What the cell itself answers (cell.py). In a cell an arm's call carries its arm: "orange.plan_pose" is CALLS["plan_pose"] on the orange.
-CELL_CALLS = {"describe": "agent free", "objects": "agent free", "who_reaches": "agent lock", "handover": "agent lock", "stop": "agent free"}
+CELL_CALLS = {"describe": "agent free", "objects": "agent free", "who_reaches": "agent lock", "handover": "agent lock", "stop": "agent free",
+              "plan_together": "agent lock", "execute": "agent lock"}
 
 
 class HarnessError(Exception):

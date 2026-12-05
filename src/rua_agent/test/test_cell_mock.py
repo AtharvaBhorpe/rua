@@ -6,6 +6,7 @@
 Skipped unless RUA_CELL_MOCK=1: without it this file would talk to whatever MoveIt is on the domain, perhaps a real arm's."""
 import os
 
+import numpy as np
 import pytest
 
 pytestmark = pytest.mark.skipif(os.environ.get("RUA_CELL_MOCK") != "1", reason="RUA_CELL_MOCK=1 and `pixi run cell-mock` on this ROS domain")
@@ -126,3 +127,30 @@ def test_stop_stops_every_arm(cell):
     assert "execution ended" in result.get("e", ""), result        # the motion was cut short, not refused before it began
     assert 1 < abs(cell.orange.observe()["q"]["orange_joint_1"]) < 60   # it had started, and it did not arrive
     turn(cell.orange, 0)
+
+
+def test_two_arms_move_at_once(cell):
+    """One plan, two arms, both moving in the same seconds. (The orange and the SO-101: the black cannot move in the mock cell.)"""
+    import threading
+    import time
+    goal = {"orange": {"pos": [-0.20, -0.15, 0.10]}, "so101": {"q": {"so101_shoulder_pan": 25}}}
+    plan = cell.plan_together(goal, speed=0.3)
+    assert plan["ok"] and plan["arms"] == ["orange", "so101"] and plan["duration"] > 1.0
+    seen = []
+    t = threading.Thread(target=lambda: seen.append(cell.execute(plan["id"])))
+    q0 = (cell.orange.observe()["q"]["orange_joint_2"], cell.so101.observe()["q"]["so101_shoulder_pan"])
+    t.start()
+    time.sleep(plan["duration"] / 2)
+    from rua_agent import rpc
+    mid = rpc.Remote(retries=1)                                   # observe never waits for the motion
+    qm = (mid.call("orange.observe")["q"], mid.call("so101.observe")["q"])
+    t.join(30)
+    assert seen and seen[0]["done"]
+    assert np.linalg.norm(np.array(seen[0]["tcp"]["orange"]) - [-0.20, -0.15, 0.10]) < 0.005
+    assert cell.so101.observe()["q"]["so101_shoulder_pan"] == pytest.approx(25, abs=0.5)
+    assert abs(qm[1]["so101_shoulder_pan"] - q0[1]) > 2 and abs(qm[1]["so101_shoulder_pan"] - 25) > 2   # half way, the SO-101 was under way
+    assert any(abs(qm[0][j] - cell.orange.observe()["q"][j]) > 2 for j in qm[0])                        # and so was the orange
+    with pytest.raises(Exception, match="orange"):               # a goal for one arm is refused by name
+        cell.plan_together({"orange": {"pos": [0.9, 0.0, 0.1]}, "so101": "home"})
+    back = cell.plan_together({"orange": {"q": {j: 0 for j in cell.orange.observe()["q"]}}, "so101": {"q": {"so101_shoulder_pan": 0}}}, speed=0.5)
+    cell.execute(back["id"])
