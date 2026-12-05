@@ -1238,6 +1238,36 @@ bridge, once the test counted only the writes after the stale moment).
 colour in its circle (forgetting the shadow hid the cyan cube); a cube within about 8 cm of the jaws is
 not added.
 
+## 5 December, 14:35: the first handover across the cell, orange to SO-101
+
+After the gripper fix (stack restarted) and the D435f placed from the board:
+1. The orange picked the pink cube (hover check: 2.0, 3.5, 2.2 mm off; jaws stalled at 71 %).
+2. It set it down on the strip at (-0.10, 0.00), tilted 45 degrees (the only way it reaches there);
+   the jaws opened fully this time; the cube tipped onto its side as expected (first picture). Then the
+   orange folded to rest.
+3. The SO-101 looked through its own camera (now right: cyan and pink boxes on the cubes) and planned a
+   grasp at 45 degrees from its side across the cube's 31 mm side. At its hover point it was 4.3 mm off
+   (2.6 mm along the closing direction) (second picture). The grasp, recomputed with its own gripper
+   over the cube, measured the side as 18 mm and opened the jaws only 34 mm: opened fully (50 mm)
+   by hand. The straight line down was refused in its last 3 mm (fingertips at the table at 45
+   degrees); it stopped 5 mm short along the approach. The jaws stalled at 32 % (16 mm: the foam
+   squeezed, or an edge), lifted.
+4. Depth (both D435s): the pink pixels 48 to 80 mm above the table, at the tool's height: held. At the
+   SO-101's ready pose the table is empty of pink (third picture).
+
+What went wrong and was learned: twice a flat overhead picture made a cube look in or out of the jaws
+when depth said the opposite; the operator said so ("use the depth info to see"). A cube's position
+from the centre of all pink pixels was 11 cm wrong (pink on other things nearby); the perception look
+had it right. Grasps planned with the arm's own gripper over the object mis-measure it: measure before
+moving in. To build: grasp proposals that keep the object's size from before the approach; a check of
+'held' by depth in `pick_verified`; `handover` that allows for the held object and the joint margin.
+
+![The cube set down on the strip](images/handover_placed_on_strip.jpg)
+![The SO-101 at its hover point, jaws open](images/handover_so101_hover.jpg)
+![Done: the table empty of pink, the SO-101 holding it at ready](images/handover_done.jpg)
+
+**Clip:** `recordings/20261205-141522-cell_handover_retry.mp4`.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
