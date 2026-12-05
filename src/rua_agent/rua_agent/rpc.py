@@ -23,7 +23,7 @@ CALLS = {
     "define_object": "agent lock", "forget_object": "agent lock", "grasps": "agent lock",
     "rgb": "agent lock", "depth": "agent lock", "height_map": "agent lock", "camera": "agent free",
     "view": "agent lock", "annotate": "agent free",
-    "allow_touch": "agent lock", "attach": "agent lock", "detach": "agent lock", "ik": "agent lock",
+    "allow_touch": "agent lock", "allow_contact": "agent lock", "look_for": "agent lock", "attach": "agent lock", "detach": "agent lock", "ik": "agent lock",
     "plan_pose": "agent lock", "plan_joints": "agent lock", "plan_named": "agent lock", "plan_line": "agent lock",
     "plan_swivel": "agent lock", "preview": "agent free", "execute": "agent lock", "gripper": "agent lock", "stop": "agent free",
     "sim_setup": "agent lock", "sim_truth": "agent lock",
@@ -35,7 +35,7 @@ CALLS = {
 
 # What the cell itself answers (cell.py). In a cell an arm's call carries its arm: "orange.plan_pose" is CALLS["plan_pose"] on the orange.
 CELL_CALLS = {"describe": "agent free", "objects": "agent free", "who_reaches": "agent lock", "handover": "agent lock", "stop": "agent free",
-              "plan_together": "agent lock", "execute": "agent lock"}
+              "plan_together": "agent lock", "execute": "agent lock", "view_state": "server idle"}
 
 
 class HarnessError(Exception):

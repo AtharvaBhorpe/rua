@@ -104,6 +104,34 @@ class Episode:
         self.execute(self.plan_line(above, pitch_deg=pitch_deg, speed=speed))
         return placed
 
+    def twist(self, turns, speed=None, open_pct=60):
+        """Turn what the jaws hold about the tool's axis by `turns` (+ and - are the two ways round): screwing a nut or a cap.
+        The last joint turns as far as its limits allow, the jaws open, it turns back, the jaws close again, until the turns
+        are done. The part must stay where it is when the jaws let go (on its thread): it is detached from the model first.
+        Nothing here feels torque: "tight" is your call (a number of turns, or look). Returns {"turned_deg", "regrasps",
+        "lost": the jaws closed on nothing after a stroke}."""
+        o = self.observe()
+        j = list(o["q"])[-1]
+        lo, hi = o["joint_limits"][j][0] + 5, o["joint_limits"][j][1] - 5
+        left, sign, regrasps, lost = turns * 360.0, (1 if turns > 0 else -1), 0, False
+        if o.get("held"):
+            self.detach()
+        while abs(left) > 0.5:
+            now = self.observe()["q"][j]
+            room = hi - now if sign > 0 else now - lo
+            if room < 5:   # out of travel: let go, wind back, take hold again
+                self.gripper(open_pct)
+                self.execute(self.plan_joints({j: lo if sign > 0 else hi}, speed))
+                if not self.gripper("close")["stalled"]:
+                    lost = True
+                    break
+                regrasps += 1
+                continue
+            step = sign * min(abs(left), room)
+            self.execute(self.plan_joints({j: now + step}, speed))
+            left -= step
+        return {"turned_deg": turns * 360.0 - left, "regrasps": regrasps, "lost": lost, "joint": j}
+
     def pick_verified(self, ref, max_tries=2, **kw):
         """pick(), then check: the jaws stopped on something, and after the lift the object is no longer seen
         where it stood. On a miss, look again and retry with the re-measured pose."""
@@ -152,6 +180,33 @@ class Cell:
         if name not in CELL_CALLS:
             raise AttributeError(f"cell has no '{name}'. Its calls: {list(CELL_CALLS)}; arms: {self.arm_names} (each has the calls of ep)")
         return lambda *a, **k: self._r.call(name, *a, **k)
+
+    # ---------------------------------------------------------------- skills across arms (plain Python: read, copy, improve)
+    def pass_object(self, ref, to, pick=True, **kw):
+        """Bring an object to the arm `to`: if it is out of that arm's reach, an arm that reaches it puts it down at
+        cell.handover(...) and goes home, then `to` looks and picks it up (`pick=False`: leaves it standing there).
+        One arm moves at a time; the object is put down and picked up, not handed over in the air.
+        Returns {"holding", "by", "from", "at"}."""
+        who = self.who_reaches(ref)
+        if not who:
+            raise HarnessError(f"no arm reaches {ref}: it is outside every arm's workspace (cell.describe() shows them)")
+        if to in who:
+            return {"holding": bool(pick and getattr(self, to).pick_verified(ref, **kw)["holding"]), "by": to, "from": to, "at": None}
+        src = who[0]
+        a, b = getattr(self, src), getattr(self, to)
+        spot = self.handover(src, to)
+        r = a.pick_verified(ref, **kw)
+        if not r["holding"]:
+            raise HarnessError(f"{src} could not pick {ref}: {r.get('why', r)}")
+        a.place(spot["pos"])
+        a.home()          # out of the other arm's way
+        b.reperceive()    # the other arm finds it where it stands now, through its own camera
+        return {"holding": bool(pick and b.pick_verified(ref, **kw)["holding"]), "by": to, "from": src, "at": spot["pos"]}
+
+    def find(self, words):
+        """Objects that fit a description in words, looked for through every arm's camera: {arm: [objects]} for the arms that found any."""
+        found = {a: getattr(self, a).look_for(words) for a in self.arm_names}
+        return {a: objs for a, objs in found.items() if objs}
 
 
 def connect(retries=60) -> Episode:

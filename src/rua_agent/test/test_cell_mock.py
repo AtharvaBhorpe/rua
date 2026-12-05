@@ -78,7 +78,7 @@ def cell():
         pytest.skip(f"no cell server (rua serve --cell): {e}")
 
 
-def turn(arm, deg, speed=0.5):
+def turn(arm, deg, speed=0.3):
     """Plan the arm's first joint to `deg` and run it."""
     j = first_joint(arm.observe()["named_poses"] and arm._arm)
     return arm.execute(arm.plan_joints({j: deg}, speed)["id"])
@@ -98,7 +98,7 @@ def test_one_cell_object_drives_each_arm(cell):
 
 
 def test_a_plan_is_refused_once_another_arm_has_moved(cell):
-    plan = cell.orange.plan_joints({"orange_joint_1": 15}, 0.5)
+    plan = cell.orange.plan_joints({"orange_joint_1": 15}, 0.3)
     turn(cell.so101, 10)      # (not the black: its mock rest pose is outside its own narrowed box, so it cannot move in the mock cell)
     with pytest.raises(Exception, match="so101.*moved"):
         cell.orange.execute(plan["id"])
@@ -152,5 +152,44 @@ def test_two_arms_move_at_once(cell):
     assert any(abs(qm[0][j] - cell.orange.observe()["q"][j]) > 2 for j in qm[0])                        # and so was the orange
     with pytest.raises(Exception, match="orange"):               # a goal for one arm is refused by name
         cell.plan_together({"orange": {"pos": [0.9, 0.0, 0.1]}, "so101": "home"})
-    back = cell.plan_together({"orange": {"q": {j: 0 for j in cell.orange.observe()["q"]}}, "so101": {"q": {"so101_shoulder_pan": 0}}}, speed=0.5)
+    back = cell.plan_together({"orange": {"q": {j: 0 for j in cell.orange.observe()["q"]}}, "so101": {"q": {"so101_shoulder_pan": 0}}}, speed=0.3)
     cell.execute(back["id"])
+
+
+# ---------------------------------------------------------------- varied tasks: from the side, and resting on the table
+def test_side_grasps_approach_level(cell):
+    o = cell.orange
+    o.define_object(obb={"center": [-0.20, -0.12], "size": [0.03, 0.03, 0.08], "yaw_deg": 0}, label="bolt", id="bolt")
+    try:
+        side, above = o.grasps("bolt", side=True)["best"], o.grasps("bolt")["best"]
+        assert side is not None and side["pitch"] <= 35 and above["pitch"] >= 45
+        from rua_agent import geometry as G
+        approach = G.matrix_from_quat(side["quat"])[:, 2]
+        assert abs(approach[2]) < 0.6                              # nearer level than vertical: the top of the bolt stays free
+        assert approach[:2] @ (np.array(side["pos"][:2]) - cell.describe()["orange"]["base"]["pos"][:2]) > 0   # and from this arm's own side
+    finally:
+        o.forget_object("bolt")
+
+
+def test_a_held_object_may_rest_on_the_table_when_allowed(cell):
+    o = cell.orange
+    o.define_object(obb={"center": [-0.20, -0.12], "size": [0.03, 0.03, 0.08], "yaw_deg": 0}, label="bolt", id="bolt")
+    g = o.grasps("bolt", side=True)["best"]
+    o.execute(o.plan_pose(g["hover"], quat=g["quat"], speed=0.3))
+    o.gripper(g["open"])
+    o.allow_touch("bolt", True)
+    o.execute(o.plan_line(g["pos"], quat=g["quat"], speed=0.3))
+    o.attach("bolt")
+    try:
+        down = [g["pos"][0], g["pos"][1], g["pos"][2] - 0.015]     # 15 mm down: the bolt's foot goes into the table
+        with pytest.raises(Exception, match="collides|in the way"):   # refused when planned (the reach check) or when run (the path check)
+            o.execute(o.plan_line(down, quat=g["quat"], speed=0.3))
+        o.allow_contact("bolt", "table")
+        assert o.execute(o.plan_line(down, quat=g["quat"], speed=0.3))["done"]
+        o.allow_contact("bolt", "table", False)
+    finally:
+        o.detach()
+        o.forget_object("bolt")
+        o.gripper("open")
+        back = o.plan_joints({j: 0 for j in o.observe()["q"]}, 0.3)
+        o.execute(back["id"])

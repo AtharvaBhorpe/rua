@@ -159,7 +159,7 @@ class MoveItClient:
         req = GetPositionIK.Request()
         r = req.ik_request
         r.group_name, r.ik_link_name, r.pose_stamped, r.avoid_collisions = group, link, pose_stamped, avoid_collisions
-        r.robot_state = RobotState(joint_state=seed)
+        r.robot_state = RobotState(joint_state=seed, is_diff=True)   # a diff: on top of the current state, so what the gripper holds is checked too
         r.timeout = Duration(sec=int(timeout), nanosec=int((timeout % 1) * 1e9))
         res = self._call("ik", req)
         return res.error_code.val, res.solution.joint_state
@@ -199,7 +199,7 @@ class MoveItClient:
     def state_valid(self, group, js: JointState):
         req = GetStateValidity.Request()
         req.group_name = group
-        req.robot_state = RobotState(joint_state=js)
+        req.robot_state = RobotState(joint_state=js, is_diff=True)   # not a diff, MoveIt drops the attached object before it checks
         res = self._call("validity", req)
         return res.valid, [(c.contact_body_1, c.contact_body_2) for c in res.contacts]
 
@@ -210,22 +210,34 @@ class MoveItClient:
         if not res.success:
             raise RosError("MoveIt refused the planning scene update")
 
+    def clear_scene(self):
+        """Take everything out of MoveIt's scene: what is attached to any link, then every world object. For a server that
+        starts: its scene model is empty, and MoveIt's copy must be too."""
+        from moveit_msgs.msg import AttachedCollisionObject, CollisionObject, PlanningSceneWorld
+        ps = PlanningScene()
+        ps.robot_state.is_diff = True
+        ps.robot_state.attached_collision_objects = [AttachedCollisionObject(object=CollisionObject(operation=CollisionObject.REMOVE))]   # no id, no link: all
+        self.apply_scene(ps)
+        self.apply_scene(PlanningScene(world=PlanningSceneWorld(collision_objects=[CollisionObject(operation=CollisionObject.REMOVE)])))
+
     def get_scene(self, components):
         res = self._call("get_scene", GetPlanningScene.Request(components=PlanningSceneComponents(components=components)))
         return res.scene
 
-    def set_allowed(self, name, links, allowed: bool):
+    def set_allowed(self, name, links, allowed: bool, add=False):
         """Allow (or forbid again) contact between one world object and some robot links.
 
-        The object you grasp is itself an obstacle to MoveIt; this is how you let the jaws touch it."""
+        The object you grasp is itself an obstacle to MoveIt; this is how you let the jaws touch it.
+        `add`: `links` may also name things MoveIt's matrix does not have yet (another object, the table)."""
         scene = self.get_scene(PlanningSceneComponents.ALLOWED_COLLISION_MATRIX)
         acm = scene.allowed_collision_matrix
         names = list(acm.entry_names)
-        if name not in names:
-            names.append(name)
-            for e in acm.entry_values:
-                e.enabled.append(False)
-            acm.entry_values.append(AllowedCollisionEntry(enabled=[False] * len(names)))
+        for new in [name] + (list(links) if add else []):
+            if new not in names:
+                names.append(new)
+                for e in acm.entry_values:
+                    e.enabled.append(False)
+                acm.entry_values.append(AllowedCollisionEntry(enabled=[False] * len(names)))
         i = names.index(name)
         for l in links:
             if l not in names:

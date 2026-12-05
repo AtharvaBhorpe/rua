@@ -100,3 +100,49 @@ def test_no_bridge_no_age_and_never_fresh_is_old():
     assert arm.readings_age() is None                    # mock hardware, the practice world
     MoveItClient._on_bridge(c, status(elrobot=False))
     assert arm.readings_age() > 1.0
+
+
+def test_two_things_may_be_allowed_to_touch():
+    """A held object resting on the table: neither name need be in MoveIt's matrix yet."""
+    from moveit_msgs.msg import AllowedCollisionEntry, AllowedCollisionMatrix, PlanningScene
+    acm = AllowedCollisionMatrix(entry_names=["link_a"], entry_values=[AllowedCollisionEntry(enabled=[False])])
+    applied = []
+    c = SimpleNamespace(get_scene=lambda comp: PlanningScene(allowed_collision_matrix=acm), apply_scene=applied.append)
+    MoveItClient.set_allowed(c, "bolt", ["table"], True, add=True)
+    m = applied[0].allowed_collision_matrix
+    i, k = m.entry_names.index("bolt"), m.entry_names.index("table")
+    assert m.entry_values[i].enabled[k] and m.entry_values[k].enabled[i]
+    assert not m.entry_values[i].enabled[m.entry_names.index("link_a")]
+    assert all(len(e.enabled) == len(m.entry_names) for e in m.entry_values)
+    MoveItClient.set_allowed(c, "bolt", ["nowhere"], True)   # without add, an unknown name is left out, as before
+    assert "nowhere" not in applied[1].allowed_collision_matrix.entry_names
+
+
+def test_validity_and_ik_keep_what_the_gripper_holds():
+    """A robot state that is not a diff makes MoveIt drop the attached objects before it checks: the held object was then
+    never checked against the scene (5 Dec: a held bolt was driven 15 mm into the table without a refusal)."""
+    from geometry_msgs.msg import PoseStamped
+    from sensor_msgs.msg import JointState
+    sent = {}
+
+    def call(name, req, timeout=15.0):
+        sent[name] = req
+        return SimpleNamespace(valid=True, contacts=[], error_code=SimpleNamespace(val=1), solution=SimpleNamespace(joint_state=JointState()))
+    c = SimpleNamespace(_call=call)
+    js = JointState(name=["j"], position=[0.1])
+    MoveItClient.state_valid(c, "arm", js)
+    MoveItClient.ik(c, "arm", "tool", PoseStamped(), js)
+    assert sent["validity"].robot_state.is_diff and sent["ik"].ik_request.robot_state.is_diff
+
+
+def test_a_new_server_empties_moveits_scene():
+    """What an earlier server attached or added is not in the new server's model: left in MoveIt it is an obstacle nobody
+    lists (5 Dec: an object attached before a restart blocked every grasp after it)."""
+    from moveit_msgs.msg import CollisionObject
+    applied = []
+    MoveItClient.clear_scene(SimpleNamespace(apply_scene=applied.append))
+    detach, wipe = applied                                   # first off the gripper (MoveIt puts it into the world), then the world
+    (a,) = detach.robot_state.attached_collision_objects
+    assert detach.robot_state.is_diff and a.object.operation == CollisionObject.REMOVE and a.object.id == "" and a.link_name == ""
+    (w,) = wipe.world.collision_objects
+    assert w.operation == CollisionObject.REMOVE and w.id == ""

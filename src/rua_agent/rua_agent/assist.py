@@ -25,6 +25,7 @@ from .scene import HarnessError
 APPROACH = 0.06  # the hover pose: this far back along the approach, m (shorter where that is out of reach)
 OPEN_SPARE = 0.016  # the jaws open this much wider than the side they close across (not all the way: neighbours)
 PITCHES = (90, 75, -75, 60, -60, 45)  # 90 = straight down; negative leans back towards the base (helps close to it)
+SIDE_PITCHES = (0, 20, 35)  # from the side: level first (grasps(side=True)), for holding a part upright or leaving its top free
 JAW_TOL_DEG = 12.0  # a grasp whose jaws end up turned further than this from the object's side is no grasp
 
 
@@ -57,10 +58,12 @@ class AssistMixin:
         _, contacts = self.ros.state_valid(self.group, JointState(name=list(qt), position=[float(v) for v in qt.values()]))
         return None, "hits " + ", ".join(sorted({f"{a}->{b}" for a, b in contacts})[:3])
 
-    def grasps(self, ref, limit=8):
+    def grasps(self, ref, limit=8, side=False):
         """Grasp proposals for an object, best first: {"best", "feasible", "candidates", "message"}. Each has the tool
         pose at the grasp (`pos`, `quat`), the `hover` point before it, `open` (percent) for the jaws, `pitch`, `yaw_deg`,
-        `width` of the side the jaws close across, `ok` and `notes`. Draw one before using it: annotate(grasp=g, zoom=True)."""
+        `width` of the side the jaws close across, `ok` and `notes`. Draw one before using it: annotate(grasp=g, zoom=True).
+        `side`: approach level, from the arm's side of the object, in place of from above: the top stays free for another
+        arm to work on, and the object can be held standing on the table."""
         o = self.scene.obj(ref)
         jaw_max = self.cfg["gripper"]["jaw_max_m"]
         l, w, h = (float(v) for v in o.size)
@@ -75,8 +78,10 @@ class AssistMixin:
         try:
             for width, jaw, how in spans:
                 fits = width <= jaw_max - 0.005
-                for pitch in PITCHES:
+                for pitch in (SIDE_PITCHES if side else PITCHES):
                     notes, q, T, off = [how, f"pitch {pitch}"], None, None, 0.0
+                    if side and abs(tool_pose([o.center[0], o.center[1], z], pitch, jaw, self.T_wb)[:3, 0] @ jaw) < 0.8:
+                        continue  # from this arm's side the jaws cannot close across that span: it lies along the approach
                     for sgn in (1, -1):  # parallel jaws: a direction and its opposite are the same grasp, but not the same wrist turn
                         T = tool_pose([o.center[0], o.center[1], z], pitch, sgn * jaw, self.T_wb)
                         q, why = self._reach(T, seed)
@@ -105,7 +110,7 @@ class AssistMixin:
                                   "hover": (T[:3, 3] - T[:3, 2] * back).round(4).tolist(), "approach_m": back, "width": round(width, 4),
                                   "open": round(100 * float(np.clip((width + OPEN_SPARE) / jaw_max, 0.3, 1.0)), 1), "pitch": pitch,
                                   "yaw_deg": round(math.degrees(math.atan2(T[1, 0], T[0, 0])), 1), "ok": ok, "reachable": q is not None and hq is not None,
-                                  "score": round(pitch / 90.0 + min(0.02, jaw_max - width) * 20 - off * 0.05, 3), "notes": "; ".join(notes)})
+                                  "score": round((1 - pitch / 90.0 if side else pitch / 90.0) + min(0.02, jaw_max - width) * 20 - off * 0.05, 3), "notes": "; ".join(notes)})
                     if ok:
                         break  # the most upright reachable pitch for this side is enough
         finally:

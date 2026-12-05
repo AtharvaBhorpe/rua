@@ -66,6 +66,8 @@ class SceneMixin:
         elif backend != "none":
             raise HarnessError(f"perception backend must be sim, ros or none, not {backend!r}")
         self._init_calib()
+        if self.shared is None:
+            self.ros.clear_scene()   # nothing from an earlier server stays in MoveIt: this server's model starts empty
         self._add_table()
 
     def _add_table(self):
@@ -136,12 +138,27 @@ class SceneMixin:
         c = self.cams["scene"]
         return None if d is None else height_map(d, c.model, c.T, self.cfg["table_z"])
 
+    @staticmethod
+    def _visible_area(cam, table_z, n=8, far=1.5):
+        """The border of what a camera sees of the table: where the edge of its picture meets the table plane, as a closed
+        line of [x, y, z] points. Edge points whose rays miss the table, or meet it more than `far` m from the camera, are
+        left out (a camera looking level sees to the horizon)."""
+        w, h = cam.model.size
+        s = np.linspace(0.0, 1.0, n, endpoint=False)
+        edge = np.concatenate([np.column_stack([s * (w - 1), np.zeros(n)]), np.column_stack([np.full(n, w - 1.0), s * (h - 1)]),
+                               np.column_stack([(1 - s) * (w - 1), np.full(n, h - 1.0)]), np.column_stack([np.zeros(n), (1 - s) * (h - 1)])])
+        p = cam.model.to_plane(cam.T, edge, table_z)
+        p = p[np.isfinite(p).all(axis=1)]
+        p = p[np.hypot(*(p[:, :2] - cam.T[:2, 3]).T) <= far]
+        return [] if len(p) < 3 else np.vstack([p, p[:1]]).round(4).tolist()
+
     def camera(self, cam="scene"):
         src, T = self._cam_pose(cam)
         return {"K": src.model.K.tolist(), "dist": src.model.dist.ravel().tolist(), "size": list(src.model.size), "T_world_cam": T.tolist(), "depth": src.has_depth}
 
     # ------------------------------------------------------------------ perception
-    def _perceive(self):
+    def _perceive(self, outlines=()):
+        """`outlines`: masks to treat as objects in this look, besides what the configured prompts give."""
         c = self.cams.get("scene")
         if c is None or c.T is None:
             return
@@ -161,6 +178,7 @@ class SceneMixin:
         if self.segmenter == "sam3" and self.prompts:  # whole outlines, white and tagged faces too; colour and depth fill in what it misses
             from .perception import sam
             masks = [mk for mk, _, _ in sam.segment_text(img, self.prompts) or []]
+        masks = list(masks) + list(outlines)
         hm = height_map(depth, m, Tbc, tz) if depth is not None else None
         dets, notes = P.perceive(img, m, Tbc, tz, caps, region, stacked=stacked,
                                  occluders=[held_o.corners()] if held_o is not None else [], height_map=hm, masks=masks)
@@ -233,6 +251,28 @@ class SceneMixin:
         self._perceive()
         return self.objects()
 
+    @staticmethod
+    def _in_outline(cam, o, masks) -> bool:
+        """Whether the middle of an object's top is inside one of the outlines in the camera's picture."""
+        uv, z = cam.model.project(geom.inv(cam.T), np.array([[o.center[0], o.center[1], o.top_z]]))
+        u, v = int(round(uv[0, 0])), int(round(uv[0, 1]))
+        return bool(z[0] > 0 and 0 <= u < cam.model.size[0] and 0 <= v < cam.model.size[1] and any(m[v, u] for m in masks))
+
+    def look_for(self, words) -> list:
+        """Objects that fit a description in words ("a bolt", "the red cup", "a hex nut"), also ones never seen before:
+        SAM 3 outlines what fits the words in the scene camera's picture, this look measures those outlines as objects,
+        and the objects inside them are returned (as objects() gives them). [] when nothing fits. Needs segmenter sam3."""
+        self._cam("scene")
+        if self.segmenter != "sam3":
+            raise HarnessError("look_for needs SAM 3 (perception.segmenter: sam3 in this robot's config)")
+        from .perception import sam
+        c = self.cams["scene"]
+        masks = [mk for mk, _, _ in sam.segment_text(self.rgb(), [str(words)]) or []]
+        if not masks:
+            return []
+        self._perceive(outlines=masks)
+        return [self._json(o) for o in self.scene.all() if self._in_outline(c, o, masks)]
+
     def segment(self, cam, u, v, color_tol=None, label=None) -> dict:
         """One object from a pixel of the camera picture (SAM 3 mask when the setup has it, else colour flood-fill),
         as a box on the table with its height from depth. For what perception missed or got wrong."""
@@ -301,6 +341,20 @@ class SceneMixin:
         o = self.scene.obj(ref)
         self.ros.set_allowed(o.id, self.cfg["touch_links"], bool(allowed))
         self.scene.allow_touch(o.id, bool(allowed))
+        self._bump()
+        return True
+
+    def allow_contact(self, a, b, allowed=True):
+        """Let two things touch each other: an object and the table ("table"), or two objects. For a part that must rest on
+        something while it is held or worked on (a bolt held with its head on the table, a nut set on a bolt): without this
+        MoveIt refuses every plan in which they meet. Take it back (allowed=False) when the work is done."""
+        ids = [x["id"] if isinstance(x, dict) else str(x) for x in (a, b)]
+        for i in ids:
+            if i != "table":
+                self.scene.obj(i)   # refused when the model has no such object
+        if ids[0] == ids[1]:
+            raise HarnessError("allow_contact takes two different things")
+        self.ros.set_allowed(ids[0], [ids[1]], bool(allowed), add=True)
         self._bump()
         return True
 

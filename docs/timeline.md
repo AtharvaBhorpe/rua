@@ -1018,6 +1018,38 @@ way; the orange ended within 5 mm, the SO-101 within 0.5 degrees. A goal one arm
 refused by that arm's name. 10 live tests, 142 offline. Not tested: two ElRobots together (the
 black cannot move in the mock cell), and anything on the real arms.
 
+**Task 9, skills for varied tasks, the viewer, the agent's guide.** From the user during the work: tasks
+vary, so hover, descend, grasp, ascend is one pattern among many (the example: two ElRobots screw a
+nut onto a bolt, one holding the bolt from the side with its head on the table). Added: `grasps(id,
+side=True)` (level approaches from the arm's own side), `allow_contact(a, b)` (a held part may rest
+on the table or on another part), `twist(turns)` (the screwing loop on the last joint, with
+regrasps), `look_for(words)` and `cell.find(words)` (objects never seen before, from SAM 3's
+outlines), `cell.pass_object(id, to)`. `agent/CLAUDE.md` has a section for the cell and one on
+working out the steps of a task, with the nut and bolt as the worked example. The viewer gets the
+three twins from the one URDF, each arm's workspace box in the cell frame, and the border of the
+visible area: where the edge of each scene camera's picture meets the table.
+
+**A fault found: the held object was never in the harness's own collision checks.** Testing
+`allow_contact` on the mock cell, a held bolt was pushed 15 mm into the table with no refusal, with
+or without the allowance. Cause: `GetStateValidity` and `GetPositionIK` were sent a robot state not
+marked as a diff, and MoveIt then drops the attached objects before it checks. So the path re-check
+before a motion runs, and the reach check, ignored what the gripper held, on the single-arm harness
+too; straight lines (Pilz) are not collision-checked when planned, so nothing stopped a held part
+on a line. Correction: `is_diff=True` on both requests. Measured: the same press is now refused
+("something is in the way"), and runs after `allow_contact(bolt, "table")`.
+
+**A second fault, shown by the first fix.** Three single-arm practice tests then failed with "hits
+obj1->obj1": an object attached before a server restart was still attached in MoveIt, unknown to
+the new server's model. Correction: a server empties MoveIt's scene when it starts (attached
+objects, then world objects), as its own model is empty. After it: 164 pass on the single-arm
+practice world, 12 live tests on the mock cell, 152 offline.
+
+What else went wrong: my `stop` and collision tests ran helper moves at speed 0.5, which from some
+poses exceeds the 0.25 m/s tool cap; they run at 0.3. Not tested: the viewer's cell drawing in the
+Rerun window (the window shows the real arms; only its data was checked: 22 joints, three boxes),
+`look_for` and the visible area with a real camera, `pass_object` and `twist` on anything but fakes.
+The visible-area test was written with its code, not before it.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

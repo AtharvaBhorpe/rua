@@ -87,7 +87,7 @@ def run(hz: float = 8.0, perceive: bool = True, memory: str = "2GB"):
             continue
         print(f"\nviewing {v['robot']}", flush=True)
         rr.set_time("time", timestamp=time.time())
-        for path in ("objects", "plan", "trail", "tags", "map", "board", "jaws_now", "workspace", *CAMS):  # afresh: what was drawn for the last server is not true of this one
+        for path in ("objects", "plan", "trail", "tags", "map", "board", "jaws_now", "workspace", "visible", "cell_jaws", *CAMS):  # afresh: what was drawn for the last server is not true of this one
             rr.log(path, rr.Clear(recursive=True))  # (not "/": that takes the twin's meshes off their links)
         with tempfile.NamedTemporaryFile("w", suffix=".urdf", delete=False) as f:
             f.write(v["urdf"])
@@ -113,8 +113,14 @@ def run(hz: float = 8.0, perceive: bool = True, memory: str = "2GB"):
                 if a is not None:
                     rr.log("joints", j.compute_transform(a, clamp=True))
             b, z = v["box"], v["table_z"]
-            rr.log("workspace", rr.Boxes3D(centers=[[(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, z + 0.001]], half_sizes=[[(b[1] - b[0]) / 2, (b[3] - b[2]) / 2, 0.001]],
-                                           colors=[(120, 120, 120)], fill_mode="majorwireframe", radii=0.0006))
+            if v.get("arms"):  # the cell: each arm's box where it lies in the cell frame, and each arm's jaws
+                rr.log("workspace", rr.LineStrips3D([a["box"] for a in v["arms"]], colors=[(120, 120, 120)], radii=0.0008, labels=[f"{a['name']}'s workspace" for a in v["arms"]]))
+                rr.log("cell_jaws", rr.LineStrips3D([s for a in v["arms"] for s in jaws(np.array(a["tcp"]), a["gripper"] * a["jaw_max"])], colors=[ORANGE], radii=0.0015))
+            else:
+                rr.log("workspace", rr.Boxes3D(centers=[[(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, z + 0.001]], half_sizes=[[(b[1] - b[0]) / 2, (b[3] - b[2]) / 2, 0.001]],
+                                               colors=[(120, 120, 120)], fill_mode="majorwireframe", radii=0.0006))
+            areas = {k: a for k, a in (v.get("areas") or {}).items() if a}  # the border of the visible area: objects are found inside it, nowhere else
+            rr.log("visible", rr.LineStrips3D(list(areas.values()), colors=[(0, 200, 255)], radii=0.0015, labels=[f"visible area: {k}" for k in areas]) if areas else rr.Clear(recursive=True))
 
             # the scene model: green = from the camera, yellow = added by the agent, orange = in the jaws
             objs = v["objects"]
