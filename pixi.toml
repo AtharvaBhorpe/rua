@@ -132,6 +132,7 @@ elrobot-wrist-intrinsics = "bash -c 'source install/setup.bash && python src/elr
 # --- SO-101 cameras (the so_arm101_pgripper workspace's own launches and lens calibrations)
 so101-camera-scene = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_cameras external_camera.launch.py'"
 so101-camera-d435f = "bash -c 'source install/setup.bash && ros2 launch realsense2_camera rs_launch.py camera_namespace:=camera camera_name:=camera serial_no:=_327122077416 rgb_camera.color_profile:=640x480x15 depth_module.depth_profile:=640x480x15 align_depth.enable:=true tf_prefix:=d435_'"   # the D435f above the centre board (USB 2: 640x480 at 15 fps)
+so101-camera-overhead = "bash -c 'source install/setup.bash; exec ros2 run usb_cam usb_cam_node_exe --ros-args -r __ns:=/so101_overhead_kd -r __node:=usb_cam -p video_device:=$(readlink -f /dev/v4l/by-path/pci-0000:67:00.4-usb-0:1.3.1.2:1.0-video-index0) -p image_width:=1920 -p image_height:=1080 -p framerate:=10.0 -p pixel_format:=mjpeg2rgb -p io_method:=mmap -p camera_name:=so101_overhead_kd -p camera_info_url:=file://$PWD/config/so101/kd_overhead_camera_calibration.yaml'"   # the wide-angle KD-USB webcam behind the SO-101; by USB port: the two KD-USB cameras report the same serial
 so101-camera-wrist = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_cameras gripper_camera.launch.py'"
 
 # --- depth camera for the planning scene (edit src/rua_agent/config/camera_extrinsics.yaml first)

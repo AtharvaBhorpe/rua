@@ -36,9 +36,9 @@ perception:
   # It also watches the gripper tag for calibrate_scene. The UGREEN webcam instead (pixi run so101-camera-scene, no depth):
   # scene: {rgb_topic: /external_camera/image_raw, info_topic: /external_camera/camera_info}
   scene: {rgb_topic: /camera/camera/color/image_raw, info_topic: /camera/camera/color/camera_info, depth_topic: /camera/camera/aligned_depth_to_color/image_raw}
-  # the wide-angle UGREEN webcam above the cell (pixi run so101-camera-scene). With it here, calibrate_scene watches the gripper tag through it
-  # and places the D435f from the centre board. On this USB 2 port three cameras drop the D435f's colour to 5 fps.
-  overhead: {rgb_topic: /external_camera/image_raw, info_topic: /external_camera/camera_info}
+  # the wide-angle KD-USB webcam behind the SO-101 (pixi run so101-camera-overhead), lens calibrated 5 Dec. Placed from the centre board with
+  # relocalize_camera("overhead"). With it here, calibrate_scene watches the gripper tag through it. USB 2: each more camera slows the others.
+  overhead: {rgb_topic: /so101_overhead_kd/image_raw, info_topic: /so101_overhead_kd/camera_info}
   wrist: {rgb_topic: /gripper_camera/image_raw, info_topic: /gripper_camera/camera_info}   # must be running (pixi run so101-camera-wrist) before serve with --world ros; comment out to go without
 
 calibration:          # the targets, measured with a ruler (see README "Calibration"). Ids: ArUco 4x4 = id, AprilTag 25h9 = 100 + id
