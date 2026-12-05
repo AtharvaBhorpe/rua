@@ -217,3 +217,4 @@ the black 15 mm (D435 and D435f agree), after the D435f was placed again (it had
 Black calibrated again through the D435 (6 Dec, 00:30): 1.71 px over 32 views (4.29 through the UGREEN), table tilt
 0.74 deg (2.07). D435 against the board 0.0 mm for both ElRobots. UGREEN placed again after a knock (it had moved 23 mm),
 D435f placed again on the clear board (11 mm). Not measured: the black's tag at a raised pose with the new calibration.
+The black's tag raised, wrist turned (00:50): D435 4.2 mm, D435f 9.4 mm, KD 9.5 mm (before: 15.7, 14.9, 11.5).

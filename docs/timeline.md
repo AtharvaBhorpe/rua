@@ -1533,7 +1533,20 @@ reads high: the SO-101 6.6 mm there against 3.7 mm on the UGREEN). Every arm lef
 
 ![The UGREEN placed again: every arm's model on it](images/recal_ugreen_replaced.jpg)
 
-**Not done:** the black's tag checked at a raised pose with the new calibration; a pick in the new layout.
+**The black's tag at a raised pose (00:50).** Tool at (0.09, 0.06, 0.15), pitch 60 (the old (0.06, 0.06) had no IK
+after the base moved 9 mm), wrist roll -85 deg to face the tag to the cameras. D435 4.2 mm (15.7 before the
+recalibration), D435f 9.4 mm (14.9), KD 9.5 mm before the roll. The D435 is the camera it was calibrated through, so
+the D435f and the KD are the independent reading: about 9.5 mm left, against 0.9 mm for the orange. Back at rest after.
+
+Two refusals on the way, no motion: the wrist roll's plan started more than 0.01 rad from where the arm was (the black's
+stretched joints settle slowly after a move, and a check ran between the move and the plan). Settling 3 s, then planning
+and running at once, worked. **Mistake:** a command meant to read that output ran the motion script again: the black
+repeated its move to the pose it already held, and the roll was refused as above.
+
+![The black raised, wrist turned, on the D435f](images/recal_black_raised_d435f.jpg)
+
+**Not done:** finding the black's last 9.5 mm (its joint zeros folded into the servos, then calibrate again; or a
+calibration through two cameras at once); a pick in the new layout.
 
 ## 5 December, 22:30: the gate, for teammates on the wifi
 
