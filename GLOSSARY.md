@@ -2,6 +2,12 @@
 
 - **Arm model** (`rua_agent/arm.py`): the one module that answers "where is the tool" (`pose`) and
   "which joint angles put it there" (`reach`). It applies the joint offsets; nothing else does.
+- **Cell**: the table with every arm, camera and object on it, described in one frame. What the
+  agent is given a task in.
+- **Workspace**: the box one arm's tool point must stay inside. Each arm has its own; the cell is
+  not a workspace.
+- **Handover zone**: a patch of table that two arms can both reach, where one puts an object down
+  for the other.
 - **Encoder angles**: the joint angles the servos report and a trajectory commands. Joint goals,
   named poses, joint limits and MoveIt's collision checks are in encoder angles.
 - **Joint offsets**: what `calibrate_scene` solves for each joint's zero, in radians. True angle =
