@@ -1,5 +1,5 @@
 """The scene model's state and its rules, without ROS: every object the harness believes is on the table,
-which one is in the jaws, which the gripper may touch, and what MoveIt's copy lacks.
+which one is in the jaws, which the gripper may touch, and what the planner's copy lacks.
 
 Objects come from perception (`update`, one look) and from the agent (`add`); `forget` takes one out
 for good. Ids persist across looks: a new detection takes the id of the nearest known object of the
@@ -7,7 +7,7 @@ same colour (Hungarian matching on distance plus colour difference). An object t
 (behind the arm, out of the picture) stays in the model where it was last measured; one that is gone
 from a place the camera does see is forgotten after `MISS_LOOKS` looks.
 
-`changes()` answers what MoveIt's copy lacks as plain data; the harness sends it (scene.py).
+`changes()` answers what the planner's copy lacks as plain data; the harness sends it (scene.py).
 """
 
 import math
@@ -23,7 +23,7 @@ KEEP_S = 3.0  # something gone from where the camera could see it is forgotten a
 MISS_LOOKS = 3  # ... and this many looks in a row without it (looks happen around motions, not on a clock)
 STILL_M = 0.006  # a detection this close to the known box, and this close in size, is the same box unmoved
 BLEND = 0.3  # the weight of the new measurement then
-MOVED_M, MOVED_DEG = 0.004, 4.0  # MoveIt's copy of an object is replaced when the model's has changed by this much
+MOVED_M, MOVED_DEG = 0.004, 4.0  # the planner's copy of an object is replaced when the model's has changed by this much
 
 
 def _wrap90(a):
@@ -49,11 +49,11 @@ class SceneModel:
         self.holds = {}  # arm -> {"id", "T_rel" (the object in the tool's frame), "size", "shape"} while something is attached
         self.touches = {None: set()}  # arm -> ids its gripper may touch
         self.version = 0  # counts changes a plan must not outlive (harness.scene_version)
-        self.mirrored = {}  # id -> (centre, size, yaw, shape) as MoveIt has it
+        self.mirrored = {}  # id -> (centre, size, yaw, shape) as the planner has it
 
     def clear(self):
         """Forget every object (a new calibration or practice layout). What is held, may be touched and is in
-        MoveIt stays, so the next `changes()` removes from MoveIt what is gone."""
+        the planner stays, so the next `changes()` removes from the planner what is gone."""
         self.objects, self.agent, self.forgotten, self.n, self.notes = {}, {}, [], 0, []
 
     def new_id(self) -> str:
@@ -83,7 +83,7 @@ class SceneModel:
         return self.touches[None]
 
     def _held_ids(self):
-        """What any arm holds: MoveIt's attached objects, not the table's."""
+        """What any arm holds: the planner's attached objects, not the table's."""
         return {h["id"] for h in self.holds.values()}
 
     # ------------------------------------------------------------------ what perception sees
@@ -170,7 +170,7 @@ class SceneModel:
 
     # ------------------------------------------------------------------ the jaws
     def attach(self, o: Obj, T_rel, arm=None) -> None:
-        """`o` is in the jaws, at `T_rel` in the tool's frame. MoveIt takes its world copy away when it attaches it."""
+        """`o` is in the jaws, at `T_rel` in the tool's frame. The planner takes its world copy away when it attaches it."""
         self.mirrored.pop(o.id, None)
         self.holds[arm] = {"id": o.id, "T_rel": T_rel.round(5).tolist(), "size": [float(v) for v in o.size], "shape": o.shape}
         o.state, o.on = "held", None
@@ -195,11 +195,11 @@ class SceneModel:
         del self.holds[arm]
         return o
 
-    # ------------------------------------------------------------------ MoveIt's copy
+    # ------------------------------------------------------------------ the planner's copy
     def changes(self) -> tuple[list[str], list[Obj]]:
-        """What MoveIt's copy lacks since the last call: (ids to remove, objects to add or replace). An object is
+        """What the planner's copy lacks since the last call: (ids to remove, objects to add or replace). An object is
         reported again only when it has moved or changed size by `MOVED_M` or turned by `MOVED_DEG`. The held
-        object is MoveIt's attached one, not part of this."""
+        object is the planner's attached one, not part of this."""
         want = {o.id: o for o in self.all() if o.id not in self._held_ids()}
         gone = [i for i in self.mirrored if i not in want]
         for i in gone:

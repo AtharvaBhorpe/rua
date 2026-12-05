@@ -190,6 +190,32 @@ plan refused for leaving the workspace box near its top (z 0.40). One is old (st
 reach at (0.151, 0.127)). Placed fell from 75 % to 60 %: with 10 trials that is 6 against 9 of 12,
 within what two or three trials change; not investigated.
 
+### The baseline before cuRobo, and the joint-7 gap (5 Dec, 20:25 and 20:45, `f22a865`)
+
+| run | found all | picked | placed | seen err | place err | s/trial |
+|---|---|---|---|---|---|---|
+| baseline: ROS 2 + MoveIt | 9 | 10 | 1 | 7.5 mm | 2.8 mm | 21.5 |
+| + `solve_ik` tries the 180 deg jaw flip | 9 | 10 | **8** | 8.0 mm | 3.3 mm | 36.5 |
+
+The baseline's nine failures were all the hover IK at the place point: the 5 degree joint margin
+(`cf61c3f`) closed the only `joint_7` angle for the radial jaw yaw (timeline, 5 Dec 20:15). The time per
+trial rose because the trials now go on to the place and the look after it. With SAM on the GPU, perception
+is 3 to 8 mm from the true box in the trials it finds all boxes (10.6 mm at 12:56). The two failures left:
+a perception miss, and the edge of the top-down reach at (0.228, -0.127).
+
+### cuRobo in place of MoveIt, ROS still the transport (5 Dec, 21:56 and 22:04)
+
+| run | found all | picked | placed | seen err | place err | s/trial |
+|---|---|---|---|---|---|---|
+| MoveIt + jaw flip (20:45) | 9 | 10 | 8 | 8.0 mm | 3.3 mm | 36.5 |
+| cuRobo, IK seeds all near the current pose | 9 | 10 | 7 | 5.3 mm | 1.1 mm | 39.0 |
+| cuRobo, wide seeds for free poses (reverted) | 9 | 10 | 7 | 6.6 mm | 3.4 mm | 34.0 |
+
+Planning itself: about 20 ms per plan, 1 to 2 ms per IK on the RTX 5060 (MoveIt's OMPL plans were allowed 3 s).
+The time per trial is the motions and the looks, not the planning. The failures: the perception miss (both),
+the reach edge at (0.228, -0.127) (both), and the far corner (0.23, 0.117), which MoveIt reaches straight down
+and cuRobo does not. Picture of a plan: `docs/images/curobo_plan_over_box.jpg`.
+
 ### Real arms in the cell (5 Dec)
 
 | | |

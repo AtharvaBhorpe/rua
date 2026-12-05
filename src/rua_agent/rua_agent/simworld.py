@@ -1,6 +1,6 @@
 """The practice world: boxes on a table, a tripod camera that sees them in colour and depth, and
 jaws that can hold a box. It gives the harness something true to perceive, pick and place when no
-robot is plugged in: the arm itself still moves through ros2_control (mock hardware) and MoveIt.
+robot is plugged in: the arm itself still moves through ros2_control (mock hardware); cuRobo plans.
 
 Adapted from so101-amp's simulator (amp101/robot/sim.py, Apache-2.0, Copyright 2026 Atharva
 Bhorpe), with a depth image added. Imperfect on purpose, in the ways the real setup is:
@@ -11,7 +11,7 @@ Bhorpe), with a depth image added. Imperfect on purpose, in the ways the real se
 
 Physics is minimal: boxes stand on the table or on each other; closing the jaws around one holds
 it (the jaws stop at its width); opening drops it straight down. Nothing gets knocked over: the
-harness is expected to keep the arm out of things, and MoveIt checks that against what the
+harness is expected to keep the arm out of things, and the planner checks that against what the
 harness believes, not against this truth. `truth()` is for tests and scoring, never for the agent.
 """
 

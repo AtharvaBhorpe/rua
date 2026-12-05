@@ -1,6 +1,6 @@
 """rua: command line for the harness.
 
-  rua serve            start the harness server (needs MoveIt running; --world sim adds the practice world)
+  rua serve            start the harness server (needs the arm controllers running; --world sim adds the practice world)
   rua kernel           start the agent's persistent Python kernel
   rua py '<code>'      run a cell in the kernel and print its result (what the coding agent calls)
   rua py -f cell.py    same, from a file

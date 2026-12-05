@@ -1,0 +1,671 @@
+<robot name="elrobot">
+  
+  <link name="world" />
+  <joint name="world_to_base" type="fixed">
+    <parent link="world" />
+    <child link="base_link" />
+    <origin rpy="0 0 -1.5707963" xyz="0 0 0" />
+  </joint>
+  <material name="servo">
+    <color rgba="0.1 0.1 0.1 1.0" />
+  </material>
+  <material name="silver">
+    <color rgba="0.700 0.700 0.700 1.000" />
+  </material>
+  <material name="ST3215_1_1">
+    <color rgba="0.00 0.00 0.00 1.000" />
+  </material>
+  <material name="ST3215_2_1">
+    <color rgba="0.00 0.00 0.00 1.000" />
+  </material>
+  <material name="ST3215_3_1">
+    <color rgba="0.00 0.00 0.00 1.000" />
+  </material>
+  <material name="ST3215_4_1">
+    <color rgba="0.00 0.00 0.00 1.000" />
+  </material>
+  <material name="ST3215_5_1">
+    <color rgba="0.00 0.00 0.00 1.000" />
+  </material>
+  <material name="ST3215_6_1">
+    <color rgba="0.00 0.00 0.00 1.000" />
+  </material>
+  <material name="ST3215_7_1">
+    <color rgba="0.00 0.00 0.00 1.000" />
+  </material>
+  <material name="ST3215_8_1">
+    <color rgba="0.00 0.00 0.00 1.000" />
+  </material>
+  <link name="base_link">
+    <inertial>
+      <origin rpy="0 0 0" xyz="4.1532032114359136e-10 0.013084111185471562 0.019551044495005637" />
+      <mass value="0.06831242050694149" />
+      <inertia ixx="3.6e-05" ixy="0.0" ixz="-0.0" iyy="5.9e-05" iyz="8e-06" izz="5.1e-05" />
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/base_link.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/base_link.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="ST3215_1_v1_1">
+    <inertial>
+      <origin rpy="0 0 0" xyz="4.076346987608891e-06 0.022690161600370684 -0.0014235772611572647" />
+      <mass value="0.03190666159632515" />
+      <inertia ixx="8e-06" ixy="0.0" ixz="0.0" iyy="4e-06" iyz="-0.0" izz="7e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="-0.0 -0.007585 -0.0315" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_1_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="ST3215_1_1" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="-0.0 -0.007585 -0.0315" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_1_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Joint_01_1">
+    <inertial>
+      <origin rpy="-0.00872711007 0 0" xyz="0.000192933582 0.0105097016 -0.0029952384" />
+      <mass value="0.036024842090469696" />
+      <inertia ixx="2e-05" ixy="0.0" ixz="-0.0" iyy="2e-05" iyz="4e-06" izz="1e-05" />
+    </inertial>
+    <visual>
+      <origin rpy="-0.00872711007 0 0" xyz="0 -0.0429150486 -0.0486323324" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_01_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="-0.00872711007 0 0" xyz="0 -0.0429150486 -0.0486323324" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_01_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="ST3215_2_v1_1">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.0014235768458915805 -0.00019407288276004214 0.02268943356342234" />
+      <mass value="0.03190666159632515" />
+      <inertia ixx="7e-06" ixy="0.0" ixz="-0.0" iyy="8e-06" iyz="0.0" izz="4e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="-0.000625 -0.042431 -0.055705" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_2_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="ST3215_2_1" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="-0.000625 -0.042431 -0.055705" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_2_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Joint_02_1">
+    <inertial>
+      <origin rpy="-0.00870938327 1.56206989 -0.00863371198" xyz="0.0406635055 -0.000359158691 -0.0198331908" />
+      <mass value="0.04313419527395414" />
+      <inertia ixx="2.4e-05" ixy="-0.0" ixz="0.0" iyy="3.4e-05" iyz="0.0" izz="1.7e-05" />
+    </inertial>
+    <visual>
+      <origin rpy="-0.00870938327 1.56206989 -0.00863371198" xyz="-0.0907597409 -0.0421313928 -0.0204575747" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_02_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="-0.00870938327 1.56206989 -0.00863371198" xyz="-0.0907597409 -0.0421313928 -0.0204575747" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_02_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="ST3215_3_v1_1">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.0012258665484379326 -0.00019383890721715036 0.02270059947453923" />
+      <mass value="0.03190666159632515" />
+      <inertia ixx="7e-06" ixy="0.0" ixz="-0.0" iyy="8e-06" iyz="0.0" izz="4e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="-0.000195 -0.041636 -0.146765" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_3_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="ST3215_3_1" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="-0.000195 -0.041636 -0.146765" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_3_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Joint_03_v1_1">
+    <inertial>
+      <origin rpy="-0.00870938327 1.55334278 -0.00855868681" xyz="0.0289417176 0.00259852284 -0.0208819665" />
+      <mass value="0.03705485612134295" />
+      <inertia ixx="1.1e-05" ixy="0.0" ixz="-0.0" iyy="1.8e-05" iyz="-1e-06" izz="1.5e-05" />
+    </inertial>
+    <visual>
+      <origin rpy="-0.00870938327 1.55334278 -0.00855868681" xyz="-0.181793705 -0.0413576454 -0.0229599863" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_03_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="-0.00870938327 1.55334278 -0.00855868681" xyz="-0.181793705 -0.0413576454 -0.0229599863" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_03_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="ST3215_4_v1_1">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.0014236012890871546 0.022688801414757966 0.00021876985314867037" />
+      <mass value="0.03190666159632515" />
+      <inertia ixx="7e-06" ixy="-0.0" ixz="0.0" iyy="4e-06" iyz="-0.0" izz="8e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="-0.001473 -0.04326 -0.218576" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_4_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="ST3215_4_1" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="-0.001473 -0.04326 -0.218576" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_4_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Joint_04_v1_1">
+    <inertial>
+      <origin rpy="0.454960746 1.55128332 0.446460484" xyz="0.0012230365 0.0465123307 -0.0200051269" />
+      <mass value="0.04910540016805011" />
+      <inertia ixx="3.7e-05" ixy="-0.0" ixz="0.0" iyy="2.1e-05" iyz="-1e-06" izz="4.7e-05" />
+    </inertial>
+    <visual>
+      <origin rpy="0.454960746 1.55128332 0.446460484" xyz="-0.219526345 -0.0764450558 -0.0233289652" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_04_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="0.454960746 1.55128332 0.446460484" xyz="-0.219526345 -0.0764450558 -0.0233289652" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_04_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="ST3215_5_v1_1">
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.00038301708111886123 -0.001621005306100043 0.022431224025462493" />
+      <mass value="0.03190666159632515" />
+      <inertia ixx="8e-06" ixy="-0.0" ixz="-0.0" iyy="7e-06" iyz="-0.0" izz="4e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="-0.001574 -0.144152 -0.209203" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_5_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="ST3215_5_1" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="-0.001574 -0.144152 -0.209203" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_5_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Joint_05_v1_1">
+    <inertial>
+      <origin rpy="-1.57064532 0.00857310707 -0.0085718126" xyz="-0.0015766112 0.000254960986 -0.0148731473" />
+      <mass value="0.015030395597527186" />
+      <inertia ixx="3e-06" ixy="0.0" ixz="0.0" iyy="5e-06" iyz="-0.0" izz="5e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="-1.57064532 0.00857310707 -0.0085718126" xyz="-0.00239351425 -0.219265901 0.161329224" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_05_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="-1.57064532 0.00857310707 -0.0085718126" xyz="-0.00239351425 -0.219265901 0.161329224" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_05_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="ST3215_6_v1_1">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.0012292541520895308 0.02270120751988408 1.7775252667578956e-05" />
+      <mass value="0.03190666159632515" />
+      <inertia ixx="7e-06" ixy="-0.0" ixz="0.0" iyy="4e-06" iyz="-0.0" izz="8e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="-0.001962 -0.168852 -0.219253" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_6_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="ST3215_6_1" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="-0.001962 -0.168852 -0.219253" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_6_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Joint_06_v1_1">
+    <inertial>
+      <origin rpy="0.778937377 1.54616834 0.761785499" xyz="0.00126399079 0.032308249 -0.019868396" />
+      <mass value="0.03727709058376948" />
+      <inertia ixx="1.6e-05" ixy="0.0" ixz="0.0" iyy="1.6e-05" iyz="-0.0" izz="2.2e-05" />
+    </inertial>
+    <visual>
+      <origin rpy="0.778937377 1.54616834 0.761785499" xyz="-0.222687962 -0.200093386 -0.0254027725" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_06_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="0.778937377 1.54616834 0.761785499" xyz="-0.222687962 -0.200093386 -0.0254027725" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Joint_06_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="ST3215_7_v1_1">
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.00037315403427122225 -0.0014257132266914385 0.022445026183495337" />
+      <mass value="0.03190666159632515" />
+      <inertia ixx="8e-06" ixy="-0.0" ixz="-0.0" iyy="7e-06" iyz="-0.0" izz="4e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="-0.002452 -0.242282 -0.208993" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_7_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="ST3215_7_1" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="-0.002452 -0.242282 -0.208993" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_7_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Gripper_Base_v1_1">
+    <inertial>
+      <origin rpy="-1.56176587 0.0171448444 -0.0169907211" xyz="7.92834617e-06 -0.000306599813 -0.0319289809" />
+      <mass value="0.046895455343164964" />
+      <inertia ixx="2.2e-05" ixy="0.0" ixz="0.0" iyy="2.9e-05" iyz="-0.0" izz="3.1e-05" />
+    </inertial>
+    <visual>
+      <origin rpy="-1.56176587 0.0171448444 -0.0169907211" xyz="-0.00226748024 -0.221220448 0.25759104" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Gripper_Base_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="-1.56176587 0.0171448444 -0.0169907211" xyz="-0.00226748024 -0.221220448 0.25759104" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Gripper_Base_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="ST3215_8_v1_1">
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.000545923413501848 -0.018926109262623947 -0.01220636642566475" />
+      <mass value="0.03190666159632515" />
+      <inertia ixx="8e-06" ixy="-0.0" ixz="-0.0" iyy="7e-06" iyz="-0.0" izz="4e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="-0.003701 -0.304808 -0.218483" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_8_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="ST3215_8_1" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="-0.003701 -0.304808 -0.218483" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/ST3215_8_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Gripper_Gear_v1_1">
+    <inertial>
+      <origin rpy="1.57982678 -0.0171448444 -0.0173003657" xyz="-3.46339805e-07 -8.27270484e-08 0.00375709978" />
+      <mass value="0.0024790841259162795" />
+      <inertia ixx="0.0" ixy="0.0" ixz="-0.0" iyy="0.0" iyz="-0.0" izz="0.0" />
+    </inertial>
+    <visual>
+      <origin rpy="1.57982678 -0.0171448444 -0.0173003657" xyz="0.00531802308 0.221167706 -0.302841543" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Gripper_Gear_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="1.57982678 -0.0171448444 -0.0173003657" xyz="0.00531802308 0.221167706 -0.302841543" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Gripper_Gear_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Gripper_Jaw_02_v1_1">
+    <inertial>
+      <origin rpy="0.778937377 1.54616834 0.761785499" xyz="-0.031879091 0.257282888 0.34258974" />
+      <mass value="0.012492175356778453" />
+      <inertia ixx="5e-06" ixy="0.0" ixz="-0.0" iyy="4e-06" iyz="0.0" izz="3e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="0.778937377 1.54616834 0.761785499" xyz="-0.258290027 -0.0608934788 0.309115237" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Gripper_Jaw_02_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="0.778937377 1.54616834 0.761785499" xyz="-0.258290027 -0.0608934788 0.309115237" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Gripper_Jaw_02_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Gripper_Jaw_01_v1_1">
+    <inertial>
+      <origin rpy="0.778937377 1.54616834 0.761785499" xyz="0.0464756494 0.299675721 0.285450111" />
+      <mass value="0.012492175356778453" />
+      <inertia ixx="5e-06" ixy="-0.0" ixz="-0.0" iyy="4e-06" iyz="-0.0" izz="3e-06" />
+    </inertial>
+    <visual>
+      <origin rpy="0.778937377 1.54616834 0.761785499" xyz="-0.177174978 -0.0185234926 0.308119493" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Gripper_Jaw_01_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="silver" />
+    </visual>
+    <collision>
+      <origin rpy="0.778937377 1.54616834 0.761785499" xyz="-0.177174978 -0.0185234926 0.308119493" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/Gripper_Jaw_01_v1_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="Rigid 1" type="fixed">
+    <origin rpy="0 0 0" xyz="0.0 0.007585 0.0315" />
+    <parent link="base_link" />
+    <child link="ST3215_1_v1_1" />
+  </joint>
+  <joint name="joint_1" type="revolute">
+    <origin rpy="0.00872711007 0 0" xyz="0 0.034904 0.017505" />
+    <parent link="ST3215_1_v1_1" />
+    <child link="Joint_01_1" />
+    <axis xyz="0 0 1" />
+    <limit effort="2.94" lower="-1.5509" upper="1.5509" velocity="2.0" />
+  </joint>
+  <joint name="Rigid 3" type="fixed">
+    <origin rpy="-0.00872711007 0 0" xyz="0.000625 4.73103962e-07 0.00670025102" />
+    <parent link="Joint_01_1" />
+    <child link="ST3215_2_v1_1" />
+  </joint>
+  <joint name="joint_2" type="revolute">
+    <origin rpy="0.00870938327 -1.56206989 -0.00863371198" xyz="-0.020293 -0.000308 0.035233" />
+    <parent link="ST3215_2_v1_1" />
+    <child link="Joint_02_1" />
+    <axis xyz="0 0 1" />
+    <limit effort="2.94" lower="-1.6122" upper="1.6122" velocity="2.0" />
+  </joint>
+  <joint name="Rigid 7" type="fixed">
+    <origin rpy="-0.00870938327 1.56206989 -0.00863371198" xyz="0.0559982357 -0.000484253618 -0.0193750603" />
+    <parent link="Joint_02_1" />
+    <child link="ST3215_3_v1_1" />
+  </joint>
+  <joint name="joint_3" type="revolute">
+    <origin rpy="0.00870938327 -1.55334278 -0.00855868681" xyz="-0.019985 -0.000309 0.035408" />
+    <parent link="ST3215_3_v1_1" />
+    <child link="Joint_03_v1_1" />
+    <axis xyz="0 0 1" />
+    <limit effort="2.94" lower="-1.7610" upper="1.7610" velocity="2.0" />
+  </joint>
+  <joint name="Rigid 9" type="fixed">
+    <origin rpy="-0.00870938327 1.55334278 -0.00855868681" xyz="0.036768249 0.00193535716 -0.0206247503" />
+    <parent link="Joint_03_v1_1" />
+    <child link="ST3215_4_v1_1" />
+  </joint>
+  <joint name="joint_4" type="revolute">
+    <origin rpy="-0.454960746 -1.55128332 0.446460484" xyz="-0.02029 0.035229 0.000662" />
+    <parent link="ST3215_4_v1_1" />
+    <child link="Joint_04_v1_1" />
+    <axis xyz="0 0 1" />
+    <limit effort="2.94" lower="-1.7533" upper="1.7533" velocity="2.0" />
+  </joint>
+  <joint name="Rigid 11" type="fixed">
+    <origin rpy="0.454960746 1.55128332 0.446460484" xyz="-0.0091210321 0.0659160842 -0.0200000071" />
+    <parent link="Joint_04_v1_1" />
+    <child link="ST3215_5_v1_1" />
+  </joint>
+  <joint name="joint_5" type="revolute">
+    <origin rpy="1.57064532 -0.00857310707 -0.0085718126" xyz="0.000323 0.0172 0.010051" />
+    <parent link="ST3215_5_v1_1" />
+    <child link="Joint_05_v1_1" />
+    <axis xyz="0 0 1" />
+    <limit effort="2.94" lower="-2.62" upper="3.252" velocity="2.0" />
+  </joint>
+  <joint name="Rigid 13" type="fixed">
+    <origin rpy="-1.57064532 0.00857310707 -0.0085718126" xyz="7.01205738e-07 1.26536021e-07 -0.00750028169" />
+    <parent link="Joint_05_v1_1" />
+    <child link="ST3215_6_v1_1" />
+  </joint>
+  <joint name="joint_6" type="revolute">
+    <origin rpy="-0.778937377 -1.54616834 0.761785499" xyz="-0.019988 0.035407 0.000351" />
+    <parent link="ST3215_6_v1_1" />
+    <child link="Joint_06_v1_1" />
+    <axis xyz="0 0 1" />
+    <limit effort="2.94" lower="-1.3775" upper="1.7641" velocity="2.0" />
+  </joint>
+  <joint name="Rigid 15" type="fixed">
+    <origin rpy="0.778937377 1.54616834 0.761785499" xyz="-0.00959660968 0.0385434484 -0.01999995" />
+    <parent link="Joint_06_v1_1" />
+    <child link="ST3215_7_v1_1" />
+  </joint>
+  <joint name="joint_7" type="revolute">
+    <origin rpy="1.56176587 -0.0171448444 -0.0169907211" xyz="0.000473 0.017284 0.009899" />
+    <parent link="ST3215_7_v1_1" />
+    <child link="Gripper_Base_v1_1" />
+    <axis xyz="0 0 1" />
+    <limit effort="2.94" lower="-3.2014" upper="2.7336" velocity="2.0" />
+  </joint>
+  <joint name="Rigid 17" type="fixed">
+    <origin rpy="-1.56176587 0.0171448444 -0.0169907211" xyz="2.17814436e-07 -4.36917484e-07 -0.045250503" />
+    <parent link="Gripper_Base_v1_1" />
+    <child link="ST3215_8_v1_1" />
+  </joint>
+  <joint name="gripper" type="revolute">
+    <origin rpy="-1.57982678 0.0171448444 -0.0173003657" xyz="0 0 0" />
+    <parent link="ST3215_8_v1_1" />
+    <child link="Gripper_Gear_v1_1" />
+    <axis xyz="0 0 1" />
+    <limit effort="2.94" lower="0" upper="2.2028" velocity="2.0" />
+  </joint>
+  <joint name="gripper_jaw_2" type="prismatic">
+    <origin rpy="-1.57079604 0.00827300497 1.53612418" xyz="0.315597861 0.0256865037 0.194562743" />
+    <parent link="Gripper_Base_v1_1" />
+    <child link="Gripper_Jaw_02_v1_1" />
+    <axis xyz="0 0 1" />
+    <limit effort="2.94" lower="-0.0255" upper="0.0" velocity="4.71" />
+    
+    <mimic joint="gripper" multiplier="0.0115" offset="-0.02533" />
+  </joint>
+  <joint name="gripper_jaw_1" type="prismatic">
+    <origin rpy="-1.57079604 0.00827300497 1.53612418" xyz="0.311770531 -0.0568918333 0.237585183" />
+    <parent link="Gripper_Base_v1_1" />
+    <child link="Gripper_Jaw_01_v1_1" />
+    <axis xyz="0 0 1" />
+    <limit effort="2.94" lower="0.0" upper="0.0255" velocity="4.71" />
+    <mimic joint="gripper" multiplier="-0.0115" offset="0.02533" />
+  </joint>
+  
+  <link name="camera_mount_link">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/CameraMount_square_27mm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="servo" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://elrobot_description/meshes/CameraMount_square_27mm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="camera_mount_joint" type="fixed">
+    
+    <origin rpy="-1.53611996 1.57079632 0" xyz="0.000528560795 0.0152404884 -0.0157856667" />
+    <parent link="Gripper_Base_v1_1" />
+    <child link="camera_mount_link" />
+  </joint>
+  <link name="camera_link">
+    <visual>
+      <origin xyz="-0.0008 0 0" />
+      <geometry>
+        <box size="0.0016 0.032 0.032" />
+      </geometry>
+      <material name="servo" />
+    </visual>
+    <collision>
+      <origin xyz="-0.0008 0 0" />
+      <geometry>
+        <box size="0.0016 0.032 0.032" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin rpy="0 1.57079632679 0" xyz="0.0125 0 0" />
+      <geometry>
+        <cylinder length="0.025" radius="0.008" />
+      </geometry>
+      <material name="servo" />
+    </visual>
+    <collision>
+      <origin rpy="0 1.57079632679 0" xyz="0.0125 0 0" />
+      <geometry>
+        <cylinder length="0.025" radius="0.008" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="camera_joint" type="fixed">
+    
+    <origin rpy="0 0.436332313 0" xyz="-0.00484538 0 0.05103205" />
+    <parent link="camera_mount_link" />
+    <child link="camera_link" />
+  </joint>
+  <link name="camera_optical_frame" />
+  <joint name="camera_optical_joint" type="fixed">
+    
+    <origin rpy="-1.57079632679 0 -1.57079632679" xyz="0.025 0 0" />
+    <parent link="camera_link" />
+    <child link="camera_optical_frame" />
+  </joint>
+  
+  <link name="gripper_frame_link" />
+  <joint name="gripper_frame_joint" type="fixed">
+    <parent link="Gripper_Base_v1_1" />
+    <child link="gripper_frame_link" />
+    <origin rpy="3.1415925 -1.91620753e-07 -0.0346722596" xyz="0.00169982792 -2.87287412e-05 -0.0915293269" />
+  </joint>
+  <ros2_control name="elrobot" type="system">
+    <hardware>
+      <plugin>mock_components/GenericSystem</plugin>
+    </hardware>
+    <joint name="joint_1">
+      <param name="id">1</param>
+      <command_interface name="position" />
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity" />
+    </joint>
+    <joint name="joint_2">
+      <param name="id">2</param>
+      <command_interface name="position" />
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity" />
+    </joint>
+    <joint name="joint_3">
+      <param name="id">3</param>
+      <command_interface name="position" />
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity" />
+    </joint>
+    <joint name="joint_4">
+      <param name="id">4</param>
+      <command_interface name="position" />
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity" />
+    </joint>
+    <joint name="joint_5">
+      <param name="id">5</param>
+      <command_interface name="position" />
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity" />
+    </joint>
+    <joint name="joint_6">
+      <param name="id">6</param>
+      <command_interface name="position" />
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity" />
+    </joint>
+    <joint name="joint_7">
+      <param name="id">7</param>
+      <command_interface name="position" />
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity" />
+    </joint>
+    <joint name="gripper">
+      <param name="id">8</param>
+      <command_interface name="position" />
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity" />
+    </joint>
+  </ros2_control>
+</robot>

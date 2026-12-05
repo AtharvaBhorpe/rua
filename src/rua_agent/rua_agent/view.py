@@ -108,7 +108,7 @@ def run(hz: float = 8.0, perceive: bool = True, memory: str = "2GB"):
             except (ConnectionError, EOFError, OSError):
                 print("the harness server has gone", flush=True)
                 break
-            except HarnessError as e:   # the server is up but could not answer (MoveIt restarting, a camera gone): try again, the window stays live
+            except HarnessError as e:   # the server is up but could not answer (the server restarting, a camera gone): try again, the window stays live
                 print(f"the server could not answer: {str(e).splitlines()[0][:200]}", flush=True)
                 time.sleep(1.0)
                 continue

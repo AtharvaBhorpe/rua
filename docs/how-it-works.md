@@ -421,3 +421,44 @@ the other); the black and the SO-101 share about 3 cm once the black's box goes 
 `scripts/gen_cell_config.py`), `rua_agent/cell.py`, the per-arm parts of `harness.py`
 (`T_wb`, `_tool_quat`, `_others_moved`, `_motion`), `scene_model.py` (`ArmScene`), `sdk.py`
 (`Cell`, `pass_object`, `twist`). Tests: `test_cell_*.py`; the live ones need `pixi run cell-mock`.
+
+## Planning with cuRobo (branch `zenoh-curobo`)
+
+**The problem.** MoveIt's move_group did the planning, the IK, the validity checks, the collision scene and the
+execution, all as ROS services. To leave ROS (Zenoh next) the planner has to become a library the harness calls.
+cuRobo v2 is that library, on the GPU: about 20 ms per joint-space plan and 1 to 2 ms per IK on the RTX 5060.
+
+**The idea.** cuRobo checks collisions between *spheres* on the robot and boxes, cylinders and meshes in the world,
+and plans by optimising a whole trajectory in parallel from many seeds. So the robot must be described as spheres,
+and everything MoveIt did with exact meshes and an allowed-collision matrix (ACM) needs a sphere equivalent:
+
+| MoveIt | here (`planner.py`) |
+|---|---|
+| meshes of every link | spheres fitted to each mesh, 90 to 99.9 % covered (`scripts/build_curobo.py`) |
+| SRDF disabled pairs | the same pairs in cuRobo's self-collision ignore list |
+| the base may touch the table (ACM) | the table's top just under the lowest sphere of the `table_links` |
+| the jaws may touch what they grasp (ACM) | that object switched off as an obstacle while allowed (`enable`) |
+| a held object (attached collision object) | 16 spheres inscribed in it on an extra link at the tool, 1 mm smaller |
+| `allow_contact(held, "table")` | the table skipped while that object is held (`allow_pair`) |
+| pick_ik, seeded from the current pose | 32 seeds, all near the current pose; the nearest answer that reaches |
+| MoveIt's FK (C++, float64) | `Chain`: the URDF chain in NumPy, float64 |
+
+**Building the model** (`python scripts/build_curobo.py elrobot`, output committed in `config/curobo/`):
+1. xacro → URDF. The ElRobot's CAD export tilts its joint axes by up to 1 degree, and cuRobo takes only axes along
+   x, y or z. Each tilted joint is rewritten exactly: its origin turned so the axis is z, and what hangs from its
+   child turned back. Every link stays where it was (checked on random poses: 7e-9 m).
+2. The joint speeds MoveIt planned with (its `joint_limits.yaml`, 2 rad/s) go into the URDF.
+3. Spheres fitted per link; a link the stochastic fit leaves under 80 % covered is fitted again, denser.
+4. Self-collision ignore pairs: sampled by cuRobo, plus the SRDF's.
+
+**At run time** one `Planner` per robot model (the arms of a cell will share one). The harness keeps ROS only for
+transport: joint states in, and the timed trajectory straight to the arm's joint_trajectory_controller.
+
+**Why float64 FK of our own.** Calibration solves the joint offsets with `least_squares`, whose numerical
+Jacobian steps by about 1e-8; cuRobo's FK is float32 and cannot resolve that (calibration came out at 7 px
+against a limit of 4). The NumPy chain also answers one pose faster than a GPU round trip.
+
+**Where:** `src/rua_agent/rua_agent/planner.py`, `scripts/build_curobo.py`, `config/curobo/`, test
+`src/rua_agent/test/test_planner.py` (needs a GPU).
+
+![A cuRobo plan in the practice world](images/curobo_plan_over_box.jpg)

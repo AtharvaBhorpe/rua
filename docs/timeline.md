@@ -1617,3 +1617,96 @@ the cell through one D435 calibration identically.
 13. **Straight lines near the edge of the reach** stop part of the way when the tilt cannot be kept (the lift after the 17:45 grasp).
 14. **Servo temperature and status are not logged:** the orange's shoulder overheated (65 C) unseen (5 Dec, 18:30).
 15. **The SO-101's jaws are about 1 cm off the model** near (-0.11, 0.16): two grasps closed on nothing (5 Dec, 19:40). Calibrate it again on its own stack.
+
+## 5 Dec 2026, 20:15: branch `zenoh-curobo`, the baseline, and a place regression found by it
+
+**Plan:** remove ROS 2 (Zenoh only) and replace MoveIt with cuRobo v2 (0.8.0), in two steps: cuRobo first
+with the ROS transport still in place, so the mock stack checks each change; then Zenoh. Laptop (RTX 5060)
+first, the Jetson later. Dropped: moveit_servo teleop, OctoMap, rviz. Kept: the SO-101's real-hardware
+path. **Bus decision:** plain Zenoh (one small `bus.py`, JSON on three keys) rather than Telekinesis' BabyROS.
+BabyROS is a Zenoh wrapper with ROS-like nouns, a numpy/Arrow codec and a topic list. It adds
+`telekinesis-datatypes` (Arrow) for a codec we do not need (cameras open inside the server, no images on the
+bus), turns multicast scouting on by default (the kernel's isolation needs it off) and is young. The agent
+and operator see no difference: they talk to `rua serve`, never to the bus.
+
+**Baseline (ROS 2 + MoveIt, `f22a865`, practice world, after a reboot that fixed the NVIDIA driver):**
+10 trials, picked 10, **placed 1**. Every place failed the same way: `no collision-free IK` for the hover
+pose 5 cm above the place point.
+
+**Cause:** `cf61c3f` ("poses and grasps keep 5 deg inside the joint limits") made `Arm.reach` refuse any
+solution inside that margin. A top-down place with no yaw sets the jaws across the radial line. For targets
+near the arm's x axis that needs `joint_7` at about -179 deg, inside the margin at its -183.4 deg limit
+(range -183.4 to +156.6 deg), and for one jaw orientation there is one wrist angle. A yaw sweep at the failing
+point (0.219, 0.011, 0.068) solved at every yaw from -180 to 160 deg but 80 deg; the radial default (93 deg)
+falls in the same gap. The error message blamed obstacles, which sent the first look the wrong way.
+
+**Fix:** `Harness.solve_ik` (every pose plan goes through it) tries the same grasp turned 180 deg about the
+approach when the asked one misses. The parallel jaws are symmetric, so the grasp is the same and
+`joint_7` lands 180 deg away, inside its range. Alternatives: drop the margin (it was added because joint 5
+stalled at the end of its range on the real arm), or pick the yaw by the wrist's range (more code, same effect).
+
+**Measured:** placed 1 → **8 of 10**, place error median 3.3 mm (`docs/benchmarks.md`). Of the two left, one
+is a perception miss (2 of 3 boxes found, the wrong box picked; same trial in both runs), and one, at
+(0.228, -0.127), is the edge of the straight-down reach: with the gripper empty, 15 of 18 yaws solve at
+z 0.065 and none at z 0.10; pitches 60 to 80 deg solve. A skill policy question (try a lower pitch), not a bug.
+
+**Not tested:** the flip on the real arm; the SO-101 (5 joints; the flip applies to it too).
+
+## 5 Dec 2026, 21:00–22:40: Step 1, cuRobo plans in place of MoveIt (ROS still the transport)
+
+**What changed.** `planner.py` (cuRobo v2, pinned at NVlabs/curobo `163e335`, 0.9.0.dev) does FK, IK, joint-space
+plans, validity, the collision scene and the held object. `arm.py`'s `CuroboArm` replaces `MoveItArm`. `ros_client.py`
+lost every move_group service: a plan is a plain `{"joint_names", "points": [(t, q, v)]}` sent straight to each arm's
+joint_trajectory_controller (in a cell, each arm's part to its own controller at once). `scripts/build_curobo.py`
+builds the model (`config/curobo/elrobot.{urdf,yml}`). How it works: `docs/how-it-works.md`, "Planning with cuRobo".
+Only the single ElRobot is ported; the cell (`cell.py`'s `plan_together`) still calls MoveIt and is next.
+
+**What went wrong, and the fixes** (each found by a test or the benchmark, not by guessing):
+1. *cuRobo refused the URDF* (`'str' object has no attribute 'value'`): it takes joint axes only along x, y or z,
+   and the ElRobot's CAD export tilts them by 0.5 to 1 degree. Rounding would move the tool by millimetres; the
+   build rewrites each tilted joint exactly instead (links moved at most 7e-9 m).
+2. *Two brackets almost unchecked:* the sphere fit gave Joint_05 a few 2 mm spheres (0.3 % covered). The build
+   refits any link under 80 % denser and keeps the best (now 97 %).
+3. *Swing poses refused for self-collision by 1e-5 m:* the turntable bracket's spheres overlap `base_link` at some
+   joint_1 angles. The SRDF's disabled pairs (Adjacent, Never) now go into cuRobo's ignore list: both planners
+   skip the same pairs.
+4. *First plan 15 s, first free IK 2.4 s:* compilation that `warmup()` skips; the planner pays it at start (35 s).
+5. *Tool speed over the cap (0.32 m/s against 0.25):* joint plans were timed with the URDF's 4.71 rad/s; MoveIt
+   planned with 2 rad/s from its `joint_limits.yaml`. The build writes those into the model.
+6. *Every lift after a grasp refused:* cuRobo fitted the held 3 cm cube with one 24 mm sphere, 21 mm into the
+   table it stood on; and the attachment manager applied the object's pose twice (spheres at x 0.38 for a box at
+   0.19). Now 16 spheres inscribed in the object (VOXEL), in the tool frame, 1 mm smaller (a resting object
+   touches the table exactly, and an exact touch reads as a collision).
+7. *Swivel refused at its start:* cuRobo filled the IK seeds it was not given at random and answered far from
+   the current pose. All 32 seeds now start near it (the first exact), a local search as pick_ik's was. A try
+   with wide seeds for free poses (local only for straight lines) placed no more (7 of 10, the same corner
+   missed) and made a grasp check pass or fail by chance: reverted.
+   Also: swivel's per-step check asked `reach()`, whose 5 degree joint margin refused the test's start at
+   joint_7 -179 deg; it now asks the planner whether the pose is collision-free.
+8. *Calibration 7 px (limit 4):* `least_squares` differentiates the FK by about 1e-8 steps, below what cuRobo's
+   float32 FK resolves. FK is now our own float64 chain in NumPy (`Chain`; 3e-9 m from the original URDF).
+9. *The preview drew lines to points 30 cm off:* `links` listed the jaws, whose URDF frames sit far from the
+   jaws. `links` is now the chain from the root to the tool, as MoveIt's arm group had it.
+
+**Decisions.**
+- *Per-arm planners vs one whole-cell planner:* cuRobo cannot change locked-joint values at run time, so a
+  planner per arm would be rebuilt (30 s) whenever another arm moved. The cell will get one planner on the cell
+  model, with the joints that must not move pinned along the path and every point checked again.
+- *No allowed-collision matrix:* allow_touch switches the object off for every link, not just the jaws
+  (`# ponytail:` in `planner.enable`). Ceiling: while allowed, the arm could pass through it anywhere; upgrade:
+  per-link sphere masks.
+- *Timing stays ours* (`harness._time_path`): cuRobo's path, retimed with the joint speed limits and the
+  harness's speed factor, as straight lines already were.
+
+**Measured** (practice world, 10 trials, seed 0; `docs/benchmarks.md`): placed 7 of 10 (MoveIt with the jaw fix:
+8), place error 1.1 mm median (3.3), seen error 5.3 mm (8.0). Planner: about 20 ms per plan, 1 to 2 ms per IK
+(warm). The new miss is the far corner (0.23, 0.117): straight down there, MoveIt found an IK and cuRobo does not.
+Tests: 176 passed, 12 skipped. Two practice-world tests fail now and then: the look test (one box seen 12 to
+13.5 mm off, limit 10; it failed in 2 of 3 runs on the same layout) and pick-and-place after it (the box then
+picked off-centre and placed 13.6 mm off). Nothing changed feeds perception (the arm outline uses link origins,
+which the axis rewrite keeps), but whether they also failed before the change was not checked.
+
+**Not tested:** the real arm; the SO-101 model (not built yet); the cell; GPU memory with several servers (a run
+failed to allocate while the real SO-101 stack from `rua-main` was also on the GPU: 1.9 + 2.5 GB with SAM).
+The planner's table is 3.2 mm under the real one (the base links' spheres reach below the table plane): the
+tool could go that far into the table before a plan is refused.

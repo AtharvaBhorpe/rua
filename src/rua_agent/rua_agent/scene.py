@@ -3,11 +3,11 @@
 Objects come from perception (boxes fitted to what the scene camera sees, re-measured around every
 motion) and from the agent (segment() from a pixel, define_object() from numbers; perception never
 replaces those). Each has an id that stays with it while it is pushed, picked, carried and put
-down. The model is mirrored into MoveIt's planning scene as collision objects, so every plan is
+down. The model is mirrored into the planner's scene (planner.py) as collision objects, so every plan is
 checked against it, and the object in the jaws is attached to the gripper.
 
 The model's state and rules are scene_model.py; this file is the agent's calls, the cameras and the
-adapter that sends the model's changes to MoveIt.
+adapter that sends the model's changes to the planner.
 
 Calls follow so101-amp (objects, reperceive, segment, define_object, forget_object), which follows
 Apple's AMP1.
@@ -18,10 +18,6 @@ import time
 
 import cv2
 import numpy as np
-
-from geometry_msgs.msg import Point, Pose, Quaternion
-from moveit_msgs.msg import AttachedCollisionObject, CollisionObject, PlanningScene, PlanningSceneWorld
-from shape_msgs.msg import SolidPrimitive
 
 from . import geometry as G
 from .perception import boxes as P
@@ -67,22 +63,16 @@ class SceneMixin:
             raise HarnessError(f"perception backend must be sim, ros or none, not {backend!r}")
         self._init_calib()
         if self.shared is None:
-            self.ros.clear_scene()   # nothing from an earlier server stays in MoveIt: this server's model starts empty
+            self.planner.clear()   # the planner's scene starts as empty as this server's model
         self._add_table()
 
     def _add_table(self):
         if self.in_cell and self.shared is not None:   # one table for the cell: the first arm's harness put it there
             self._table = self.shared._table
-            self.ros.set_allowed("table", self._table_links(), True)
             return
         z = self.cfg["table_z"]
         self._table = Obj("table", "table", (176, 196, 214), np.array([0.0 if self.in_cell else 0.2, 0.0, z - 0.026]), np.array([1.2, 1.2, 0.05]), 0.0, z - 0.051, source="harness", kind="table")
-        self.ros.apply_scene(PlanningScene(world=PlanningSceneWorld(collision_objects=[self._co(self._table)])))
-        self.ros.set_allowed("table", self._table_links(), True)   # the base stands on it
-
-    def _table_links(self):
-        """The links that stand on the table and may touch it: `table_links` in the config, else the base."""
-        return list(self.cfg.get("table_links") or [self.cfg.get("base_link", "base_link")])
+        # the planner has the table already (planner.py: its top under the links that stand on it)
 
     def _region(self):
         """The part of the table this arm looks at for objects: its workspace box and 5 cm around, as ((x0, x1), (y0, y1)) in the
@@ -218,32 +208,15 @@ class SceneMixin:
         self._looked_t = time.time()
         self._mirror()
 
-    # ------------------------------------------------------------------ MoveIt's copy
-    def _co(self, o, op=CollisionObject.ADD):
-        """`o`: an object to add, or with op REMOVE the id of one to take out."""
-        co = CollisionObject(id=o if op == CollisionObject.REMOVE else o.id, operation=op)
-        co.header.frame_id = self.arm.frame
-        if op == CollisionObject.REMOVE:
-            return co
-        s = [float(v) for v in o.size]
-        if o.shape == "cylinder":
-            prim = SolidPrimitive(type=SolidPrimitive.CYLINDER, dimensions=[s[2], s[0] / 2])
-        elif o.shape == "sphere":
-            prim = SolidPrimitive(type=SolidPrimitive.SPHERE, dimensions=[s[0] / 2])
-        else:
-            prim = SolidPrimitive(type=SolidPrimitive.BOX, dimensions=s)
-        qx, qy, qz, qw = G.yaw_quat(math.radians(o.yaw_deg))
-        co.primitives = [prim]
-        co.primitive_poses = [Pose(position=Point(x=float(o.center[0]), y=float(o.center[1]), z=float(o.bottom_z + o.size[2] / 2)),
-                                   orientation=Quaternion(x=qx, y=qy, z=qz, w=qw))]
-        return co
+    # ------------------------------------------------------------------ the planner's copy
+    def _T_obj(self, o):
+        return geom.make_T(G.matrix_from_quat(G.yaw_quat(math.radians(o.yaw_deg))), [o.center[0], o.center[1], o.bottom_z + o.size[2] / 2])
 
     def _mirror(self):
-        """Send MoveIt what the scene model says its copy lacks."""
+        """Send the planner what the scene model says its copy lacks."""
         gone, changed = self.scene.changes()
-        cos = [self._co(i, CollisionObject.REMOVE) for i in gone] + [self._co(o) for o in changed]
-        if cos:
-            self.ros.apply_scene(PlanningScene(world=PlanningSceneWorld(collision_objects=cos)))
+        if gone or changed:
+            self.planner.set_objects(changed=[(o.id, o.shape, o.size, self._T_obj(o)) for o in changed], gone=gone)
 
     def _bump(self):
         self.scene_version += 1
@@ -351,7 +324,7 @@ class SceneMixin:
     def allow_touch(self, ref, allowed=True):
         """Let the gripper touch an object (needed to reach around the one you are about to grasp)."""
         o = self.scene.obj(ref)
-        self.ros.set_allowed(o.id, self.cfg["touch_links"], bool(allowed))
+        self.planner.enable(o.id, not allowed)
         self.scene.allow_touch(o.id, bool(allowed))
         self._bump()
         return True
@@ -359,35 +332,28 @@ class SceneMixin:
     def allow_contact(self, a, b, allowed=True):
         """Let two things touch each other: an object and the table ("table"), or two objects. For a part that must rest on
         something while it is held or worked on (a bolt held with its head on the table, a nut set on a bolt): without this
-        MoveIt refuses every plan in which they meet. Take it back (allowed=False) when the work is done."""
+        the planner refuses every plan in which they meet. Take it back (allowed=False) when the work is done."""
         ids = [x["id"] if isinstance(x, dict) else str(x) for x in (a, b)]
         for i in ids:
             if i != "table":
                 self.scene.obj(i)   # refused when the model has no such object
         if ids[0] == ids[1]:
             raise HarnessError("allow_contact takes two different things")
-        self.ros.set_allowed(ids[0], [ids[1]], bool(allowed), add=True)
+        self.planner.allow_pair(ids[0], ids[1], bool(allowed))
         self._bump()
         return True
 
     def attach(self, ref):
-        """Fix an object to the gripper: MoveIt then carries it along and checks it against the scene."""
+        """Fix an object to the gripper: the planner then carries it along and checks it against the scene."""
         o = self.scene.obj(ref)
         if self.scene.held:
             raise HarnessError(f"already holding '{self.scene.held['id']}'")
         T_tcp = self.arm.pose(self.q_now())
-        T_obj = geom.make_T(G.matrix_from_quat(G.yaw_quat(math.radians(o.yaw_deg))), [o.center[0], o.center[1], o.bottom_z + o.size[2] / 2])
+        T_obj = self._T_obj(o)
         rel = np.linalg.inv(T_tcp) @ T_obj
         if np.linalg.norm(rel[:3, 3]) > 0.08:
             raise HarnessError(f"'{o.id}' is {np.linalg.norm(rel[:3, 3]) * 100:.1f} cm from the jaws; move to it before attaching")
-        co = self._co(o)
-        co.header.frame_id = self.tcp
-        q = G.quat_from_matrix(rel[:3, :3])
-        co.primitive_poses[0] = Pose(position=Point(x=rel[0, 3], y=rel[1, 3], z=rel[2, 3]), orientation=Quaternion(x=q[0], y=q[1], z=q[2], w=q[3]))
-        ps = PlanningScene()  # MoveIt drops the world copy of the object itself when it attaches it
-        ps.robot_state.is_diff = True
-        ps.robot_state.attached_collision_objects = [AttachedCollisionObject(link_name=self.tcp, object=co, touch_links=list(self.cfg["touch_links"]))]
-        self.ros.apply_scene(ps)
+        self.planner.attach(o.id, rel, self.q_now())   # the planner drops its world copy while it carries it
         self.scene.attach(o, rel)
         self._bump()
         return True
@@ -397,14 +363,11 @@ class SceneMixin:
         if not self.scene.held:
             raise HarnessError("nothing is attached")
         o, T_tcp = self.scene.obj(self.scene.held["id"]), self.arm.pose(self.q_now())
-        ps = PlanningScene()
-        ps.robot_state.is_diff = True
-        ps.robot_state.attached_collision_objects = [AttachedCollisionObject(link_name=self.tcp, object=CollisionObject(id=o.id, operation=CollisionObject.REMOVE))]
-        self.ros.apply_scene(ps)
+        self.planner.detach()
         self.scene.detach(T_tcp, self.cfg["table_z"])
         self._mirror()
         if o.id in self.scene.touch:
-            self.ros.set_allowed(o.id, self.cfg["touch_links"], True)
+            self.planner.enable(o.id, False)
         self._bump()
         return self._json(o)
 

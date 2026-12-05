@@ -3,7 +3,7 @@
 and the jaws at "hover" and "grasp" drawn on it. Nothing here moves the arm.
 
 Grasps are top-down where the arm can point straight down and lean out from (or back towards) the
-base further out, closing across a side the jaws can span. Each is checked with MoveIt: the tool
+base further out, closing across a side the jaws can span. Each is checked with the planner: the tool
 must reach the grasp and the hover pose without touching anything but the object itself.
 """
 
@@ -15,7 +15,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from sensor_msgs.msg import JointState
 
 from . import geometry as G
 from . import render as R
@@ -55,7 +54,7 @@ class AssistMixin:
         if q is None:
             return None, "out of reach"
         qt = self.arm.true(q)  # contacts where the joints really are, as the collision-free reach above was checked
-        _, contacts = self.ros.state_valid(self.group, JointState(name=list(qt), position=[float(v) for v in qt.values()]))
+        _, contacts = self.planner.valid(qt)
         return None, "hits " + ", ".join(sorted({f"{a}->{b}" for a, b in contacts})[:3])
 
     def grasps(self, ref, limit=8, side=False):
@@ -73,7 +72,7 @@ class AssistMixin:
         seed = {j: v for j, v in self.q_now().items() if j in self.arm.joints}
         touching = o.id in self.scene.touch
         if not touching:  # the jaws go around the object: let them, for the checks only
-            self.ros.set_allowed(o.id, self.cfg["touch_links"], True)
+            self.planner.enable(o.id, False)
         cands = []
         try:
             for width, jaw, how in spans:
@@ -115,7 +114,7 @@ class AssistMixin:
                         break  # the most upright reachable pitch for this side is enough
         finally:
             if not touching:
-                self.ros.set_allowed(o.id, self.cfg["touch_links"], False)
+                self.planner.enable(o.id, True)
         cands.sort(key=lambda c: (not c["ok"], -c["score"]))
         feasible = [c for c in cands if c["ok"]]
         self._grasp = feasible[0] if feasible else None  # the viewer draws it

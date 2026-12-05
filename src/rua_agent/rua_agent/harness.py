@@ -1,8 +1,8 @@
 """The harness: the only thing the agent can call to move the robot.
 
-Every motion goes plan -> (preview) -> execute. A plan comes from MoveIt (collision-checked
-against the robot itself, the table, the scene model's objects (scene.py) and, if enabled, the
-depth camera's OctoMap). The harness looks at the scene before and after every motion. On top of MoveIt the harness adds its own policy checks (harness.yaml):
+Every motion goes plan -> (preview) -> execute. A plan comes from cuRobo (planner.py; collision-checked
+against the robot itself, the table and the scene model's objects, scene.py). The harness looks at the scene
+before and after every motion. On top of the planner the harness adds its own policy checks (harness.yaml):
 the tool must stay inside the workspace box, the tool's speed is capped, and a plan can only be
 executed while it is fresh, the arm is still where it starts and the scene has not changed.
 
@@ -25,13 +25,10 @@ import cv2
 import numpy as np
 import yaml
 
-from geometry_msgs.msg import Point, Pose, Quaternion
-from moveit_msgs.msg import MoveItErrorCodes
-from sensor_msgs.msg import JointState
-
 from . import geometry as G
-from .arm import Arm, MoveItArm
-from .ros_client import MoveItClient, RosError
+from .arm import Arm, CuroboArm
+from .planner import Planner
+from .ros_client import RosClient, RosError
 from .assist import AssistMixin
 from .calibration import CalibMixin
 from .plan import Plan
@@ -39,10 +36,10 @@ from .scene import HarnessError, SceneMixin
 
 cv2.setNumThreads(2)  # OpenCV otherwise wakes a thread on every core for each small call: they belong to the arm's control loop
 
-ERR = {v: k for k, v in MoveItErrorCodes.__dict__.items() if k.isupper() and isinstance(v, int)}
-
 def _err(code):
-    return ERR.get(code, str(code))
+    """control_msgs FollowJointTrajectory result codes."""
+    return {-1: "INVALID_GOAL", -2: "INVALID_JOINTS", -3: "OLD_HEADER_TIMESTAMP", -4: "PATH_TOLERANCE_VIOLATED",
+            -5: "GOAL_TOLERANCE_VIOLATED"}.get(code, str(code))
 
 
 def merged(cfg, over):
@@ -73,13 +70,16 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             c["perception"]["wrist"]["link"] = prefix + c["perception"]["wrist"].get("link", "camera_optical_frame")
         self.group, self.tcp, self.gripper_joint = arm_name or c["arm_group"], c["tcp_link"], prefix + "gripper"
         self.shared = shared
-        self.ros = shared.ros if shared else MoveItClient()
+        self.ros = shared.ros if shared else RosClient()
         self.ros.wait_ready()
         self.link = self.ros.arm(self.name, (prefix + "arm_controller", prefix + "gripper_controller"), self.gripper_joint)   # its controllers, gripper, servo-reading age
-        self.arm = Arm(MoveItArm(self.ros, self.group, self.tcp, None if self.in_cell else self.cfg.get("frame")), self.cfg["named_poses"].values())  # where the tool is: arm.py
+        # the planner (cuRobo, planner.py): one per robot model, so the arms of a cell share it
+        self.planner = shared.planner if shared else Planner(c.get("curobo", self.cfg_name), self.tcp, c["touch_links"], c.get("table_links") or [c["base_link"]], c["table_z"])
+        self.arm = Arm(CuroboArm(self.planner, None if self.in_cell else self.cfg.get("frame")), self.cfg["named_poses"].values())  # where the tool is: arm.py
+        self.link.joints = self.arm.joints
         self.arm.margin = math.radians(self.cfg.get("joint_margin_deg", 0.0))   # poses and grasps keep this far from the ends of each joint's range
         # This arm's own frame in the frame positions are given in. In the cell it is read from the robot model itself
-        # (the link `<arm>_root`), so it is always the base pose MoveIt plans with; one arm alone: the same frame.
+        # (the link `<arm>_root`), so it is always the base pose the planner plans with; one arm alone: the same frame.
         if T_world_base is None and self.in_cell:
             root = f"{arm_name}_root"
             T_world_base = self.arm.kin.fk(self.q_now(), [root])[root]
@@ -174,11 +174,6 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             raise HarnessError(f"speed must be in (0, {self.cfg['max_speed']}]")
         return s
 
-    def _pose_msg(self, pos, quat):
-        p = Pose(position=Point(x=float(pos[0]), y=float(pos[1]), z=float(pos[2])),
-                 orientation=Quaternion(x=float(quat[0]), y=float(quat[1]), z=float(quat[2]), w=float(quat[3])))
-        return p
-
     def _check_target(self, pos):
         ws = self.cfg["workspace"]
         own = self.T_bw[:3, :3] @ np.asarray(pos, float) + self.T_bw[:3, 3]   # the box is in the arm's own frame
@@ -231,7 +226,10 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         pos = np.asarray(pos, float)
         self._check_target(pos)
         quat = self._tool_quat(pos, pitch_deg, yaw_deg) if quat is None else np.asarray(quat, float)
-        q = self.arm.reach(pos, quat, {j: v for j, v in self.q_now().items() if j in self.arm.joints}, tries=8, tol_m=0.005, tol_deg=5.0)
+        seed = {j: v for j, v in self.q_now().items() if j in self.arm.joints}
+        q = self.arm.reach(pos, quat, seed, tries=8, tol_m=0.005, tol_deg=5.0)
+        if q is None:  # the jaws are symmetric: the same grasp turned 180 deg about the approach may keep the wrist inside its range
+            q = self.arm.reach(pos, G.quat_from_matrix(G.matrix_from_quat(quat) @ np.diag([-1.0, -1.0, 1.0])), seed, tries=8, tol_m=0.005, tol_deg=5.0)
         if q is None:
             raise HarnessError(f"no collision-free IK for pos={pos.round(3).tolist()} pitch={pitch_deg} yaw={yaw_deg}. "
                                "Either the target is inside an obstacle (one you registered, or one the depth camera sees), "
@@ -262,11 +260,15 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             if not lo <= v <= hi:
                 raise HarnessError(f"{j}={math.degrees(v):.1f} deg is outside its limits [{math.degrees(lo):.1f}, {math.degrees(hi):.1f}]")
         now = self.q_now()
-        q = {**{j: now[j] for j in self.arm.joints}, **q}  # joints not named stay where they are: MoveIt would put them anywhere
-        code, traj = self.ros.plan_joints(self.group, q, self._speed(speed))
-        if code != MoveItErrorCodes.SUCCESS:
-            raise HarnessError(f"MoveIt could not plan: {_err(code)}. The goal may be in collision or boxed in by obstacles.")
-        return self._register(traj, _kind or "joints")
+        start = {j: now[j] for j in self.arm.joints}
+        q = {**start, **q}  # joints not named stay where they are
+        if max(abs(q[j] - start[j]) for j in q) < 1e-3:
+            path = np.array([[start[j] for j in self.arm.joints]])   # already there: a plan that does nothing
+        else:
+            path, why = self.planner.plan(start, q)
+            if path is None:
+                raise HarnessError(f"could not plan: {why}. The goal may be in collision or boxed in by obstacles.")
+        return self._register(self._time_path(path, self._speed(speed)), _kind or "joints")
 
     def plan_named(self, name, speed=None):
         named = self.cfg["named_poses"]
@@ -322,7 +324,6 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         q = np.array([q0[j] for j in self.arm.joints])
         n = max(2, int(math.ceil(abs(deg) / 2)))  # 2-degree steps
         path = [q.copy()]
-        quat = G.quat_from_matrix(T0[:3, :3])
         for i in range(1, n + 1):
             q[k] += math.radians(deg) / n
             for _ in range(10):  # damped Newton on the other six joints, steps capped: near-singular poses would fling them
@@ -335,7 +336,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             if np.linalg.norm(e[:3]) > 0.002 or np.degrees(np.linalg.norm(e[3:])) > 1.0 or bad:
                 raise HarnessError(f"{joint} can turn only {deg * (i - 1) / n:+.0f} deg with the tool held still"
                                    + (f": {bad} would pass their limits" if bad else ": the other joints cannot make up for it"))
-            if self.arm.reach(T0[:3, 3], quat, dict(zip(self.arm.joints, q)), tries=1, max_jump=0.05) is None:  # collision-free here?
+            if not self.planner.valid(self.arm.true(q))[0]:  # collision-free here? (not reach(): its joint margin refused a start at joint_7 -179 deg)
                 raise HarnessError(f"swivel blocked after {deg * (i - 1) / n:+.0f} deg of {joint}: the arm would hit something")
             path.append(q.copy())
         return self._register(self._time_path(np.array(path), self._speed(speed)), f"swivel {joint} {deg:+.0f} deg, tool held")
@@ -343,9 +344,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
     def _time_path(self, path, speed, min_seg=0.02):
         """Time a dense joint path: each segment as slow as the slowest joint needs (velocity
         limit x speed), with the first and last 20% eased in and out."""
-        from moveit_msgs.msg import RobotTrajectory
-        from trajectory_msgs.msg import JointTrajectoryPoint
-        from builtin_interfaces.msg import Duration
+        if len(path) < 2:   # already there
+            return {"joint_names": list(self.arm.joints), "points": [(0.0, list(map(float, path[0])), [0.0] * len(path[0]))]}
         vmax = np.array([self.arm.vel_limits.get(j, 1.5) for j in self.arm.joints]) * speed
         d = np.abs(np.diff(path, axis=0))
         seg = np.maximum((d / vmax).max(axis=1), min_seg)
@@ -359,25 +359,15 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         t = np.concatenate([[0.0], np.cumsum(seg * ease)])
         vel = np.zeros_like(path)
         vel[1:-1] = (path[2:] - path[:-2]) / (t[2:] - t[:-2])[:, None]
-        traj = RobotTrajectory()
-        jt = traj.joint_trajectory
-        jt.header.frame_id = self.arm.frame
-        jt.joint_names = list(self.arm.joints)
-        for q, v, ti in zip(path, vel, t):
-            sec = int(ti)
-            jt.points.append(JointTrajectoryPoint(positions=q.tolist(), velocities=v.tolist(),
-                                                  time_from_start=Duration(sec=sec, nanosec=int((ti - sec) * 1e9))))
-        return traj
+        return {"joint_names": list(self.arm.joints), "points": [(float(ti), q, v) for q, v, ti in zip(path.tolist(), vel.tolist(), t)]}
 
     def _register(self, traj, kind):
         """Check a trajectory and keep it as a plan the agent can run once (plan.py holds the rules)."""
-        jt = traj.joint_trajectory
-        names, q = list(jt.joint_names), self.q_now()
-        if len(jt.points) < 2:  # already there: a plan that does nothing
+        names, q, pts = list(traj["joint_names"]), self.q_now(), traj["points"]
+        if len(pts) < 2:  # already there: a plan that does nothing
             names, qs, ts = list(self.arm.joints), [[q[j] for j in self.arm.joints]], [0.0]
         else:
-            qs = np.array([p.positions for p in jt.points])
-            ts = np.array([p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in jt.points])
+            qs, ts = np.array([x[1] for x in pts]), np.array([x[0] for x in pts])
         p = Plan(f"p{next(self._ids)}", kind, names, qs, ts, [self.arm.pose(dict(zip(names, x))) for x in qs],
                  self.cfg["workspace"], self.cfg["max_tcp_speed"], self.scene_version, traj, to_box=self.T_bw)
         p.others = self._others()
@@ -428,7 +418,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         if self.cams.get("scene") is not None and self.cams["scene"].T is not None and not p.kind.startswith("line") and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
             self._perceive()  # look before a big move (not a short line: the arm hides the target then anyway); the check below catches what moved
         for t, q in p.waypoints():  # re-check the path against the current scene (the OctoMap may have changed)
-            ok, contacts = self.ros.state_valid(self.group, JointState(name=p.names, position=[float(v) for v in q]))
+            ok, contacts = self.planner.valid(dict(zip(p.names, q)))
             if not ok:
                 raise HarnessError(f"plan {p.id} now collides at t={t:.2f}s: {contacts[:3]}. Plan again.")
         self._ask(f"execute {p.id}: {p.kind}, {p.duration} s, tool ends at {p.end_tcp}")
@@ -440,7 +430,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         except RosError as e:
             raise HarnessError(str(e))
         self._perceive()  # and look after: the model is fresh for the next plan
-        if code != MoveItErrorCodes.SUCCESS:
+        if code != 0:
             raise HarnessError(f"execution ended with {_err(code)} (stopped, or the controller fell behind). Call observe().")
         return {"done": True, "tcp": self.arm.pose(self.q_now())[:3, 3].round(4).tolist()}
 

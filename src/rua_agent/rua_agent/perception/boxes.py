@@ -70,7 +70,7 @@ class Obj:
     occluded: bool = False
     misses: int = 0  # looks in a row in which its place was in view and it was not found
     on: str | None = None  # the object it stands on, when the harness put it there (None: the table)
-    shape: str = "box"  # box | cylinder (size = diameter, diameter, height) | sphere: what MoveIt is given
+    shape: str = "box"  # box | cylinder (size = diameter, diameter, height) | sphere: what the planner is given
     keep_pose: bool = False  # a detection whose top is hidden by what stands on it: keep the pose measured before
 
     @property

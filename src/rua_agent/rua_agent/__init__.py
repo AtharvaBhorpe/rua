@@ -1,1 +1,1 @@
-"""RUA: agent harness for the SO-101 on ROS 2 + MoveIt 2."""
+"""RUA: agent harness for the SO-101 and the ElRobots (ROS 2 transport, cuRobo planning)."""

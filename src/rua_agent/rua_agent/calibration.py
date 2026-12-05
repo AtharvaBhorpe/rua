@@ -1,6 +1,6 @@
 """Calibration procedures: move the arm, take pictures, solve, save. Ported from so101-amp
 (amp101/calib/procedures.py, Apache-2.0, Copyright 2026 Atharva Bhorpe); here every move is planned
-and collision-checked by MoveIt like any other. Each runs on the real arm and in the practice world,
+and collision-checked by the planner like any other. Each runs on the real arm and in the practice world,
 and each can be run by the agent itself (`ep.calibrate_scene()`).
 
 Order on a new setup (README "Calibration"):
@@ -110,7 +110,7 @@ class CalibMixin:
                 yield q
 
     def _visit(self, q, speed):
-        """A planned move to joint angles q (rad), then let the arm settle. False when MoveIt finds no safe way."""
+        """A planned move to joint angles q (rad), then let the arm settle. False when the planner finds no safe way."""
         try:
             p = self.plan_joints([float(v) for v in q], speed, _kind="calibration view", _rad=True)
         except HarnessError:
@@ -237,7 +237,7 @@ class CalibMixin:
         if big:
             ticks = {j: round(d * 4096 / 360) for j, d in big.items()}
             return (f"good, but joints read off by more than 1 deg: {big}. The harness now allows for these wherever it places the tool, seen or moved, "
-                    f"but MoveIt still checks collisions by the encoders, and named poses and joint goals are the encoders' angles. Better to fold "
+                    f"but the planner still checks collisions by the encoders, and named poses and joint goals are the encoders' angles. Better to fold "
                     f"them into the servo zeros: in the arm's control and state yaml, subtract "
                     f"direction x {ticks} from each joint's center_tick, restart the arm and run this again (the offsets should then read near 0)")
         return "good"

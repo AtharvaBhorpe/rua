@@ -13,7 +13,7 @@ can be tested without ROS:
   plan.poses(n)             the tool poses at those points, for drawing
   plan.waypoints(n)         n (time, encoder angles) along the path, for re-checking collisions just before it runs
 
-The harness keeps the ROS side: it builds the trajectory, re-checks the waypoints against MoveIt's
+The harness keeps the ROS side: it builds the trajectory, re-checks the waypoints against the planner's
 current scene, asks the operator, and executes `plan.traj`.
 """
 

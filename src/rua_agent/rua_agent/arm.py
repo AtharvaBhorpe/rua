@@ -14,12 +14,8 @@ answers exactly as its adapter does.
 
 Behind the seam sits an adapter that knows one arm's kinematics in its own joint angles and nothing
 about offsets: `fk(q, links)`, `ik(pos, quat, seed, collisions)`, and the same five facts about the
-joints. `MoveItArm` is the real one; `ToyArm` is a four-joint arm in plain Python for tests without ROS.
+joints. `CuroboArm` is the real one; `ToyArm` is a four-joint arm in plain Python for tests without ROS.
 """
-
-import tempfile
-import threading
-from pathlib import Path
 
 import numpy as np
 
@@ -50,8 +46,7 @@ class Arm:
         """Encoder angles whose true tool pose is (pos, quat) within the tolerances, or None. `seed`: encoder angles
         to start from; `max_jump`: no joint may end further than this from the seed (rad), for continuity along a line."""
         z_goal = G.matrix_from_quat(quat)[:, 2]
-        # the solver may be a stochastic optimiser (pick_ik): when it misses from the seed, retry from the
-        # other seeds (unless the caller needs continuity, as straight lines do)
+        # when the solver misses from the seed, retry from the other seeds (unless the caller needs continuity, as straight lines do)
         seeds = [seed] + ([] if max_jump is not None else self.seeds)
         for k in range(tries):
             q = self.kin.ik(pos, quat, self.true(seeds[k % len(seeds)]), collisions)
@@ -69,46 +64,19 @@ class Arm:
         return None
 
 
-class MoveItArm:
-    """Adapter: MoveIt's own robot model for FK, move_group's IK service (collision-checked against its planning scene) for IK."""
+class CuroboArm:
+    """Adapter: one arm of a cuRobo model (planner.py): its FK, and IK checked against the planner's scene."""
 
-    def __init__(self, ros, group, tcp, frame=None):
-        from moveit.core.robot_model import RobotModel
-        from moveit.core.robot_state import RobotState
-        d = Path(tempfile.mkdtemp(prefix="rua_model_"))
-        (d / "r.urdf").write_text(ros.urdf)
-        (d / "r.srdf").write_text(ros.srdf)
-        model = RobotModel(urdf_xml_path=str(d / "r.urdf"), srdf_xml_path=str(d / "r.srdf"))
-        self.ros, self.group, self.tcp = ros, group, tcp
-        # All positions are in the planning frame: the robot's root link (base on the table).
-        self.frame = frame or model.model_frame
-        self._state, self._lock = RobotState(model), threading.Lock()
-        jmg = model.get_joint_model_group(group)
-        self.joints = list(jmg.active_joint_model_names)
-        self.links = list(jmg.link_model_names)
-        b = jmg.active_joint_model_bounds
-        self.limits = {j: (bb[0].min_position, bb[0].max_position) for j, bb in zip(self.joints, b)}
-        self.vel_limits = {j: bb[0].max_velocity for j, bb in zip(self.joints, b) if bb[0].velocity_bounded}
+    def __init__(self, planner, frame=None):
+        self.p = planner
+        self.frame = frame or "world"   # positions are in the model's root frame (the base on the table)
+        self.joints, self.links, self.limits, self.vel_limits = planner.joints, planner.links, planner.limits, planner.vel_limits
 
     def fk(self, q: dict, links=None):
-        with self._lock:
-            s = self._state
-            s.joint_positions = {k: float(v) for k, v in q.items()}
-            s.update()
-            if links is None:
-                return np.array(s.get_global_link_transform(self.tcp))
-            return {l: np.array(s.get_global_link_transform(l)) for l in links}
+        return self.p.fk(q, links)
 
     def ik(self, pos, quat, seed: dict, collisions=True):
-        from geometry_msgs.msg import Point, Pose, PoseStamped, Quaternion
-        from moveit_msgs.msg import MoveItErrorCodes
-        from sensor_msgs.msg import JointState
-        ps = PoseStamped(pose=Pose(position=Point(x=float(pos[0]), y=float(pos[1]), z=float(pos[2])),
-                                   orientation=Quaternion(x=float(quat[0]), y=float(quat[1]), z=float(quat[2]), w=float(quat[3]))))
-        ps.header.frame_id = self.frame
-        js = JointState(name=list(seed), position=[float(v) for v in seed.values()])
-        code, sol = self.ros.ik(self.group, self.tcp, ps, js, avoid_collisions=collisions)
-        return dict(zip(sol.name, sol.position)) if code == MoveItErrorCodes.SUCCESS else None
+        return self.p.ik(pos, quat, seed, collisions)
 
 
 class ToyArm:
