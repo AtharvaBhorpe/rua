@@ -24,6 +24,7 @@ import numpy as np
 from .perception import geom
 from .perception.camera import CameraModel
 from .perception.markers import DICT, Board, square_corners
+from .rpc import HarnessError
 from .scene_model import stands_on
 
 DEPTH = {  # sigma_z = k * z^2 (m); blur: edge smoothing (px); bias: slow error across the table (m)
@@ -85,6 +86,24 @@ class SimWorld:
 
     def truth(self) -> list[dict]:
         return [{"id": b.id, "xy": list(b.xy), "z": b.z, "size": list(b.size), "yaw_deg": math.degrees(b.yaw), "held": b.held} for b in self.boxes]
+
+    # ------------------------------------------------------------------ the world seam (world.py): the practice adapter
+    settle_s = 0.0
+    saves_calibration = False  # it hands over its own (imperfect) calibration, and its table is where its config says
+
+    def follow(self, outline):
+        self.set_arm(*outline(self.joint_offsets))  # its arm is where its own hidden joint offsets put it, whatever calibration has found
+
+    def jaws(self, pct):
+        return 100.0 * self.set_jaws(self.jaw_max * pct / 100)["opening"] / self.jaw_max  # a box between them stops them
+
+    def calibration_targets(self, c):
+        if not self.targets:
+            raise HarnessError("the practice world shows no calibration targets: sim_setup(targets=True)")
+        return {"offset_joints": (c or {}).get("offset_joints", []), **self.calibration}
+
+    def practice(self):
+        return self
 
     # ------------------------------------------------------------------ the arm, as the harness reports it
     def set_arm(self, T_tcp: np.ndarray, capsules) -> None:

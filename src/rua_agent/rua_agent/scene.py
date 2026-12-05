@@ -31,6 +31,7 @@ from .cameras import Camera
 from .perception.camera import height_map
 from .rpc import HarnessError
 from .scene_model import SceneModel
+from .world import RealWorld
 
 PROTECTED = {"table"}
 
@@ -41,7 +42,7 @@ class SceneMixin:
         self.scene = SceneModel()
         self._grasp = None  # the newest grasp proposal, for the viewer
         self._looked_t = 0.0
-        self.world, self.cams = None, {}  # name -> Camera: 'scene' (perception), 'overhead' (watches the gripper marker while calibrating), 'wrist'
+        self.world, self.cams = RealWorld(), {}  # world.py; cams: name -> Camera: 'scene' (perception), 'overhead' (watches the gripper marker while calibrating), 'wrist'
         pc = self.cfg.get("perception", {})
         self.segmenter = pc.get("segmenter", "colour")
         backend = world or pc.get("backend", "none")
@@ -81,9 +82,10 @@ class SceneMixin:
         return caps
 
     def _sync_world(self):
-        if self.world is not None:  # the practice world's arm is where its own hidden joint offsets put it, whatever calibration has found
-            q, off = self.q_now(), self.world.joint_offsets
-            self.world.set_arm(self.arm.pose(q, off), self.capsules(q, off))
+        def outline(off):
+            q = self.q_now()
+            return self.arm.pose(q, off), self.capsules(q, off)
+        self.world.follow(outline)
 
     # ------------------------------------------------------------------ cameras
     def _cam(self, cam, posed=True):
@@ -327,22 +329,21 @@ class SceneMixin:
     def sim_setup(self, boxes=(), clear=True, targets=False):
         """Practice world only: lay out boxes [{id, color, size, xy, yaw_deg}]. The model is not told: look to find them.
         `targets`: also the calibration targets (the marker board on the table, a marker on the gripper)."""
-        if self.world is None:
-            raise HarnessError("there is no practice world: the server was not started with --world sim")
+        w = self.world.practice()  # the real world refuses
         if self.scene.held:
             raise HarnessError("open the gripper and detach() first")
         if clear:
-            self.world.clear()
+            w.clear()
             self.scene.clear()
             self._mirror()
             self._bump()
         for b in boxes:
-            self.world.add_box(**b)
-        self.world.targets = bool(targets)
+            w.add_box(**b)
+        w.targets = bool(targets)
         return True
 
     def sim_truth(self):
         """Practice world ground truth, for tests and scoring (refused unless the server allows it)."""
-        if self.world is None or not self.allow_truth:
+        if not self.allow_truth:
             raise HarnessError("ground truth is not available to the agent")
-        return self.world.truth()
+        return self.world.truth()  # the real world refuses in the same words

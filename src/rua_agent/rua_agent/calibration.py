@@ -32,7 +32,7 @@ class CalibMixin:
     def _init_calib(self):
         self.T_tcp_marker = self.T_base_board = None
         self.calib_dir = self.workdir / "calib" / self.cfg_name
-        if self.world is not None:  # the practice world hands over its own (imperfect) calibration
+        if not self.world.saves_calibration:  # the practice world hands over its own (imperfect) calibration
             return
         got = {f.stem: json.loads(f.read_text()) for f in self.calib_dir.glob("*.json")}
         for f, cam, key in (("scene_camera", "scene", "T_base_cam"), ("overhead_camera", "overhead", "T_base_cam"), ("wrist_camera", "wrist", "T_tcp_cam")):
@@ -47,7 +47,7 @@ class CalibMixin:
         print(f"calibration from {self.calib_dir}: {sorted(got) or 'none yet (no perception until calibrate_scene has run)'}", flush=True)
 
     def _save(self, name, data):
-        if self.world is not None:
+        if not self.world.saves_calibration:
             return None
         self.calib_dir.mkdir(parents=True, exist_ok=True)
         f = self.calib_dir / f"{name}.json"
@@ -56,11 +56,7 @@ class CalibMixin:
         return str(f)
 
     def _cal(self):
-        c = self.cfg.get("calibration")
-        if self.world is not None:  # the practice world has its own targets
-            if not self.world.targets:
-                raise HarnessError("the practice world shows no calibration targets: sim_setup(targets=True)")
-            c = {"offset_joints": (c or {}).get("offset_joints", []), **self.world.calibration}
+        c = self.world.calibration_targets(self.cfg.get("calibration"))  # the practice world has its own
         if not c:
             raise HarnessError("this robot's config has no `calibration` (gripper_marker, board)")
         return c
@@ -99,7 +95,7 @@ class CalibMixin:
         if not p["ok"]:
             return False
         self.execute(p)
-        time.sleep(0.5 if self.world is None else 0.0)
+        time.sleep(self.world.settle_s)
         return True
 
     # ------------------------------------------------------------------ 1. scene
@@ -180,7 +176,7 @@ class CalibMixin:
             table = solve.table_from_board(self.T_base_board, board.thickness)
             self._save("table", {"T_base_board": self.T_base_board, **table, "board": c["board"]})
             report["table"] = {"table_z": round(table["table_z"], 4), "tilt_deg": round(table["tilt_deg"], 2)}
-            if self.world is None:  # the practice world's table is where its config says
+            if self.world.saves_calibration:  # the practice world's table is where its config says
                 self.cfg["table_z"] = table["table_z"]
                 self._add_table()
         report["advice"] = self._advice_scene(report)
