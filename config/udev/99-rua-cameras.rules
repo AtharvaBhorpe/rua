@@ -1,0 +1,7 @@
+# The cell's webcams at a steady frame rate: they must not slow down to expose longer in dim light.
+# None of them has autofocus (fixed lenses); exposure_dynamic_framerate is what costs frames (the KD-USB cameras ship with it on).
+# Install once:  sudo install -m 644 config/udev/99-rua-cameras.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules
+# then unplug and replug the cameras (or reboot).
+ACTION=="add", SUBSYSTEM=="video4linux", ATTR{index}=="0", ATTRS{idVendor}=="2c7f", RUN+="/usr/bin/v4l2-ctl -d $devnode --set-ctrl=exposure_dynamic_framerate=0"
+ACTION=="add", SUBSYSTEM=="video4linux", ATTR{index}=="0", ATTRS{idVendor}=="0c45", RUN+="/usr/bin/v4l2-ctl -d $devnode --set-ctrl=exposure_dynamic_framerate=0"
+ACTION=="add", SUBSYSTEM=="video4linux", ATTR{index}=="0", ATTRS{idVendor}=="32e6", RUN+="/usr/bin/v4l2-ctl -d $devnode --set-ctrl=exposure_dynamic_framerate=0"
