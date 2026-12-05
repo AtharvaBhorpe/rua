@@ -144,7 +144,7 @@ class SimWorld:
             self._rays = np.dstack([p, np.ones((h, w))])  # camera frame with z = 1: the scale along a ray is the depth
         return self._rays
 
-    def rgb(self) -> np.ndarray:
+    def rgb(self, fresh=True) -> np.ndarray:
         """What the tripod camera sees (BGR): flat shading, drawn far to near."""
         w, h = self.model.size
         d = self._ray_grid() @ self.T_world_cam[:3, :3].T
@@ -196,7 +196,7 @@ class SimWorld:
         mask = cv2.warpPerspective(np.full(tex.shape[:2], 255, np.uint8), H, self.model.size)
         img[mask > 128] = warped[mask > 128]
 
-    def depth(self) -> np.ndarray:
+    def depth(self, fresh=True) -> np.ndarray:
         """The depth image aligned to the colour image: metres along the optical axis."""
         rc = self._ray_grid()
         d = rc @ self.T_world_cam[:3, :3].T

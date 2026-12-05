@@ -312,6 +312,38 @@ code is 35 lines shorter in the harness.
 the rule is no simulator while it is. The refusal messages the simulator tests look for were checked
 by hand against the new code.
 
+### Each camera as one module (candidate 3)
+
+A camera's state was spread over nine attributes on the harness (`cam`, `wrist`, `overhead`,
+`cam_model`, `T_base_cam`, `T_base_overhead`, `T_tcp_wrist`, `depth_bias`, `_view_maps`), read and
+written 45 times in four files, with 8 branches on the camera's name. Adding the overhead camera on
+2 Dec had touched six places and produced two bugs.
+
+**What changed.** `rua_agent/cameras.py`: a `Camera` holds its picture source, its lens, its depth
+bias and where it is (`pose(tool)`: fixed in the world, or riding on the tool by its calibrated or
+nominal mount), and gives the viewer its undistorted picture. The harness keeps `cams`, one per
+name. Afterwards none of the nine attributes remain, and 3 name checks remain, all in
+`calibrate_scene` choosing which camera watches the gripper tag.
+
+**Bugs this removed, found while moving the code:**
+
+- `calibrate_wrist` asked for the wrist camera's calibrated pose before finding it, so it could
+  never run the first time. It now asks only that the camera exists.
+- The depth bias was applied to whichever camera's depth was asked for, not only the scene
+  camera's, and `calibrate_depth` re-fit on top of the old bias. The bias now belongs to its camera,
+  and `calibrate_depth` measures raw depth.
+
+**Decision.** One class for both sources (ROS topics and the practice world), with the practice
+world's `rgb()` and `depth()` taking the same `fresh` argument as the ROS camera's. Alternative:
+leave the attributes and only gather the name branches into one function, which would have kept
+the state spread out.
+
+**Measured.** 30 offline tests pass (26 before, 4 new in `test_cameras.py`). The harness files are
+20 lines shorter.
+
+**Not tested.** The simulator suite and the benchmark: the real arm was plugged in. Not run on the
+real cameras either. The harness's refusal messages for a missing camera are unchanged.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
