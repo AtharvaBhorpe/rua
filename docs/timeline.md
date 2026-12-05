@@ -1654,3 +1654,11 @@ pictures did not change.
 
 ![The gripper tag now drawn at the gripper](images/viewer_gripper_tag_on_model.jpg)
 
+**Back to the D435-only calibration (01:45), and the comparison that chose it did not hold.** The operator chose the
+revert; robot, table, D435 and UGREEN files from the 00:27 backup (the two-camera set kept as `*-twocam`), `cell_bases.py`
+gave the black's old base exactly. The KD then read the black at rest 14.8 mm, not the 11.5 mm of an hour before at the
+same named pose, and the two-camera calibration 14.2 mm: on the KD the two are alike. Measured against the board, the
+KD, UGREEN and D435f had not moved (0.0 mm). What changed is the black itself: the same joint angles put its tag a few
+mm elsewhere after a night of moves, a sag and torque cycles (play in its joints, not measured). A single reading at one
+pose cannot rank two calibrations of this arm; a check over several poses can.
+
