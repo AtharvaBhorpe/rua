@@ -33,6 +33,7 @@ from .arm import Arm, MoveItArm
 from .ros_client import MoveItClient, RosError
 from .assist import AssistMixin
 from .calibration import CalibMixin
+from .plan import Plan
 from .scene import HarnessError, SceneMixin
 
 cv2.setNumThreads(2)  # OpenCV otherwise wakes a thread on every core for each small call: they belong to the arm's control loop
@@ -128,9 +129,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         plan = None
         if self.plans:  # the newest plan is drawn until it has run (a plan that ran is forgotten)
             p = list(self.plans.values())[-1]
-            n = len(p.get("_qs", []))
-            plan = {"id": p["id"], "ok": bool(p["ok"]), "kind": p["kind"], "steps": [int(i) for i in np.unique(np.linspace(0, n - 1, min(40, n)).astype(int))] if n else [], "n": n,
-                    "issues": [i["message"] for i in p["issues"]], "tcp": [t.tolist() for t in self._plan_poses(p)]}
+            plan = {"id": p.id, "ok": p.ok, "kind": p.kind, "steps": [int(i) for i in p.sample(40)], "n": len(p.qs),
+                    "issues": [i["message"] for i in p.issues], "tcp": [t.tolist() for t in p.poses(40)]}
         ws = self.cfg["workspace"]
         out = {"robot": self.cfg_name, "q": {j: float(v) for j, v in self.arm.true(q).items()},  # true angles: the twin then lies on the arm in the pictures
                "tcp": T.tolist(), "gripper": self._pct(q.get("gripper", float("nan"))) / 100,
@@ -311,40 +311,20 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         return traj
 
     def _register(self, traj, kind):
+        """Check a trajectory and keep it as a plan the agent can run once (plan.py holds the rules)."""
         jt = traj.joint_trajectory
-        names = list(jt.joint_names)
+        names, q = list(jt.joint_names), self.q_now()
         if len(jt.points) < 2:  # already there: a plan that does nothing
-            pid = f"p{next(self._ids)}"
-            tcp = self.arm.pose(self.q_now())[:3, 3].round(3).tolist()
-            plan = {"id": pid, "kind": kind + " (already there)", "duration": 0.0, "n_points": 0, "start_tcp": tcp, "end_tcp": tcp,
-                    "min_z": tcp[2], "peak_tcp_speed": 0.0, "issues": [], "ok": True}
-            self.plans[pid] = {**plan, "_noop": True, "_t": time.time(), "_scene": self.scene_version}
-            return plan
-        qs = np.array([p.positions for p in jt.points])
-        ts = np.array([p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in jt.points])
-        tcp = np.array([self.arm.pose(dict(zip(names, q)))[:3, 3] for q in qs])
-        issues = []
-        ws = self.cfg["workspace"]
-        out = [i for i, p in enumerate(tcp) if not G.in_box(p, ws)]
-        if out:
-            issues.append({"kind": "workspace", "severity": "error",
-                           "message": f"the tool leaves the workspace box at {len(out)} of {len(tcp)} points (first at t={ts[out[0]]:.2f}s, {tcp[out[0]].round(3).tolist()})"})
-        dt = np.diff(ts)
-        v = np.linalg.norm(np.diff(tcp, axis=0), axis=1) / np.maximum(dt, 1e-6)
-        vmax = float(v.max()) if len(v) else 0.0
-        if vmax > self.cfg["max_tcp_speed"]:
-            issues.append({"kind": "speed", "severity": "error",
-                           "message": f"tool speed peaks at {vmax:.2f} m/s (limit {self.cfg['max_tcp_speed']}); plan again with a lower speed"})
-        pid = f"p{next(self._ids)}"
-        plan = {"id": pid, "kind": kind, "duration": round(float(ts[-1]), 2), "n_points": len(ts),
-                "start_tcp": tcp[0].round(3).tolist(), "end_tcp": tcp[-1].round(3).tolist(),
-                "min_z": round(float(tcp[:, 2].min()), 3), "peak_tcp_speed": round(vmax, 3),
-                "issues": issues, "ok": not any(i["severity"] == "error" for i in issues)}
-        self.plans[pid] = {**plan, "_traj": traj, "_names": names, "_qs": qs, "_ts": ts, "_tcp": tcp,
-                           "_t": time.time(), "_scene": self.scene_version}
+            names, qs, ts = list(self.arm.joints), [[q[j] for j in self.arm.joints]], [0.0]
+        else:
+            qs = np.array([p.positions for p in jt.points])
+            ts = np.array([p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in jt.points])
+        p = Plan(f"p{next(self._ids)}", kind, names, qs, ts, [self.arm.pose(dict(zip(names, x))) for x in qs],
+                 self.cfg["workspace"], self.cfg["max_tcp_speed"], self.scene_version, traj)
+        self.plans[p.id] = p
         while len(self.plans) > 20:
             self.plans.pop(next(iter(self.plans)))
-        return plan
+        return p.json()
 
     def _plan(self, plan_id):
         pid = plan_id["id"] if isinstance(plan_id, dict) else plan_id
@@ -356,48 +336,38 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
     def preview(self, plan_id, path=None):
         from .render import render_plan
         p = self._plan(plan_id)
-        if p.get("_noop"):
-            raise HarnessError(f"plan {p['id']} does nothing: the arm is already there")
+        if p.noop:
+            raise HarnessError(f"plan {p.id} does nothing: the arm is already there")
         links = self.arm.links
-        frames = [self.arm.pose(dict(zip(p["_names"], q)), links=links) for q in p["_qs"][[0, len(p["_qs"]) // 2, -1]]]
+        frames = [self.arm.pose(dict(zip(p.names, q)), links=links) for q in p.qs[[0, len(p.qs) // 2, -1]]]
         arms = [np.array([f[l][:3, 3] for l in links]) for f in frames]
-        path = Path(path) if path else self.workdir / "images" / f"plan_{p['id']}_{int(time.time())}.png"
+        path = Path(path) if path else self.workdir / "images" / f"plan_{p.id}_{int(time.time())}.png"
         objs = [{"id": o.id, "size": [float(v) for v in o.size], "center": [float(o.center[0]), float(o.center[1]), float(o.bottom_z + o.size[2] / 2)],
                  "yaw_deg": float(o.yaw_deg)} for o in self.tracker.all() + [self._table]]
-        render_plan(path, p["_tcp"], arms, objs, self.cfg["workspace"],
-                    title=f"{p['id']}: {p['kind']} ({p['duration']} s)", issues=p["issues"])
+        render_plan(path, np.array([t[:3, 3] for t in p.poses(len(p.qs))]), arms, objs, self.cfg["workspace"],
+                    title=f"{p.id}: {p.kind} ({p.duration} s)", issues=p.issues)
         return str(path)
 
     # ------------------------------------------------------------------ motion
     def execute(self, plan_id):
         p = self._plan(plan_id)
-        if p.get("_noop"):
-            del self.plans[p["id"]]
-            return {"done": True, "tcp": p["end_tcp"]}
-        if not p["ok"]:
-            raise HarnessError(f"plan {p['id']} has errors and will not run: {[i['message'] for i in p['issues']]}")
-        if time.time() - p["_t"] > self.cfg["plan_ttl_s"]:
-            raise HarnessError(f"plan {p['id']} is older than {self.cfg['plan_ttl_s']} s; plan again")
-        if p["_scene"] != self.scene_version:
-            raise HarnessError(f"the scene changed after plan {p['id']} was made (objects defined, forgotten, attached); plan again")
-        if self.T_base_cam is not None and not p["kind"].startswith("line") and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
+        if p.noop:
+            del self.plans[p.id]
+            return {"done": True, "tcp": p.end_tcp}
+        why = p.refusal(self.q_now(), self.scene_version, time.time(), self.cfg["plan_ttl_s"], self.cfg["start_tolerance_rad"])
+        if why:
+            raise HarnessError(why)
+        if self.T_base_cam is not None and not p.kind.startswith("line") and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
             self._perceive()  # look before a big move (not a short line: the arm hides the target then anyway); the check below catches what moved
-        q = self.q_now()
-        dev = max(abs(q[n] - v) for n, v in zip(p["_names"], p["_qs"][0]))
-        if dev > self.cfg["start_tolerance_rad"]:
-            raise HarnessError(f"the arm has moved {dev:.3f} rad since plan {p['id']} was made; plan again")
-        # Re-check the path against the current scene (the OctoMap may have changed).
-        idx = np.unique(np.linspace(0, len(p["_qs"]) - 1, min(len(p["_qs"]), 15)).astype(int))
-        for i in idx:
-            js = JointState(name=p["_names"], position=[float(v) for v in p["_qs"][i]])
-            ok, contacts = self.ros.state_valid(self.group, js)
+        for t, q in p.waypoints():  # re-check the path against the current scene (the OctoMap may have changed)
+            ok, contacts = self.ros.state_valid(self.group, JointState(name=p.names, position=[float(v) for v in q]))
             if not ok:
-                raise HarnessError(f"plan {p['id']} now collides at t={p['_ts'][i]:.2f}s: {contacts[:3]}. Plan again.")
-        self._ask(f"execute {p['id']}: {p['kind']}, {p['duration']} s, tool ends at {p['end_tcp']}")
-        self._record("execute", p["id"], p["kind"])
-        del self.plans[p["id"]]  # a plan runs at most once
+                raise HarnessError(f"plan {p.id} now collides at t={t:.2f}s: {contacts[:3]}. Plan again.")
+        self._ask(f"execute {p.id}: {p.kind}, {p.duration} s, tool ends at {p.end_tcp}")
+        self._record("execute", p.id, p.kind)
+        del self.plans[p.id]  # a plan runs at most once
         try:
-            code = self.ros.execute(p["_traj"], timeout=p["duration"] + 15)
+            code = self.ros.execute(p.traj, timeout=p.duration + 15)
         except RosError as e:
             raise HarnessError(str(e))
         self._perceive()  # and look after: the model is fresh for the next plan

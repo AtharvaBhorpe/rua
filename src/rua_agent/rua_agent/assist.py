@@ -121,11 +121,6 @@ class AssistMixin:
             return src, self.arm.pose(self.q_now()) @ (self.T_tcp_wrist if self.T_tcp_wrist is not None else self._wrist_nominal())
         return src, self.T_base_cam if cam == "scene" else self.T_base_overhead
 
-    def _plan_poses(self, p, n=40):
-        """Tool poses along a plan."""
-        qs, q = p.get("_qs", []), self.q_now()
-        return [self.arm.pose({**q, **dict(zip(p["_names"], qs[i]))}) for i in np.unique(np.linspace(0, len(qs) - 1, min(n, len(qs))).astype(int))] if len(qs) else []
-
     def annotate(self, cam="scene", plan=None, grasp=None, grasps=(), points=(), objects=True, zoom=None, path=None):
         """Look before you move: a fresh picture from `cam` ('scene', 'overhead', 'wrist') with the model drawn on it.
         Returns a PNG path (show() it). Always drawn: the object boxes with id and label (green: seen, yellow: yours,
@@ -152,9 +147,9 @@ class AssistMixin:
         jaw_max, head, focus = self.cfg["gripper"]["jaw_max_m"], [], None
         if plan is not None:
             p = self._plan(plan)
-            Ts = self._plan_poses(p)
-            col = R.BLUE if p["ok"] else R.RED
-            head.append(f"plan {p['id']} ({p['kind']}): " + (f"ok, {p['duration']} s, lowest z {p['min_z'] * 1000:.0f} mm" if p["ok"] else "REFUSED: " + "; ".join(i["message"] for i in p["issues"])))
+            Ts, j = p.poses(), p.json()
+            col = R.BLUE if p.ok else R.RED
+            head.append(f"plan {p.id} ({p.kind}): " + (f"ok, {p.duration} s, lowest z {j['min_z'] * 1000:.0f} mm" if p.ok else "REFUSED: " + "; ".join(i["message"] for i in p.issues)))
             if Ts:
                 d.path([t[:3, 3] for t in Ts], col, 2)
                 d.point(Ts[0][:3, 3], col, "start")
