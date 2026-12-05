@@ -172,3 +172,18 @@ into the servo zeros remains the cure for that.
 
 Code: `rua_agent/arm.py`; tests in `test/test_arm.py`; the measurement is `scripts/landing.py`; the
 terms in [GLOSSARY.md](../GLOSSARY.md).
+
+## 9. A plan, and the rules that let it run
+
+**Problem.** The harness promises that the arm moves only along a path that was checked, and only
+while that check still holds. Those rules were spread through code that also built ROS messages, so
+none of them could be tested without MoveIt running.
+
+**Idea.** A plan is a value: the path in encoder angles and times, plus the true tool pose at each
+point. Made once, it checks itself against the workspace box and the tool speed cap. Later, before
+it runs, it is asked one question, `refusal(q, scene, now, ttl, tolerance)`: does it have errors, is
+it older than its time to live, has the scene changed since it was made, has the arm moved from its
+first point? Each answer depends only on numbers, so each has a test. What does need ROS, the last
+collision check against MoveIt's current scene, stays in the harness and walks `plan.waypoints()`.
+
+Code: `rua_agent/plan.py`, `Harness._register` and `Harness.execute`; tests in `test/test_plan.py`.
