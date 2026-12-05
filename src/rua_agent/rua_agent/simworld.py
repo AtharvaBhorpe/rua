@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from . import calibration_store
 from .perception import geom
 from .perception.camera import CameraModel
 from .perception.markers import DICT, Board, square_corners
@@ -89,7 +90,7 @@ class SimWorld:
 
     # ------------------------------------------------------------------ the world seam (world.py): the practice adapter
     settle_s = 0.0
-    saves_calibration = False  # it hands over its own (imperfect) calibration, and its table is where its config says
+    # table_z (set in __init__): its table is where its config says, whatever calibration measures
 
     def follow(self, outline):
         self.set_arm(*outline(self.joint_offsets))  # its arm is where its own hidden joint offsets put it, whatever calibration has found
@@ -101,6 +102,9 @@ class SimWorld:
         if not self.targets:
             raise HarnessError("the practice world shows no calibration targets: sim_setup(targets=True)")
         return {"offset_joints": (c or {}).get("offset_joints", []), **self.calibration}
+
+    def calibration_store(self, dir):
+        return calibration_store.Memory()  # it hands over its own (imperfect) calibration and saves no files
 
     def practice(self):
         return self

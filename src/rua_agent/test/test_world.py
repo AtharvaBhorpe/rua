@@ -52,13 +52,14 @@ class Cal(CalibMixin):
 def test_calibration_is_saved_and_loaded_only_in_the_real_world(tmp_path):
     real = Cal(RealWorld(), tmp_path)
     real._init_calib()
-    f = real._save("robot", {"joint_offsets_rad": np.array([0, 0.01, 0, 0]), "T_tcp_marker": np.eye(4)})
+    f = real.calib.save("robot", {"joint_offsets_rad": np.array([0, 0.01, 0, 0]), "T_tcp_marker": np.eye(4)})
     assert json.loads(open(f).read())["joint_offsets_rad"] == [0, 0.01, 0, 0]
     real._init_calib()
     assert real.arm.offsets[1] == 0.01                          # read back at start
     sim = Cal(SimWorld(), tmp_path)
     sim._init_calib()
-    assert sim.arm.offsets[1] == 0 and sim._save("table", {"table_z": 0.0}) is None
+    assert sim.arm.offsets[1] == 0 and sim.calib.save("table", {"table_z": 0.0}) is None
+    assert RealWorld.table_z is None and SimWorld().table_z == 0.0  # the practice world's table stays where its config says
     assert sorted(p.name for p in (tmp_path / "calib" / "toy").iterdir()) == ["robot.json"]
 
 
