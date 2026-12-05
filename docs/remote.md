@@ -7,7 +7,8 @@ changes it). Everything else is what the operator's own agent uses: the kernel, 
 
 ```bash
 pixi run rua serve --cell        # the harness, as always (stays on 127.0.0.1)
-pixi run rua gate                # on 0.0.0.0:6030; first start writes ~/.rua/remote/users.yaml (mode 600)
+pixi run rua gate --host 192.168.1.20   # the wifi address only (default 0.0.0.0: every network); port 6030
+                                 # first start writes ~/.rua/remote/users.yaml (mode 600)
 ```
 
 Add each teammate to `~/.rua/remote/users.yaml` (`python -c "import secrets; print(secrets.token_hex(16))"` for a
@@ -24,11 +25,12 @@ The operator's own kernel and Claude Code session on this machine are not gated:
 
 ```bash
 git clone <this repo> && cd rua
-pip install numpy pyyaml && pip install -e src/rua_agent     # or: pixi install
+python3 -m venv .venv && . .venv/bin/activate                # Ubuntu's own pip refuses installs outside a venv
+pip install numpy pyyaml && pip install -e src/rua_agent     # only the client: no ROS needed
 export RUA_HOST=192.168.1.20:6030 RUA_TOKEN=alice:9a...07
 rua remote status                # who holds the cell, how long is left
 rua remote take                  # your turn starts now
-rua kernel &                     # your own kernel; it reaches the cell through the gate
+rua kernel &                     # your own kernel; it reaches the cell through the gate (a second one on the same laptop: RUA_KERNEL_PORT=6023)
 rua py 'print(cell.describe())'
 rua py 'show(cell.orange.view())'   # pictures come back to ~/.rua/images on your laptop
 rua stop                         # always works, turn or not

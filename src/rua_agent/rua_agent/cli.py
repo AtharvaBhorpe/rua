@@ -114,8 +114,8 @@ def cmd_status(a):
 def cmd_gate(a):
     from .gate import Gate, load_users
     g = Gate(load_users(), a.limit)
-    listener = g.serve(("0.0.0.0", a.port))
-    print(f"rua gate on 0.0.0.0:{a.port} -> harness {rpc.SERVER_ADDR[0]}:{rpc.SERVER_ADDR[1]}, {a.limit:.0f} s a turn", flush=True)
+    listener = g.serve((a.host, a.port))
+    print(f"rua gate on {a.host}:{a.port} -> harness {rpc.SERVER_ADDR[0]}:{rpc.SERVER_ADDR[1]}, {a.limit:.0f} s a turn", flush=True)
     try:
         threading.Event().wait()
     except KeyboardInterrupt:
@@ -123,7 +123,11 @@ def cmd_gate(a):
 
 
 def cmd_remote(a):
-    print(json.dumps(rpc.Remote().call(f"gate.{a.op}", *([a.seconds] if a.seconds is not None else []))))
+    try:
+        print(json.dumps(rpc.Remote().call(f"gate.{a.op}", *([a.seconds] if a.seconds is not None else []))))
+    except (rpc.HarnessError, ConnectionRefusedError) as e:
+        print(str(e).removeprefix("HarnessError: "), file=sys.stderr)
+        return 1
 
 
 def cmd_view(a):
@@ -158,7 +162,7 @@ def main(argv=None):
     s = sub.add_parser("stop"); s.set_defaults(f=cmd_stop)
     s = sub.add_parser("status"); s.set_defaults(f=cmd_status)
     s = sub.add_parser("view"); s.add_argument("--hz", type=float, default=8.0); s.add_argument("--no-perceive", action="store_true", help="do not look at the scene again twice a second while the arm is idle"); s.set_defaults(f=cmd_view)
-    s = sub.add_parser("gate"); s.add_argument("--port", type=int, default=int(os.environ.get("RUA_GATE_PORT", "6030"))); s.add_argument("--limit", type=float, default=300, help="seconds a turn (admins change it live)"); s.set_defaults(f=cmd_gate)
+    s = sub.add_parser("gate"); s.add_argument("--host", default="0.0.0.0", help="the address to listen on, e.g. the wifi one only"); s.add_argument("--port", type=int, default=int(os.environ.get("RUA_GATE_PORT", "6030"))); s.add_argument("--limit", type=float, default=300, help="seconds a turn (admins change it live)"); s.set_defaults(f=cmd_gate)
     s = sub.add_parser("remote"); s.add_argument("op", choices=["status", "take", "release", "extend", "limit", "revoke"]); s.add_argument("seconds", nargs="?", type=float); s.set_defaults(f=cmd_remote)
     s = sub.add_parser("markers"); s.add_argument("--robot", "--config", dest="config"); s.add_argument("--out", default="markers"); s.set_defaults(f=cmd_markers)
     a = p.parse_args(argv)

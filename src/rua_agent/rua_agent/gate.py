@@ -198,7 +198,7 @@ class Gate:
         # ponytail: plain TCP on the LAN. Tokens never cross the wire (HMAC challenge both ways), but the traffic is not
         # encrypted or protected after the handshake: fine on the team's wifi; put TLS or an ssh tunnel in front before it leaves the LAN.
         # A member holding the lease can move the arm anywhere the harness allows: give tokens only to people you would hand the arm to.
-        listener = Listener(address)   # no authkey: handle() runs the challenge with the key of the name it is given
+        listener = Listener(address, backlog=16)   # no authkey: handle() runs the challenge with the key of the name it is given
         threading.Thread(target=self.watch, daemon=True).start()
 
         def loop():

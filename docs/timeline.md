@@ -1460,8 +1460,31 @@ once and refuses the holder; revoke stops it again. `test_calls.py` still passes
 server: take, extend -100, limit 120, revoke print the right lease (the smoke run also caught the stop message
 claiming success when the server was down, fixed).
 
-**Not tested.** Against a running harness (`rua serve`) or the real cell; from a second machine on the wifi;
-`pip install -e src/rua_agent` on a teammate's laptop; the Rerun viewer through the gate (`view_state` is not served).
+**End to end (22:40), the mock ElRobot on its own ROS domain (41), the gate on the wifi address.** Two teammates
+in separate shells, each with their own kernel (`RUA_HOST`, `RUA_TOKEN`, `RUA_KERNEL_PORT`), and an admin. Alice:
+observe without a turn passes, a plan without one is refused; after `rua remote take`, `plan_named("ready")` and
+`execute` moved the arm, and `annotate()` came back as a PNG in her own workdir (below). Bob meanwhile: "busy: held by
+alice, 262 s left", his plan refused, `extend` refused ("for admins"). A wrong token and an unknown name: both
+"refused ... wrong name or token". Over Alice's kernel: an `OrderedDict` and an `object()` refused ("cannot cross the
+gate"), `annotate(path=...)` refused, `calibrate_scene` refused to a member. **Expiry during a motion:** Alice ran a
+slow move to `rest`; the admin extended her by 60 s, then shortened the turn to 1 s left. Her `execute` ended
+PREEMPTED, the gate logged "lease ran out; arm stopped", and the joints, read from the local server every 0.2 s,
+changed until 6.3 s and then not once in the next 7.7 s (joint 2 at -32.1 degrees of the -7.5 to rest move). Her next
+call: refused; Bob then took the turn. **The teammate install:** a fresh venv on the system Python (3.14, the gate
+runs 3.12), `pip install numpy pyyaml` and `pip install -e src/rua_agent`: `rua remote status|take`, `rua kernel` and
+`rua py` all worked through the gate. **The suite** with the stack up: 166 passed, 8 failed, 13 skipped, 2 errors;
+main's tests against the same stack: 164 passed and the same 8 failures and 2 errors (sim grasp and IK refusals,
+`test_cell_bases` on today's calibrations, two cell-model xacro errors), none from the gate.
+
+**Fixed from the run.** `rua gate --host` (bind the wifi address only; 0.0.0.0 also reached the docker and tailscale
+networks); the gate's listen backlog 1 to 16 (two teammates connecting at once); `rua remote` prints a refusal as one
+line, not a traceback; `docs/remote.md`: a venv (Ubuntu's pip refuses installs outside one), `--host`, a second
+kernel's port.
+
+![A teammate's annotate, fetched through the gate](images/gate_teammate_annotate.jpg)
+
+**Not tested.** From a second machine (the teammates were shells on the cell's machine, over its wifi address); the
+real cell; the Rerun viewer through the gate (`view_state` is not served).
 
 ## Open items
 
