@@ -77,6 +77,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         self.ros.wait_ready()
         self.link = self.ros.arm(self.name, (prefix + "arm_controller", prefix + "gripper_controller"), self.gripper_joint)   # its controllers, gripper, servo-reading age
         self.arm = Arm(MoveItArm(self.ros, self.group, self.tcp, None if self.in_cell else self.cfg.get("frame")), self.cfg["named_poses"].values())  # where the tool is: arm.py
+        self.arm.margin = math.radians(self.cfg.get("joint_margin_deg", 0.0))   # poses and grasps keep this far from the ends of each joint's range
         # This arm's own frame in the frame positions are given in. In the cell it is read from the robot model itself
         # (the link `<arm>_root`), so it is always the base pose MoveIt plans with; one arm alone: the same frame.
         if T_world_base is None and self.in_cell:

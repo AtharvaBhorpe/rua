@@ -32,6 +32,9 @@ one table: read "The cell" below first. Everything said about `ep` then holds fo
   hidden) and mis-measure them. `show(ep.annotate("scene"))` draws the model on the camera picture: check it
   before you move near anything, and correct it with `segment`, `define_object`, `forget_object`.
 - Go slowly near objects (`speed=0.1`). Use straight lines (`plan_line`, `nudge`) for the last few cm.
+- Check at the hover point before going down. Move there with the jaws open, then `annotate(cam, grasp=g, zoom=True)` on
+  two cameras: the "now" jaws must sit on the planned hover jaws, one each side of the object. A few millimetres off:
+  `nudge(dx, dy)` (a short straight line, at most 3 cm). More: plan again; a joint may have stopped short.
 
 - Tasks differ. `pick` and `place` are one pattern (hover, straight in, close, straight out), written
   in plain Python for you to read. They are not the only way to use the arm: see "Work out the steps".

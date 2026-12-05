@@ -1173,6 +1173,38 @@ drop) or leave the servos holding their last goal (the arms freeze, with no cont
 
 **Clip:** `recordings/20261205-133848-cell_orange_pick_pink.mp4`.
 
+## 5 December, 14:00: the pink cube picked again, after a check at the hover point
+
+**The miss that was avoided.** With the cube nearer the orange, the grasp was at pitch 75 with the jaws
+across left to right; drawn on the D435, one pad overlapped the cube's edge (51 mm open around 44 mm:
+3.5 mm a side). The pick was split: to the hover point with the jaws open, then a look. The real tool
+was 13 mm off the hover point (first picture). Cause: joint 5's goal was 184.9 degrees, 0.1 degree
+inside its servo's range, and the joint stopped at 180.2 (goal 3946, position 3892; joint 6 also at
+its end). The robot model's limits are 1.5 degrees wider than the servos' ranges for joints 5 to 7,
+so IK may pick a goal the arm cannot reach. Correction: `joint_margin_deg: 5` for the ElRobots: poses
+and grasps keep 5 degrees inside every limit (named poses and joint goals are not held to it). Test:
+`test_reach_keeps_off_the_ends_of_a_joints_range`. Alternatives: the URDF limits set from the joint
+files (two arms with their own ranges in one model, and it would not cover a joint that stalls before
+its end), or a goal tolerance (it would only report the miss).
+
+**Then.** The grasp became straight down (joint 5 at 4.4 degrees, every joint at least 6 degrees from
+its end). At the hover point the real tool was 1.4 mm off along the jaws' closing direction, 3 mm along
+the fingers and 5 mm low (second picture): no nudge needed. Down in a straight line, the jaws stalled
+at 71 % (36 mm) on the cube, attached, lifted (third picture). The agent's guide now says to check at
+the hover point on two cameras and to `nudge` a few millimetres.
+
+Also: a script that forgot every object not labelled pink or cyan, run while the orange hid the pink
+cube, made the model forget the cube's spot for good; only a new server cleared it. And a cube 8 cm
+from the jaws is not added (perception takes a blob that near the gripper for the gripper): the arm
+went to rest before looking. The cyan cube's shadow is measured as a grey box (the operator saw it);
+taken out by hand, to be fixed in perception.
+
+![The tool 13 mm off the hover point](images/pick_hover_13mm_off.jpg)
+![On target after the joint margin](images/pick_hover_on_target.jpg)
+![The pink cube held](images/pick_pink_held.jpg)
+
+**Clips:** `recordings/20261205-134952-cell_orange_pick_pink_2.mp4`.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
