@@ -110,7 +110,7 @@ station-fetch = "bash -c 'mkdir -p bin && curl -fsSL https://github.com/norma-co
 station = "bash -c 'exec bin/station --config config/station/station.yaml --tcp ${RUA_STATION:-127.0.0.1:8888} --web 127.0.0.1:8889 --normfs-base-folder ${RUA_WORKDIR:-$HOME/.rua}/station_data'"
 
 so101-station-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch rua_agent so101_station.launch.py read_only:=true use_rviz:=true joint_config_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.state.yaml joint_limits_file:=$PWD/config/so101/so101.joint_limits.yaml'", depends-on = ["build"] }   # torque off: move the arm by hand, the model follows
-so101-station = { cmd = "bash -c 'source install/setup.bash && ros2 launch rua_agent so101_station.launch.py confirm_hardware:=MOVE_REAL_ARM joint_config_file:=$PWD/src/so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.control.yaml joint_limits_file:=$PWD/config/so101/so101.joint_limits.yaml'", depends-on = ["build"] }
+so101-station = { cmd = "bash -c 'source install/setup.bash && ros2 launch rua_agent so101_station.launch.py confirm_hardware:=MOVE_REAL_ARM joint_config_file:=$PWD/config/so101/so101.control.yaml joint_limits_file:=$PWD/config/so101/so101.joint_limits.yaml'", depends-on = ["build"] }
 
 # --- ElRobot hardware (servos straight on the Feetech bus; no NormaCore Station)
 elrobot-calibrate = "bash -c 'python src/elrobot/elrobot_description/scripts/elrobot_calibrate.py --port ${RUA_PORT:-/dev/ttyACM0}'"
@@ -130,6 +130,7 @@ elrobot-wrist-intrinsics = "bash -c 'source install/setup.bash && python src/elr
 
 # --- SO-101 cameras (the so_arm101_pgripper workspace's own launches and lens calibrations)
 so101-camera-scene = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_cameras external_camera.launch.py'"
+so101-camera-d435f = "bash -c 'source install/setup.bash && ros2 launch realsense2_camera rs_launch.py camera_namespace:=camera camera_name:=camera serial_no:=_327122077416 rgb_camera.color_profile:=640x480x15 depth_module.depth_profile:=640x480x15 align_depth.enable:=true tf_prefix:=d435_'"   # the D435f above the centre board (USB 2: 640x480 at 15 fps)
 so101-camera-wrist = "bash -c 'source install/setup.bash && ros2 launch so_arm101_pgripper_cameras gripper_camera.launch.py'"
 
 # --- depth camera for the planning scene (edit src/rua_agent/config/camera_extrinsics.yaml first)

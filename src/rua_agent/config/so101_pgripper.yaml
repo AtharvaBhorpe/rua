@@ -31,14 +31,20 @@ perception:
   backend: none       # none | sim (the practice world; or start with `rua serve --world sim`) | ros (the real camera)
   segmenter: colour   # colour | sam3
   fresh_s: 1.5
-  scene: {rgb_topic: /external_camera/image_raw, info_topic: /external_camera/camera_info}   # the UGREEN webcam (pixi run so101-camera-scene); a depth camera adds depth_topic: its depth aligned to colour
-  # wrist: {rgb_topic: /gripper_camera/image_raw, info_topic: /gripper_camera/camera_info}   # uncomment when the wrist camera runs (pixi run so101-camera-wrist) and its lens is calibrated
+  # the scene camera in the cell: the RealSense D435f above the centre board (pixi run so101-camera-d435f), colour plus depth aligned to colour.
+  # It also watches the gripper tag for calibrate_scene. The UGREEN webcam instead (pixi run so101-camera-scene, no depth):
+  # scene: {rgb_topic: /external_camera/image_raw, info_topic: /external_camera/camera_info}
+  scene: {rgb_topic: /camera/camera/color/image_raw, info_topic: /camera/camera/color/camera_info, depth_topic: /camera/camera/aligned_depth_to_color/image_raw}
+  # the wide-angle UGREEN webcam above the cell (pixi run so101-camera-scene). With it here, calibrate_scene watches the gripper tag through it
+  # and places the D435f from the centre board. On this USB 2 port three cameras drop the D435f's colour to 5 fps.
+  overhead: {rgb_topic: /external_camera/image_raw, info_topic: /external_camera/camera_info}
+  wrist: {rgb_topic: /gripper_camera/image_raw, info_topic: /gripper_camera/camera_info}   # must be running (pixi run so101-camera-wrist) before serve with --world ros; comment out to go without
 
 calibration:          # the targets, measured with a ruler (see README "Calibration"). Ids: ArUco 4x4 = id, AprilTag 25h9 = 100 + id
   gripper_marker: {id: 102, size: 0.0191}     # the tag on the back of the wrist camera mount; size = side of its black square.
                                               # optional normal_tcp: [x, y, z], the way it faces in the tool frame: fewer wasted poses
   # the board on the table, for both cameras. `rua markers` writes it and the gripper tag as PDFs; after printing, measure a square and a marker
-  board: {charuco: [9, 6], size: 0.030, marker: 0.022, thickness: 0.0}   # ChArUco: squares along and across, square side, marker side, what it is glued on
+  board: {charuco: [9, 6], size: 0.0289, marker: 0.021, thickness: 0.0}   # the board taped to the centre of the cell: the ElRobot's print (measured 4 % small), paper flat on the table
   # a checkerboard instead (the wrist camera then needs table_tags): board: {chess: [9, 6], size: 0.025, thickness: 0.0}   # inner corners: one count odd, one even
   # table_tags: {size: 0.0191}                # loose AprilTags taped flat on the table: the wrist camera's targets when the board is a checkerboard
   offset_joints: [shoulder_lift, elbow_flex, wrist_flex]   # joint zeros solved by calibrate_scene (not the first joint or the last roll: a camera cannot see those)

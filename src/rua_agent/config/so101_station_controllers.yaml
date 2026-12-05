@@ -22,14 +22,14 @@ arm_controller:
     # controller would take that as where the arm is and hold it there
     set_last_command_interface_value_as_state_on_activation: false
     constraints:
-      stopped_velocity_tolerance: 0.05
-      goal_time: 1.0
       # Stall watchdog: a joint more than 0.3 rad from where the trajectory wants it aborts the motion.
-      shoulder_pan: {trajectory: 0.3, goal: 0.05}
-      shoulder_lift: {trajectory: 0.3, goal: 0.05}
-      elbow_flex: {trajectory: 0.3, goal: 0.05}
-      wrist_flex: {trajectory: 0.3, goal: 0.05}
-      wrist_roll: {trajectory: 0.3, goal: 0.05}
+      # No tolerance at the goal, as in the SO-101's own controllers: stretched out, this arm (P 16, no I gain) settles
+      # more than 0.05 rad short under its own weight, and the ElRobot's end check aborted a calibration view for that (5 Dec).
+      shoulder_pan: {trajectory: 0.3}
+      shoulder_lift: {trajectory: 0.3}
+      elbow_flex: {trajectory: 0.3}
+      wrist_flex: {trajectory: 0.3}
+      wrist_roll: {trajectory: 0.3}
 
 gripper_controller:
   ros__parameters:

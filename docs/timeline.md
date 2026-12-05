@@ -656,6 +656,34 @@ port: 101 pass (89 offline, 12 simulator), in 3.6 minutes.
   at planning; a gripper move asked to take under a quarter of a second is refused by the bridge
   and reads as `stalled`; `station-fetch` checks no checksum.
 
+## 5 December, 06:30: the SO-101 through the harness: calibrated, but no pick yet
+
+The SO-101 on Station, the D435f above the centre board as its scene camera, the wrist camera on.
+
+**Calibration** (`calibrate_scene`, 48 poses visited, 24 views used): 2.28 px; camera 0.69 m above the
+base; table 13.6 mm below the base frame, tilted 1.4 degrees; joint zeros off by +2.85 (shoulder),
+-1.89 (elbow), +1.43 (wrist) degrees. The jaws drawn at `ready` sit on the real jaws.
+
+**Pick attempts on the pink cube at 33 cm reach: five, none held.** Straight down is out of reach
+there, so every grasp leaned at 75 degrees. The wrist camera shows why: the jaws are lined up and
+centred on the cube from above, but on the way down they arrive about 1 to 2 cm short of where the
+model says, and the cube ends up beyond the closed jaws or is pushed over.
+
+| what | cause | correction |
+|---|---|---|
+| The first calibration move aborted, "goal_time_tolerance" | stretched out, the arm settles more than 0.05 rad short of its goal under its own weight | the SO-101's controllers keep the 0.3 rad stall abort but no end tolerance, as its own controllers had |
+| A grasp at mid-cube height was "outside the workspace" | the table was measured 13.6 mm low but the workspace floor stayed at +8 mm | the floor and ceiling move with the measured table (test) |
+| The arm stopped 5 mm from a pose, and a 10 mm correction moved it 5 mm | P 16 and no I gain on every joint | `config/so101/so101.control.yaml`: P 32, I 4 on the arm joints, as the ElRobot's lifting joints. Error at a hover pose 1.7 to 5 mm after |
+| Cubes on the board were not found by themselves | they are coloured blocks on a black-and-white pattern | added by pointing at their pixels (`segment`); perception is not changed |
+
+**Not solved:** the 1 to 2 cm shortfall at full reach. It is not in the encoder readings (the reported
+tool pose matches the plan): either the arm bends under its weight or the calibration is wrong far
+out. Next: a cube within 25 cm, where straight down is possible, and `check_calibration` with the
+tag facing the camera at that reach.
+
+**Clip:** `recordings/20261205-053753-so101-first-calibration.mp4` (the screen with the Rerun window,
+still recording at the time of writing).
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

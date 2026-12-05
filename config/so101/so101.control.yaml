@@ -1,0 +1,67 @@
+# The SO-101's joint file in the cell: so_arm101_pgripper_follower.control.yaml with stronger gains on the five arm joints
+# (P 32, I 4, as the ElRobot's joints 2 to 4). With P 16 and no I gain the arm settled about 2 cm short of a pose at 30 cm
+# reach under its own weight, and a 1 cm sideways correction moved the tool 3 mm (5 Dec 2026).
+joints:
+  shoulder_pan:
+    id: 1
+    center_tick: 2048
+    direction: 1
+    homing_offset: 242
+    range_min: 797
+    range_max: 3299
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+  shoulder_lift:
+    id: 2
+    center_tick: 2048
+    direction: 1
+    homing_offset: -573
+    range_min: 911
+    range_max: 3185
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+  elbow_flex:
+    id: 3
+    center_tick: 2048
+    direction: 1
+    homing_offset: -537
+    range_min: 1004
+    range_max: 3092
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+  wrist_flex:
+    id: 4
+    center_tick: 2048
+    direction: 1
+    homing_offset: 238
+    range_min: 968
+    range_max: 3128
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+  wrist_roll:
+    id: 5
+    center_tick: 2048
+    direction: 1
+    homing_offset: -552
+    range_min: 260
+    range_max: 2686
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+  gripper:
+    id: 6
+    center_tick: 3484
+    direction: -1
+    homing_offset: -779
+    range_min: 2048
+    range_max: 3484
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    max_torque_limit: 500
+    protection_current: 250
+    overload_torque: 25

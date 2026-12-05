@@ -5,6 +5,7 @@ import json
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from rua_agent import calibration_store
 from rua_agent.calibration import CalibMixin
@@ -60,3 +61,17 @@ def test_the_practice_worlds_store_keeps_results_in_memory():
     assert m.load() == {} and m.save("table", {"table_z": 0.0}) is None and m.load() == {"table": {"table_z": 0.0}}
     m.drop("table")
     assert m.load() == {}
+
+
+def test_the_workspace_floor_moves_with_the_measured_table(tmp_path):
+    # 5 Dec, the real SO-101: the table was measured 13.6 mm below the base frame, the floor stayed at +8 mm,
+    # and a grasp at the middle of a 30 mm cube was "outside the workspace"
+    d = tmp_path / "calib" / "elrobot"
+    d.mkdir(parents=True)
+    (d / "table.json").write_text(json.dumps({"T_base_board": T_BOARD, "table_z": -0.0136}))
+    h = Cal(tmp_path)
+    h.cfg["workspace"] = {"x": [-0.05, 0.42], "y": [-0.3, 0.3], "z": [0.008, 0.35]}
+    h._init_calib()
+    assert h.cfg["table_z"] == -0.0136 and h.cfg["workspace"]["z"] == pytest.approx([-0.0056, 0.3364])
+    h._table_at(0.002)                                    # measured again: from where it is now, not added twice
+    assert h.cfg["workspace"]["z"] == pytest.approx([0.010, 0.352])

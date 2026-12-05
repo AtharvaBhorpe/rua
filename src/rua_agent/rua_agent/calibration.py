@@ -58,7 +58,8 @@ class CalibMixin:
         if "robot" in got:
             self.arm.offsets, self.T_tcp_marker = np.array(got["robot"]["joint_offsets_rad"]), np.array(got["robot"]["T_tcp_marker"])
         if "table" in got:
-            self.T_base_board, self.cfg["table_z"] = np.array(got["table"]["T_base_board"]), got["table"]["table_z"]
+            self.T_base_board = np.array(got["table"]["T_base_board"])
+            self._table_at(got["table"]["table_z"])
         if "depth_bias" in got and "scene" in self.cams:
             self.cams["scene"].depth_bias = np.array(got["depth_bias"]["coef"])
 
@@ -83,6 +84,13 @@ class CalibMixin:
         return geom.inv(self.arm.pose(q)) @ self.arm.pose(q, links=[link])[link]
 
     # ------------------------------------------------------------------ poses
+    def _table_at(self, z):
+        """The table's measured height. The workspace's floor and ceiling are heights above the table, so they move with it."""
+        ws = self.cfg.get("workspace")
+        if ws:
+            ws["z"] = [v + z - self.cfg["table_z"] for v in ws["z"]]
+        self.cfg["table_z"] = z
+
     def _candidates(self, rng, n):
         """Joint poses spread over the workspace with the tool well above the table, for calibration views."""
         lo, hi = np.array([self.arm.limits[j] for j in self.arm.joints]).T * 0.9
@@ -173,7 +181,7 @@ class CalibMixin:
             self.calib.save("table", {"T_base_board": self.T_base_board, **table, "board": c["board"]})
             report["table"] = {"table_z": round(table["table_z"], 4), "tilt_deg": round(table["tilt_deg"], 2)}
             if self.world.table_z is None:  # the practice world's table is where its config says
-                self.cfg["table_z"] = table["table_z"]
+                self._table_at(table["table_z"])
                 self._add_table()
         report["advice"] = self._advice_scene(report)
         if name == "overhead":
