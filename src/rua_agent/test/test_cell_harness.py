@@ -177,3 +177,19 @@ def test_the_cell_can_override_parts_of_an_arms_config():
     assert out["perception"]["scene"] == {"rgb_topic": "/d435f/camera/color/image_raw", "depth_topic": "/d"}   # one key changed, the rest kept
     assert out["perception"]["segmenter"] == "sam3" and out["max_speed"] == 0.5
     assert merged(cfg, None) == cfg and cfg["perception"]["wrist"] == {"rgb_topic": "/w"}                      # the arm's own config is not touched
+
+
+# ---------------------------------------------------------------- the arm's outline covers its tag mount
+def test_the_arms_outline_reaches_its_calibrated_tag():
+    """5 Dec, the cell: the plate on the back of the black's wrist camera, with its tag, stuck out of the arm's outline and
+    perception measured it as a 12 cm grey box standing in front of the arm. The calibration knows where the tag is."""
+    frames = {"a": base(0, (0, 0, 0.1)), "b": base(0, (0, 0, 0.2)), "grip": base(0, (0.05, 0, 0.2)), "tcp": base(0, (0.15, 0, 0.2))}
+    h = arm(cfg_name="x", arm=SimpleNamespace(pose=lambda q, offsets=None, links=None: frames if links else frames["tcp"], links=list(frames)))
+    h.cfg.update(capsule_links=["a", "b", "grip", "tcp"])
+    h.T_tcp_marker = base(0, (-0.08, 0.0, 0.05))         # 8 cm behind the tool point, 5 cm above it
+    caps = SceneMixin.capsules(h, {})
+    assert [c[3] for c in caps] == ["b", "grip", "gripper", "tag mount"]
+    p0, p1, r, _ = caps[-1]
+    assert p0 == pytest.approx([0.05, 0, 0.2]) and p1 == pytest.approx([0.07, 0.0, 0.25]) and r >= 0.025
+    h.T_tcp_marker = None                                # not calibrated: no guess
+    assert [c[3] for c in SceneMixin.capsules(h, {})] == ["b", "grip", "gripper"]

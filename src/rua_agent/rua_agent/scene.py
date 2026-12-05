@@ -99,6 +99,10 @@ class SceneMixin:
         r = self.cfg.get("arm_radius", 0.028)
         caps = [(F[a][:3, 3], F[b][:3, 3], r, b) for a, b in zip(links, links[1:])]
         caps[-1] = (*caps[-1][:2], self.cfg.get("gripper_radius", 0.04), "gripper")
+        T_tm = getattr(self, "T_tcp_marker", None)
+        if T_tm is not None:   # the camera mount and its tag plate branch off the chain: a tube from the gripper's base to where calibration found the tag
+            tag = (F[links[-1]] @ np.asarray(T_tm))[:3, 3]
+            caps.append((caps[-1][0], tag, self.cfg.get("tag_mount_radius", 0.03), "tag mount"))
         return caps
 
     def _sync_world(self):
@@ -171,7 +175,7 @@ class SceneMixin:
         Tcb = geom.inv(Tbc)
         q = self.q_now()
         T, own = self.arm.pose(q), self.capsules(q)
-        g0, g1 = own[-1][0], own[-1][1]
+        g0, g1 = next(c for c in own if c[3] == "gripper")[:2]   # the jaws' tube (a calibrated arm's tag mount comes after it)
         caps = own + [c for h in self.peers if h is not self for c in h.capsules(q)]   # every arm of the cell is masked out of the picture
         (x0, x1), (y0, y1) = region = self._region()
         objs = {o.id: o for o in self.scene.all()}

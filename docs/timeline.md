@@ -1122,6 +1122,34 @@ the table: probably part of an arm not masked out of that camera's picture. Not 
 
 **Not tested:** any motion of the black or the SO-101 in the cell; a pick in the cell.
 
+## 5 December, 13:45: the black and the SO-101 move in the cell; the phantom was the black's tag plate
+
+**Moves.** The black to its ready pose (7.9 s) and the SO-101 to its ready pose (12.7 s), each at
+speed 0.1, one at a time, after a picture: every joint within 1 degree of its target, and in each
+move the two other arms moved 0.0 degrees. Each arm's jaws drawn on its own camera's picture sit on
+its real jaws. All three arms have now moved inside the cell.
+
+**The phantom.** A grey box, 2 x 2 x 12 cm, kept appearing in the scene model on empty table. Drawn
+on the black's own D435 picture it sat exactly on the plate at the back of the black's wrist camera,
+which carries its tag (first picture). Cause: the arm's outline, masked out of the picture before
+perception looks, is one chain of tubes from the base to the jaws; the camera mount and its tag plate
+branch off it, and their depth was measured as an object. Correction: on a calibrated arm, one more
+tube from the gripper's base to where the calibration found the tag (`T_tcp_marker`), radius 3 cm.
+The code that took the outline's last tube to be the gripper now finds it by name. Measured: after
+nine looks (three per arm) the model is empty, as the table is (second picture). Test:
+`test_the_arms_outline_reaches_its_calibrated_tag`.
+
+Decision: the tag's place from each arm's calibration, rather than the camera mount's link in the
+URDF: the calibrated pose is where the plate really is (it was mounted by hand), and it is the same
+code for all three arms.
+
+![The phantom box on the black's tag plate](images/phantom_black_tag_plate_before.jpg)
+![After the fix: no box](images/phantom_black_tag_plate_after.jpg)
+
+**Clip:** `recordings/20261205-132838-cell_black_so101.mp4`.
+
+**Not tested:** perception of a real object in the cell; a pick in the cell.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
