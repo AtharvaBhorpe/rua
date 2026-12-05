@@ -1,0 +1,120 @@
+"""The cell's rules between arms and its calls that span arms (cell.py), and how calls reach an arm. No ROS."""
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from rua_agent import cell as C
+from rua_agent import rpc, sdk
+from rua_agent.arm import Arm, ToyArm
+from rua_agent.harness import Harness
+from rua_agent.rpc import HarnessError
+
+
+def base(yaw_deg, xyz):
+    c, s = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+    T = np.eye(4)
+    T[:3, :3] = [[c, -s, 0], [s, c, 0], [0, 0, 1]]
+    T[:3, 3] = xyz
+    return T
+
+
+def toy(name, T_wb, ros=None):
+    """A harness stand-in around a four-joint toy arm standing at T_wb in the cell."""
+    a = Arm(ToyArm(base=T_wb))
+    joints = [f"{name}_{j}" for j in a.joints]
+    a.joints, a.limits = joints, {f"{name}_{j}": v for j, v in a.limits.items()}
+    a.kin.joints = joints
+    h = SimpleNamespace(name=name, arm=a, T_wb=T_wb, T_bw=np.linalg.inv(T_wb), in_cell=True, ros=ros or SimpleNamespace(moving=None),
+                        cfg={"workspace": {"x": [0.05, 0.30], "y": [-0.2, 0.2], "z": [0.0, 0.3]}, "table_z": 0.0},
+                        q={j: v for j, v in zip(joints, (0.0, 0.6, -1.2, 0.0))})
+    h.q_now = lambda: {k: v for p in h.peers for k, v in p.q.items()}
+    for m in ("_tool_quat", "_others", "_others_moved", "_motion", "reaches"):
+        setattr(h, m, lambda *a, _m=m, **k: getattr(Harness, _m)(h, *a, **k))
+    return h
+
+
+def pair(gap=0.5):
+    ros = SimpleNamespace(moving=None)
+    a, b = toy("left", base(0, (-gap / 2, 0, 0)), ros), toy("right", base(180, (gap / 2, 0, 0)), ros)
+    a.peers = b.peers = [a, b]
+    return a, b
+
+
+# ---------------------------------------------------------------- rules between arms
+def test_plan_refused_after_another_arm_moved():
+    a, b = pair()
+    plan = SimpleNamespace(id="p1", others=a._others())
+    assert a._others_moved(plan) is None
+    b.q["right_shoulder"] += math.radians(0.3)            # servo noise: not a move
+    assert a._others_moved(plan) is None
+    b.q["right_shoulder"] += math.radians(2.0)
+    assert "right" in a._others_moved(plan) and "p1" in a._others_moved(plan)
+    assert b._others_moved(SimpleNamespace(id="p2", others=b._others())) is None   # its own motion is not another arm's
+
+
+def test_second_arm_refused_while_one_moves():
+    a, b = pair()
+    with a._motion():
+        with pytest.raises(HarnessError, match="left is moving"):
+            with b._motion():
+                pass
+        with a._motion():                                 # the same arm again (a skill inside a skill) is not another arm
+            pass
+    with b._motion():                                     # and afterwards the other may move
+        pass
+
+
+# ---------------------------------------------------------------- calls that span arms
+def cell_of(a, b):
+    cell = SimpleNamespace(arms={"left": a, "right": b})
+    cell._point = lambda ref: C.Cell._point(cell, ref)
+    cell.who_reaches = lambda p: C.Cell.who_reaches(cell, p)
+    return cell
+
+
+def test_who_reaches_a_point():
+    cell = cell_of(*pair())
+    assert C.Cell.who_reaches(cell, [-0.058, 0.161, 0.0]) == ["left"]  # 25 cm from the left arm (all the toy arm reaches at table height), 35 cm from the right
+    assert C.Cell.who_reaches(cell, [0.0, 0.0, 0.0]) == ["left", "right"]
+    assert C.Cell.who_reaches(cell, [0.0, 0.6, 0.0]) == []
+
+
+def test_handover_point_reachable_by_both():
+    a, b = pair()
+    cell = cell_of(a, b)
+    spot = C.Cell.handover(cell, "left", "right")
+    assert np.hypot(*spot["pos"][:2]) < 0.03 and spot["pos"][2] == 0.0   # between the two bases, on the table
+    assert a.reaches(spot["pos"]) and b.reaches(spot["pos"])
+    cell = cell_of(*pair(gap=0.9))
+    with pytest.raises(HarnessError, match="no point"):
+        C.Cell.handover(cell, "left", "right")
+
+
+# ---------------------------------------------------------------- how a call reaches an arm
+def test_a_call_names_its_arm():
+    orange = SimpleNamespace(observe=lambda: "orange's")
+    cell = SimpleNamespace(arms={"orange": orange}, objects=lambda: "everyone's")
+    assert rpc.resolve(cell, "orange.observe")[0]() == "orange's"
+    assert rpc.resolve(cell, "objects")[0]() == "everyone's"
+    for bad in ("purple.observe", "orange.no_such_call", "observe", "orange._perceive"):   # in the cell an arm call must name its arm
+        with pytest.raises(HarnessError):
+            rpc.resolve(cell, bad)
+    one = SimpleNamespace(observe=lambda: "the arm's")         # one arm alone: as before
+    assert rpc.resolve(one, "observe")[0]() == "the arm's"
+    with pytest.raises(HarnessError):
+        rpc.resolve(one, "orange.observe")
+
+
+def test_the_kernels_cell_object_sends_each_call_to_its_arm():
+    sent = []
+    remote = SimpleNamespace(call=lambda name, *a, **k: sent.append((name, a, k)) or {"tcp": {"pos": [0, 0, 0]}})
+    cell = sdk.Cell(remote, ["orange", "black"])
+    cell.orange.observe()
+    cell.black.plan_pose([0.1, 0.2, 0.3], speed=0.2)
+    cell.who_reaches("obj1")
+    assert sent == [("orange.observe", (), {}), ("black.plan_pose", ([0.1, 0.2, 0.3],), {"speed": 0.2}), ("who_reaches", ("obj1",), {})]
+    assert cell.orange.tcp().tolist() == [0, 0, 0]              # the skills in plain Python work per arm
+    with pytest.raises(AttributeError):
+        cell.orange._perceive

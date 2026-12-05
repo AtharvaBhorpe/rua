@@ -171,6 +171,9 @@ class AssistMixin:
             focus = np.array(grasp["pos"])
         Tn = self.arm.pose(q)
         d.gripper(Tn, self._pct(q.get(self.gripper_joint, 0.0)) / 100 * jaw_max, R.WHITE, "now")
+        for h in self.peers:   # the other arms of the cell, each by its own model: jaws off the real jaws show whose calibration is off
+            if h is not self:
+                d.gripper(h.arm.pose(q), h._pct(q.get(h.gripper_joint, 0.0)) / 100 * h.cfg["gripper"]["jaw_max_m"], R.GREY, h.name)
         img = d.img
         if zoom is not None and zoom is not False:
             at = focus if zoom is True else self.scene.obj(zoom).center if isinstance(zoom, (str, dict)) else np.asarray(zoom, float)

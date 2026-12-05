@@ -64,3 +64,65 @@ def test_goal_inside_another_arm_is_refused(ros):
     assert code != SUCCESS
     code, _ = ros.plan_joints("black", {**BLACK_INTO_ORANGE, "black_joint_1": -1.37}, speed=0.5)   # the same pose turned away from the orange
     assert code == SUCCESS
+
+
+# ---------------------------------------------------------------- the harness as a cell: also `rua serve --cell --world none` on RUA_SERVER_PORT
+@pytest.fixture(scope="module")
+def cell():
+    from rua_agent import rpc, sdk
+    try:
+        r = rpc.Remote(retries=1)
+        return sdk.Cell(r, list(r.call("describe")))
+    except Exception as e:
+        pytest.skip(f"no cell server (rua serve --cell): {e}")
+
+
+def turn(arm, deg, speed=0.5):
+    """Plan the arm's first joint to `deg` and run it."""
+    j = first_joint(arm.observe()["named_poses"] and arm._arm)
+    return arm.execute(arm.plan_joints({j: deg}, speed)["id"])
+
+
+def test_one_cell_object_drives_each_arm(cell):
+    turn(cell.orange, 0)
+    before = {a: getattr(cell, a).observe()["q"] for a in ARM_JOINTS}
+    turn(cell.orange, 20)
+    after = {a: getattr(cell, a).observe()["q"] for a in ARM_JOINTS}
+    assert after["orange"]["orange_joint_1"] == pytest.approx(20, abs=0.5)
+    assert after["black"] == before["black"] and after["so101"] == before["so101"]     # only the arm that was asked moved
+    base = cell.describe()["so101"]["base"]["pos"]
+    tcp = cell.so101.observe()["tcp"]["pos"]                                           # positions are in the cell frame:
+    assert abs(tcp[0] - base[0]) < 0.45 and 0 < base[1] - tcp[1] < 0.45                # its tool is in front of its base, which faces -y
+    turn(cell.orange, 0)
+
+
+def test_a_plan_is_refused_once_another_arm_has_moved(cell):
+    plan = cell.orange.plan_joints({"orange_joint_1": 15}, 0.5)
+    turn(cell.so101, 10)      # (not the black: its mock rest pose is outside its own narrowed box, so it cannot move in the mock cell)
+    with pytest.raises(Exception, match="so101.*moved"):
+        cell.orange.execute(plan["id"])
+    turn(cell.so101, 0)
+    assert cell.orange.observe()["q"]["orange_joint_1"] == pytest.approx(0, abs=0.5)
+
+
+def test_stop_stops_every_arm(cell):
+    import threading
+    import time
+    from rua_agent import rpc
+    plan = cell.orange.plan_joints({"orange_joint_1": -80}, 0.05)  # slow: about ten seconds
+    assert plan["ok"] and plan["duration"] > 5
+    result = {}
+
+    def run():
+        try:
+            result["r"] = cell.orange.execute(plan["id"])
+        except Exception as e:
+            result["e"] = str(e)
+    t = threading.Thread(target=run)
+    t.start()
+    time.sleep(1.5)
+    rpc.Remote(retries=1).call("stop")                             # another connection, as the operator's `rua stop`
+    t.join(15)
+    assert "execution ended" in result.get("e", ""), result        # the motion was cut short, not refused before it began
+    assert 1 < abs(cell.orange.observe()["q"]["orange_joint_1"]) < 60   # it had started, and it did not arrive
+    turn(cell.orange, 0)

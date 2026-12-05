@@ -990,6 +990,23 @@ refused as leaving its workspace at t=0; its narrowed calibration box (x up to 0
 contain the mock's all-zeros pose (0.35 m ahead). The box is right for the real arm, not a fault.
 Not tested: perception through a camera in the cell (needs the real cameras).
 
+**Task 7, the `Cell`.** `rua serve --cell` builds one harness per arm of `config/cell/cell.yaml` on the
+cell's MoveIt stack; the kernel then has `cell` in place of `ep`: `cell.orange`, `cell.black`,
+`cell.so101` each with every call and skill of `ep`, and `cell.describe()`, `objects()`,
+`who_reaches(ref)`, `handover(a, b)`, `stop()`. A call's name carries its arm on the wire
+(`orange.plan_pose`). Rules between arms: every plan records where the other arms' joints were, and
+is refused once one has moved more than 0.5 degrees; one arm moves at a time. An arm's base pose is
+read from the running robot model, so the harness cannot disagree with what MoveIt plans with.
+
+Measured on the mock stack (9 live tests, 139 offline): turning the orange 20 degrees leaves the
+black's and the SO-101's joints exactly where they were; the SO-101's tool is reported in the cell
+frame, in front of its base at (0, 0.39); an orange plan made before the SO-101 moved 10 degrees is
+refused, naming the SO-101; `stop` from a second connection cuts a 10 s orange move short. Handover
+points found: orange to SO-101 at (-0.11, 0.01), orange to black at (-0.035, -0.37). What went
+wrong: my stop test first passed for the wrong reason: it used the black, whose mock rest pose is
+outside its narrowed box, so its plan was refused before it moved and the test took that refusal for
+a stop. It now uses the orange and checks that the move began and did not arrive.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

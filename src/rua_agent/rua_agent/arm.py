@@ -121,9 +121,13 @@ class ToyArm:
     frame = "base"
     FLIP = geom.rpy(np.pi, 0, 0)
 
+    def __init__(self, base=None):
+        """`base`: where the arm stands in the frame its poses are given in (an arm of a cell); None: at the origin."""
+        self.base = np.eye(4) if base is None else np.asarray(base, float)
+
     def fk(self, q: dict, links=None):
         y, s, e, r = (q[j] for j in self.joints)
-        upper = geom.make_T(geom.rpy(0, 0, y), [0, 0, 0.10]) @ geom.make_T(geom.rpy(0, s, 0))
+        upper = self.base @ geom.make_T(geom.rpy(0, 0, y), [0, 0, 0.10]) @ geom.make_T(geom.rpy(0, s, 0))
         fore = upper @ geom.make_T(None, [0.15, 0, 0]) @ geom.make_T(geom.rpy(0, e, 0))
         F = {"upper": upper, "fore": fore, "tool": fore @ geom.make_T(None, [0.12, 0, 0]) @ geom.make_T(self.FLIP @ geom.rpy(0, 0, r))}
         return F["tool"] if links is None else {l: F[l] for l in links}

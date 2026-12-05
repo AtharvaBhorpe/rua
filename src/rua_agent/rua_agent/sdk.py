@@ -8,15 +8,16 @@ powers by living here. Names follow so101-amp. Metres, degrees, gripper in perce
 
 import numpy as np
 
-from .rpc import CALLS, HarnessError, Remote
+from .rpc import CALLS, CELL_CALLS, HarnessError, Remote
 
 PRIMITIVES = [n for n, how in CALLS.items() if how.split()[0] == "agent"]
 NUDGE_MAX = 0.03
 
 
 class Episode:
-    def __init__(self):
-        self._r = None
+    def __init__(self, arm=None, remote=None):
+        """`arm`: in a cell, the arm these calls are for (cell.orange is Episode("orange")); None: the server's one arm."""
+        self._r, self._arm = remote, arm
 
     def connect(self, retries=60):
         self._r = Remote(retries=retries)
@@ -27,7 +28,8 @@ class Episode:
             raise AttributeError(f"ep has no '{name}'. Primitives: {PRIMITIVES}; skills: see rua_agent/sdk.py")
         if self._r is None:
             self.connect(retries=1)
-        return getattr(self._r, name)
+        call = f"{self._arm}.{name}" if self._arm else name
+        return lambda *a, **k: self._r.call(call, *a, **k)
 
     # ---------------------------------------------------------------- skills (plain Python)
     def tcp(self):
@@ -135,6 +137,22 @@ class Episode:
 
 
 # ---------------------------------------------------------------- helpers
+class Cell:
+    """The cell: `cell.orange`, `cell.black`, `cell.so101` are each an arm with every `ep` call and skill; what spans the
+    arms is here (`describe`, `objects`, `who_reaches`, `handover`, `stop`). All positions are in the cell frame: origin at the centre
+    of the board on the table, z up."""
+
+    def __init__(self, remote, arms):
+        self._r, self.arm_names = remote, list(arms)
+        for a in arms:
+            setattr(self, a, Episode(a, remote))
+
+    def __getattr__(self, name):
+        if name not in CELL_CALLS:
+            raise AttributeError(f"cell has no '{name}'. Its calls: {list(CELL_CALLS)}; arms: {self.arm_names} (each has the calls of ep)")
+        return lambda *a, **k: self._r.call(name, *a, **k)
+
+
 def connect(retries=60) -> Episode:
     return Episode().connect(retries)
 
