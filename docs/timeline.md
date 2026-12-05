@@ -906,7 +906,15 @@ joints. The D435 moved 41 mm and the UGREEN 209 mm from their old poses; the che
 
 **Clip:** `recordings/20261205-111354-so101_recalib.mp4`.
 
-**Not tested:** the orange with torque on; the SO-101's wrist camera after its recalibration.
+**Not tested:** the SO-101's wrist camera after its recalibration.
+
+**Then:** the relay was slow (UGREEN 4 Hz, D435 9 Hz). Passing raw bytes alone made it worse (1 Hz):
+the subscription was best effort, and a 6 MB picture lost any of its fragments is dropped whole.
+Reliable subscription, raw bytes, and the UGREEN in its own process: D435 colour and depth 15 Hz (its
+full rate), UGREEN 7 Hz (enough to watch the tag). The operator moved every orange joint by hand with
+the readings following; torque on: all 8 servos on, both controllers active, the bridge refused three
+commands of 0.0 rad that ros2_control sent before its first reading (as designed), and no joint moved
+more than 2.2 degrees.
 
 ## Open items
 
