@@ -161,6 +161,10 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
                "jaw_max": self.cfg["gripper"]["jaw_max_m"], "box": [*ws["x"], *ws["y"]], "table_z": self.cfg["table_z"], "objects": self.objects(), "held": self.scene.held and self.scene.held["id"],
                "plan": plan, "grasp": self._grasp, "last": [str(x) for x in self.log[-1]] if self.log else [], "notes": list(self.scene.notes), "cams": cams,
                "board": None if self.T_base_board is None else self.T_base_board.tolist(), "gripper_tag": (self.cfg.get("calibration") or {}).get("gripper_marker", {}).get("id")}
+        if getattr(self, "T_tcp_marker", None) is not None:  # where the model puts the gripper tag: the viewer draws it there, not flat on the table
+            from .perception import geom
+            from .perception.markers import square_corners
+            out["gripper_tag_corners"] = geom.apply(T @ self.T_tcp_marker, square_corners(self.cfg["calibration"]["gripper_marker"]["size"])).tolist()
         c = self.cams.get("scene")   # the visible area: what the camera that looks for objects sees of the table
         out["areas"] = {f"{self.name}'s scene camera": self._visible_area(c, self.cfg["table_z"])} if c is not None and c.T is not None else {}
         if urdf:

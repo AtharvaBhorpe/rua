@@ -220,7 +220,10 @@ def run(hz: float = 8.0, perceive: bool = True, memory: str = "2GB"):
                     rr.log(f"{name}/rgb/tags", rr.LineStrips2D(loops, colors=tcol, labels=lab, show_labels=False, radii=3.0))
                     if c["T_world_cam"] is not None:  # in 3D: where each tag's outline meets the table (a tag on the gripper or on an object is higher than drawn)
                         flat = []
-                        for lp in loops:
+                        for i, lp in zip(ids, loops):
+                            if i == v["gripper_tag"] and v.get("gripper_tag_corners"):  # the gripper tag rides high: drawn where the model puts it
+                                flat.append(np.vstack([v["gripper_tag_corners"], v["gripper_tag_corners"][:1]]))
+                                continue
                             d = (np.column_stack([(lp[:, 0] - K[0, 2]) / K[0, 0], (lp[:, 1] - K[1, 2]) / K[1, 1], np.ones(len(lp))])) @ T[:3, :3].T
                             flat.append(T[:3, 3] + d * ((z - T[2, 3]) / d[:, 2])[:, None])
                         rr.log("tags", rr.LineStrips3D(flat, colors=tcol, labels=lab, show_labels=False, radii=0.0008))

@@ -1630,3 +1630,27 @@ real cell; the Rerun viewer through the gate (`view_state` is not served).
     cell.
 12. ~~**The orange's wrist roll (`orange_joint_7`) cannot start a move while holding:** it sags more than the bridge's 0.05 rad first-command rule allows (5 Dec, 17:00)~~: fixed 17:45, the bridge also takes a command the servo already drives to.
 13. **Straight lines near the edge of the reach** stop part of the way when the tilt cannot be kept (the lift after the 17:45 grasp).
+
+**Two cameras at once, with `joint_6`'s watchdog at 0.6 rad (01:30).** The operator chose to widen the watchdog (to
+0.6, as `joint_7`) over letting the servo cool. The run then went through: the D435f 2.28 px over 32 views, the D435
+1.87 px over 17, 54 poses; joint offsets j2 2.97, j3 1.16, j4 -0.85, j5 -3.84, j6 1.57; table tilt 2.35 deg. At the
+end, the two cameras in the fit: D435 2.0 mm, D435f 0.7 mm. The KD, outside the fit, at rest in the cell: 14.2 mm
+(11.5 with the D435-only calibration). Two readings, no verdict: the KD itself reads about 3 mm high on the SO-101.
+The tilt rose by 1.6 deg while the j2 offset fell by 1.3 deg: with `joint_1` held near 0, a base pitch and a shoulder zero
+move the tag almost alike, and each camera's error settles them differently. The D435-only calibration is kept in
+`~/.rua/calib/elrobot_black/*.bak-20261206-002735`.
+
+**Mistakes.** (1) The calibration leaves the arm at `ready`, and its stack was stopped there without first going to rest:
+the black sagged with no torque (it came to rest on its own, tool at z 0.12 m, `joint_1` turned 8.7 deg). Rule kept from
+now on: rest, then confirm with `observe()`, then stop. (2) The calibration wrote the D435f into the black's
+`overhead_camera`, the slot that is the UGREEN in the cell: the UGREEN was placed again for the black (0.24 px) and
+`cell_bases.py` run again (the black 3 mm across and 9 mm up).
+
+**The viewer drew the gripper tag in the wrong place** (seen by the operator). In 3D, every tag outline the camera sees is
+cast onto the table plane: right for a tag on an object, but the gripper tag rides 10 to 20 cm higher, so from a high
+camera it lands well away from the arm. Now the server sends where the model puts the gripper tag (tool pose and
+`T_tcp_marker`), and the viewer draws it there (`harness.py` `view_state`, `view.py`). The tag outlines on the camera
+pictures did not change.
+
+![The gripper tag now drawn at the gripper](images/viewer_gripper_tag_on_model.jpg)
+
