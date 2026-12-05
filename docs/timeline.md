@@ -1548,6 +1548,14 @@ repeated its move to the pose it already held, and the roll was refused as above
 **Not done:** finding the black's last 9.5 mm (its joint zeros folded into the servos, then calibrate again; or a
 calibration through two cameras at once); a pick in the new layout.
 
+**Two cameras at once: stopped at the first move (01:10).** The calibration's own two-camera mode (the `overhead` slot
+leads and gives the board, the `scene` camera's sightings are solved with it): the D435f in the `overhead` slot (straight
+down over the board), the D435 as `scene`. First the SO-101 was lowered in the cell onto the table off the board (its
+rest would have dropped onto the board when the cell's torque went off). Both tries aborted on the move to `ready`: the
+black's `joint_6` 0.30 to 0.31 rad behind (watchdog 0.3), 1.3 s in; it does move (20 deg further the second time). The
+earlier run tonight drove it through 74 poses without a lag: a servo hot or tired after the night is the first
+suspect, not measured (Station logs no temperature). Back at rest at speed 0.1. Not done: the two-camera calibration.
+
 ## 5 December, 22:30: the gate, for teammates on the wifi
 
 **What changed.** `rua gate` (new, `gate.py`): teammates drive the cell from their own laptops and agents, one at a
