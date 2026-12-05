@@ -71,7 +71,7 @@ def test_a_plan_is_checked_and_reported_in_true_poses():
 
     def plan(pts):  # a workspace box drawn 1 mm around `pts`
         ws = {k: [pts[:, i].min() - 0.001, pts[:, i].max() + 0.001] for i, k in enumerate("xyz")}
-        h = SimpleNamespace(arm=arm, cfg={"workspace": ws, "max_tcp_speed": 0.25}, plans={}, _ids=itertools.count(1), scene_version=0, q_now=lambda: Q)
+        h = SimpleNamespace(arm=arm, cfg={"workspace": ws, "max_tcp_speed": 0.25}, plans={}, _ids=itertools.count(1), scene_version=0, q_now=lambda: Q, T_bw=np.eye(4), _others=lambda: {})
         return Harness._register(h, Harness._time_path(h, np.array([list(Q.values()), list(q2.values())]), 0.3), "test")
 
     p = plan(true)
@@ -97,3 +97,19 @@ def test_calibration_views_are_chosen_by_where_the_tool_truly_is():
     h = SimpleNamespace(arm=arm, cfg={"workspace": {"x": [-0.05, 0.40], "y": [-0.35, 0.35], "z": [0.0, 0.40]}, "table_z": 0.0})
     views = list(CalibMixin._candidates(h, np.random.default_rng(0), 2000))
     assert len(views) > 20 and all(0.08 < arm.pose(q)[2, 3] < 0.32 and 0.10 < np.hypot(*arm.pose(q)[:2, 3]) < 0.36 for q in views)
+
+
+def test_reach_keeps_off_the_ends_of_a_joints_range():
+    """5 Dec, the cell: IK put the orange's joint 5 at 184.9 deg, 0.1 deg inside its servo's range; the joint stalled 4.6 deg
+    short and the tool missed the hover point by 13 mm. `margin` keeps solutions that far inside every limit."""
+    class Near(ToyArm):
+        limits = {j: (-1.0, 1.0) for j in ToyArm.joints}
+
+        def ik(self, pos, quat, seed, collisions=True):
+            return {"yaw": 0.98, "shoulder": 0.3, "elbow": -0.6, "roll": 0.0}
+    arm = Arm(Near())
+    T = arm.kin.fk({"yaw": 0.98, "shoulder": 0.3, "elbow": -0.6, "roll": 0.0})
+    seed = dict.fromkeys(ToyArm.joints, 0.0)
+    assert arm.reach(T[:3, 3], G.quat_from_matrix(T[:3, :3]), seed, tries=1) is not None
+    arm.margin = 0.05
+    assert arm.reach(T[:3, 3], G.quat_from_matrix(T[:3, :3]), seed, tries=1) is None

@@ -29,8 +29,12 @@ def _workdir():
 
 
 def cmd_serve(a):
-    from .harness import Harness
-    h = Harness(cfg_path=a.config, workdir=_workdir(), world=a.world, allow_truth=a.truth, confirm=a.confirm)
+    if a.cell:   # the cell: every arm of config/cell/cell.yaml, on the cell's MoveIt stack (pixi run cell or cell-mock)
+        from .cell import Cell
+        h = Cell(a.cell, workdir=_workdir(), world=a.world, confirm=a.confirm)
+    else:
+        from .harness import Harness
+        h = Harness(cfg_path=a.config, workdir=_workdir(), world=a.world, allow_truth=a.truth, confirm=a.confirm)
     listener, _ = rpc.serve(h)
     print(f"rua harness serving on {rpc.SERVER_ADDR[0]}:{rpc.SERVER_ADDR[1]}  (workdir {h.workdir})", flush=True)
     stop = threading.Event()
@@ -126,6 +130,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="rua", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("serve"); s.add_argument("--robot", "--config", dest="config", help="so101_pgripper (default), elrobot, or a path to a harness yaml")
+    s.add_argument("--cell", nargs="?", const="config/cell/cell.yaml", help="serve the cell (all its arms) instead of one robot: the cell's yaml, default config/cell/cell.yaml")
     s.add_argument("--world", choices=["sim", "ros", "none"], help="where pictures come from: sim = the practice world (boxes, a camera, jaws that hold)")
     s.add_argument("--truth", action="store_true", help="practice world only: serve its ground truth (for tests and scoring, not for the agent)")
     s.add_argument("--confirm", action="store_true", help="ask at this terminal before every motion (Enter = go): for the first days on a real arm")

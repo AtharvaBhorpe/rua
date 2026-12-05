@@ -916,27 +916,428 @@ the readings following; torque on: all 8 servos on, both controllers active, the
 commands of 0.0 rad that ros2_control sent before its first reading (as designed), and no joint moved
 more than 2.2 degrees.
 
+## 5 December, 12:30: stage 2, the cell as one robot model
+
+The plan: `docs/superpowers/plans/2026-12-05-cell-stage2-single-model.md`. Decision by the user: one
+URDF, one move_group and one harness for all three arms (the alternative, a thin layer over the three
+running stacks with the other arms as obstacle boxes, was about half a day but cannot plan two arms
+moving at once). Work is on the branch `cell-stage2`.
+
+**Task 1, the ElRobot's model takes a prefix.** `elrobot_arm.xacro` is now a macro
+(`elrobot_arm prefix`); its ros2_control block takes the prefix and the two topics of the Station
+bridge. The single-arm model is unchanged: same links, joints and origins as before (a test compares
+with the saved URDF), and the whole harness suite passes on its practice world (118 tests, own ROS
+domain 31, port 6051, own working folder so the real calibrations in `~/.rua` cannot be written).
+
+**Task 2, the cell's model (`src/rua_cell`).** `cell.urdf.xacro`: `world` is the cell frame (the
+centre of the board, z up); each arm hangs under it by `<arm>_root`, its own single-arm frame, at the
+pose in a bases file. `scripts/gen_cell_config.py` writes the SRDF, the six controllers, kinematics
+and limits from the single-arm files with each arm's prefix, so there is one source for them. Groups:
+`orange`, `black`, `so101`, their grippers, the three pairs and `cell`. No pair of links on two
+different arms is exempt from the collision check (a test). Decisions: the generator instead of
+hand-written copies (three arms, two of them the same model: copies would drift); gripper controllers
+keep no path tolerance (the jaws stop on the object); ros2_control's command clamp is left off for the
+cell, as the ElRobots have never run with it. Today's calibrations put the arms' bases at
+(-0.22, -0.37), (0.15, -0.37) and (0.00, 0.39) m from the board's centre, the two ElRobots facing the
+SO-101.
+
+**Task 3, where each arm stands.** Every arm's `calibrate_scene` found the same board, so its base
+in the cell is the inverse of where it saw the board (`scripts/cell_bases.py` writes
+`config/cell/bases.yaml`). The ChArUco frame has its origin at a corner and z into the table; the cell
+frame is its centre with z up. From today's calibrations: orange (-0.218, -0.372, +0.003) m at 86.7
+degrees, black (0.149, -0.377, -0.013) at 84.8, SO-101 (0.000, 0.390, +0.006) at -90.1. The black
+stands 1.3 cm lower and 1.8 degrees tilted by its calibration; not yet checked with a ruler. An arm
+without a calibration stops the script, which names it and writes nothing.
+
+**Task 4, the cell's launch.** `pixi run cell-mock` (no arm moves; own ROS domain) and `pixi run cell`
+(Station, torque on; `RUA_CELL_ARGS="so101_hardware:=mock"` for an arm that is away). One ros2_control
+with a hardware block per arm, six controllers, one move_group, one Station bridge for the arms on
+Station, controllers started after the first reading of every real arm. The launch refuses to start
+without a base pose for every arm. On mock hardware (domain 31): each of `orange`, `black`, `so101`
+plans alone, with only its own joints in the trajectory; `orange_so101` plans both arms in one
+12-joint trajectory; a black pose that reaches into the orange is a collision between the two arms
+and a plan to it fails, while the same pose turned away plans. What went wrong: my first collision
+goal fixed 4 of the black's 7 joints and MoveIt planned to it, by turning the free wrist joints until
+the camera cleared the orange; the goal now fixes all seven. Not tested: Station hardware in this
+launch (Task 10, with the operator).
+
+**Task 5, the ROS client per arm.** The gripper action, the two halt topics and the gripper joint's
+name were fixed strings in `ros_client.py`, and the age of the servo readings was one number for the
+whole bridge. They now belong to an `ArmLink` per arm (`MoveItClient.arm(name, controllers,
+gripper_joint)`); one arm alone gets today's names. `stop()` halts every registered arm's controllers.
+In the cell a stale orange no longer blocks the black: each arm follows its own entry in the bridge's
+report. 118 offline tests pass.
+
+**Task 6, one harness per arm inside the cell.** `Harness(..., arm_name, prefix, shared, T_world_base)`.
+Positions in and out are in the cell frame; the workspace box, the tool's heading and the grasp
+approach are worked out in the arm's own frame through its base pose (the identity for one arm
+alone, so the single-arm harness is the same code). The scene model is one for all arms, with a held
+object and a touch set per arm; an arm's look only forgets objects in its own part of the table.
+
+Decisions. (1) Cameras are per arm, not shared: an arm's camera pose, joint offsets and base pose come
+from one solve and agree to a few mm, while two arms' calibrations of the same camera disagree by 1
+to 1.5 cm today (the black's base came out 1.3 cm low and 1.8 degrees tilted). Sharing one camera pose
+would put that error into every pick. Cost: the same object seen through two arms' calibrations sits
+a few mm apart, and the last look wins. (2) Calibration is refused inside the cell and stays on the
+single-arm stacks: the files stay in the arm's own frame, and the riskiest code keeps one path.
+(3) The practice world stays single-arm.
+
+Measured: 133 offline tests; the single-arm practice world suite unchanged (145 pass, own domain 32);
+on the cell's mock stack the orange planned and moved to a cell-frame point while the black stayed,
+each gripper answered for itself, an object defined through the orange was in the black's list, and
+the SO-101 refused a point 0.54 m ahead of its own base. What went wrong: the black's first plan was
+refused as leaving its workspace at t=0; its narrowed calibration box (x up to 0.30 m) does not
+contain the mock's all-zeros pose (0.35 m ahead). The box is right for the real arm, not a fault.
+Not tested: perception through a camera in the cell (needs the real cameras).
+
+**Task 7, the `Cell`.** `rua serve --cell` builds one harness per arm of `config/cell/cell.yaml` on the
+cell's MoveIt stack; the kernel then has `cell` in place of `ep`: `cell.orange`, `cell.black`,
+`cell.so101` each with every call and skill of `ep`, and `cell.describe()`, `objects()`,
+`who_reaches(ref)`, `handover(a, b)`, `stop()`. A call's name carries its arm on the wire
+(`orange.plan_pose`). Rules between arms: every plan records where the other arms' joints were, and
+is refused once one has moved more than 0.5 degrees; one arm moves at a time. An arm's base pose is
+read from the running robot model, so the harness cannot disagree with what MoveIt plans with.
+
+Measured on the mock stack (9 live tests, 139 offline): turning the orange 20 degrees leaves the
+black's and the SO-101's joints exactly where they were; the SO-101's tool is reported in the cell
+frame, in front of its base at (0, 0.39); an orange plan made before the SO-101 moved 10 degrees is
+refused, naming the SO-101; `stop` from a second connection cuts a 10 s orange move short. Handover
+points found: orange to SO-101 at (-0.11, 0.01), orange to black at (-0.035, -0.37). What went
+wrong: my stop test first passed for the wrong reason: it used the black, whose mock rest pose is
+outside its narrowed box, so its plan was refused before it moved and the test took that refusal for
+a stop. It now uses the orange and checks that the move began and did not arrive.
+
+**Task 8, several arms in one plan.** `cell.plan_together({arm: goal})`, then `cell.execute(id)`. A goal
+is a named pose, joint angles or a tool pose; each tool pose is turned into that arm's joint angles
+by its own reach, and MoveIt plans one joint-space trajectory for the SRDF group that is exactly those
+arms, checking them against each other along the whole motion. Each arm's tool path is checked
+against its own box and speed cap. Limits, stated to the agent in the call's text: no straight tool
+lines, and no reaction: if one arm falls behind, all stop. Measured on the mock stack: the orange to
+a tool pose and the SO-101's first joint to 25 degrees in one plan; half-way through both were under
+way; the orange ended within 5 mm, the SO-101 within 0.5 degrees. A goal one arm cannot reach is
+refused by that arm's name. 10 live tests, 142 offline. Not tested: two ElRobots together (the
+black cannot move in the mock cell), and anything on the real arms.
+
+**Task 9, skills for varied tasks, the viewer, the agent's guide.** From the user during the work: tasks
+vary, so hover, descend, grasp, ascend is one pattern among many (the example: two ElRobots screw a
+nut onto a bolt, one holding the bolt from the side with its head on the table). Added: `grasps(id,
+side=True)` (level approaches from the arm's own side), `allow_contact(a, b)` (a held part may rest
+on the table or on another part), `twist(turns)` (the screwing loop on the last joint, with
+regrasps), `look_for(words)` and `cell.find(words)` (objects never seen before, from SAM 3's
+outlines), `cell.pass_object(id, to)`. `agent/CLAUDE.md` has a section for the cell and one on
+working out the steps of a task, with the nut and bolt as the worked example. The viewer gets the
+three twins from the one URDF, each arm's workspace box in the cell frame, and the border of the
+visible area: where the edge of each scene camera's picture meets the table.
+
+**A fault found: the held object was never in the harness's own collision checks.** Testing
+`allow_contact` on the mock cell, a held bolt was pushed 15 mm into the table with no refusal, with
+or without the allowance. Cause: `GetStateValidity` and `GetPositionIK` were sent a robot state not
+marked as a diff, and MoveIt then drops the attached objects before it checks. So the path re-check
+before a motion runs, and the reach check, ignored what the gripper held, on the single-arm harness
+too; straight lines (Pilz) are not collision-checked when planned, so nothing stopped a held part
+on a line. Correction: `is_diff=True` on both requests. Measured: the same press is now refused
+("something is in the way"), and runs after `allow_contact(bolt, "table")`.
+
+**A second fault, shown by the first fix.** Three single-arm practice tests then failed with "hits
+obj1->obj1": an object attached before a server restart was still attached in MoveIt, unknown to
+the new server's model. Correction: a server empties MoveIt's scene when it starts (attached
+objects, then world objects), as its own model is empty. After it: 164 pass on the single-arm
+practice world, 12 live tests on the mock cell, 152 offline.
+
+What else went wrong: my `stop` and collision tests ran helper moves at speed 0.5, which from some
+poses exceeds the 0.25 m/s tool cap; they run at 0.3. Not tested: the viewer's cell drawing in the
+Rerun window (the window shows the real arms; only its data was checked: 22 joints, three boxes),
+`look_for` and the visible area with a real camera, `pass_object` and `twist` on anything but fakes.
+The visible-area test was written with its code, not before it.
+
+## 5 December, 13:20: the cell on the real arms; the orange's bus reads slowly
+
+**Switch-over.** The three single-arm stacks were stopped by PID with the arms at rest (all torque
+off, checked). The cell stack came up read-only first: one Station bridge read all three arms, and
+all 22 joint readings matched the single-arm stacks at the same poses. Torque on: no servo moved more
+than 6 steps. All seven controllers active. The D435f runs as `/d435f` in the cell (both RealSenses
+called themselves `/camera/camera`); wrist cameras are left out of the cell. The cell server loaded
+the three calibrations; every arm's jaws drawn on the UGREEN's picture sit on its real jaws
+(picture below). The new Rerun window shows the cell: every camera once, the three twins, each arm's
+workspace and visible area.
+
+**The black could not plan:** MoveIt called every pose a collision between its first link and the
+table, because its calibration puts its base 12.5 mm into the table plane, 1.8 degrees tilted.
+Correction: `table_links` in the arm's config (the base and the first link, which turns about the
+vertical and never comes nearer the table) may touch the table. After it all three arms' poses are
+valid. The black's base height is still to be checked with a ruler.
+
+**The orange stopped twice on the stall guard** (0.3 rad), first on joint 6, then on joint 4. The
+second time joint 2 went forward as planned while joint 4 stayed, and the tool came down onto the
+table (z = -2 mm). Stronger gains on joint 6 (P 32, I 4) changed nothing. Measured, with a recorder
+during a rescue move sent straight to the controller (MoveIt cannot plan out of a pose in
+collision): ros2_control commanded joint 4 smoothly from 89.6 to 79.6 degrees over 8 s, but the
+servo's goal and position as Station reported them stayed at 3068/3067 throughout, then jumped to
+the end value 2 s after the command finished. Station's own per-servo read stamps then showed it:
+on the orange's bus servos 1, 2, 5 and 7 had not been read at all in 10 s, servo 6 four times a
+second, while every servo on the black's and the SO-101's buses was read 48 times a second. The
+servos themselves were healthy (status clear, 31 degrees C, 12.1 V).
+
+**A bridge fault this exposed.** The bridge judged freshness by when Station's message arrived, not
+by when each servo was last read, so it passed 10-second-old positions on as fresh and the controller
+drove the arm on them. Correction: each servo's own read stamp counts (`StationLink.lag`); an arm whose
+oldest servo reading is over 0.5 s old is stale, nothing is written to it and the harness refuses its
+motions. Two tests that fail on the old code. After a restart of the stack the orange's bus is read
+again, but slowly: 21 to 40 reads a second per servo, gaps up to 0.52 s, so the bridge now reports
+the orange stale now and then and blocks its motions, as it should. The black's and SO-101's buses
+are unaffected. Not found yet: why the orange's bus is slow. All three adapters hang off the same USB
+hub tree (the black's deeper than the orange's), so the servo chain (a connector, the cable, the
+board's supply) is the first suspect.
+
+![Every arm's jaws on the UGREEN's picture, from the cell's model](images/cell_all_jaws_on_ugreen.jpg)
+![The cell in the Rerun window](images/cell_viewer_first.jpg)
+
+**Clip:** `recordings/20261205-125217-cell_first_run.mp4`.
+
+**Not tested:** any motion of the black or the SO-101 in the cell; the black at its ready pose
+(valid now, not run).
+
+## 5 December, 13:30: the orange's bus fixed by reconnecting; the orange moves in the cell
+
+The operator disconnected and reconnected the orange. Afterwards every servo on its bus was read 48
+times a second (gaps under 0.06 s), as on the other two. Both ElRobots had lost power (one supply):
+the black's joint 3 sagged 390 steps while limp, inside its range, and torque on held both where they
+were. The orange then went to its ready pose and back to rest at speed 0.1: every joint within 0.6
+degrees of its target, the black and the SO-101 not moved at all (0.0 degrees). Recorded on joint 4
+during the move: the servo's reading followed the command within about 1 degree the whole way, where
+before the reconnect it had stayed frozen for 10 s. One internal error came after the first move had
+finished, during the harness's look; it did not come again and its cause is not known.
+
+**The viewer, checked through Rerun's MCP** (`scripts/rerun_mcp.py`: logs, state, layout, per-view
+screenshots). No errors; it reaches its 2 GB memory limit and drops the oldest data, which shortens
+the history only. Corrected: the obstacle map was the one-arm map (one base at the origin); in the
+cell it is the table from above in the cell frame with every arm's base, workspace and tool. Labels
+of the workspaces and visible areas overlapped; they are now the arm's name, and a visible area's
+camera shows on hover. The MCP can attach only while the window is on a visible workspace.
+
+A look through the orange's camera found a grey 2 x 2 x 12 cm object at (-0.24, -0.08) that is not on
+the table: probably part of an arm not masked out of that camera's picture. Not yet looked into.
+
+![The cell in the Rerun window, corrected](images/cell_viewer.jpg)
+
+**Not tested:** any motion of the black or the SO-101 in the cell; a pick in the cell.
+
+## 5 December, 13:45: the black and the SO-101 move in the cell; the phantom was the black's tag plate
+
+**Moves.** The black to its ready pose (7.9 s) and the SO-101 to its ready pose (12.7 s), each at
+speed 0.1, one at a time, after a picture: every joint within 1 degree of its target, and in each
+move the two other arms moved 0.0 degrees. Each arm's jaws drawn on its own camera's picture sit on
+its real jaws. All three arms have now moved inside the cell.
+
+**The phantom.** A grey box, 2 x 2 x 12 cm, kept appearing in the scene model on empty table. Drawn
+on the black's own D435 picture it sat exactly on the plate at the back of the black's wrist camera,
+which carries its tag (first picture). Cause: the arm's outline, masked out of the picture before
+perception looks, is one chain of tubes from the base to the jaws; the camera mount and its tag plate
+branch off it, and their depth was measured as an object. Correction: on a calibrated arm, one more
+tube from the gripper's base to where the calibration found the tag (`T_tcp_marker`), radius 3 cm.
+The code that took the outline's last tube to be the gripper now finds it by name. Measured: after
+nine looks (three per arm) the model is empty, as the table is (second picture). Test:
+`test_the_arms_outline_reaches_its_calibrated_tag`.
+
+Decision: the tag's place from each arm's calibration, rather than the camera mount's link in the
+URDF: the calibrated pose is where the plate really is (it was mounted by hand), and it is the same
+code for all three arms.
+
+![The phantom box on the black's tag plate](images/phantom_black_tag_plate_before.jpg)
+![After the fix: no box](images/phantom_black_tag_plate_after.jpg)
+
+**Clip:** `recordings/20261205-132838-cell_black_so101.mp4`.
+
+**Not tested:** perception of a real object in the cell; a pick in the cell.
+
+## 5 December, 13:40: the orange picks the pink cube; then the bridge crashed and every arm dropped
+
+**The pick.** Perception found the pink cube at (-0.25, -0.05), 44 x 43 mm (measured by hand: 45 x
+41), and the cyan one beside it; only the orange reaches them. Two boxes not on the table, both at
+the edges of the D435's picture (one 17 cm long, through the cyan cube), were taken out with
+`forget_object`; perception at the picture's edge is to be looked at. Grasp: across the short side,
+pitch 75 (straight down is out of the orange's reach that far out), drawn on the UGREEN and the D435
+pictures and checked by eye. `pick` at speed 0.15: the jaws stopped at 72 % open (stalled: something
+between them), the cube attached and lifted to 6 cm. The first pick with the cell.
+
+**The crash.** About 30 s later the Station bridge died with `IndexError` in `state()`: Station had sent
+one servo's register dump cut short, and the bridge read the speed register past its end. Its exit
+shut the whole launch down, and the bridge's last act, as the single-arm driver's, is torque off on
+every arm: all three arms dropped, the orange holding the cube. Corrections: a dump shorter than a
+full one is no reading (that arm is stale for the moment, nothing moves on it); an error while
+reading, reporting or commanding is logged and withheld instead of ending the bridge. Test:
+`test_a_short_register_dump_is_a_missing_reading_not_a_crash` (fails on the old bridge).
+
+Open decision: whether an unexpected end of the bridge should switch torque off (today: the arms
+drop) or leave the servos holding their last goal (the arms freeze, with no controller).
+
+**Clip:** `recordings/20261205-133848-cell_orange_pick_pink.mp4`.
+
+## 5 December, 14:00: the pink cube picked again, after a check at the hover point
+
+**The miss that was avoided.** With the cube nearer the orange, the grasp was at pitch 75 with the jaws
+across left to right; drawn on the D435, one pad overlapped the cube's edge (51 mm open around 44 mm:
+3.5 mm a side). The pick was split: to the hover point with the jaws open, then a look. The real tool
+was 13 mm off the hover point (first picture). Cause: joint 5's goal was 184.9 degrees, 0.1 degree
+inside its servo's range, and the joint stopped at 180.2 (goal 3946, position 3892; joint 6 also at
+its end). The robot model's limits are 1.5 degrees wider than the servos' ranges for joints 5 to 7,
+so IK may pick a goal the arm cannot reach. Correction: `joint_margin_deg: 5` for the ElRobots: poses
+and grasps keep 5 degrees inside every limit (named poses and joint goals are not held to it). Test:
+`test_reach_keeps_off_the_ends_of_a_joints_range`. Alternatives: the URDF limits set from the joint
+files (two arms with their own ranges in one model, and it would not cover a joint that stalls before
+its end), or a goal tolerance (it would only report the miss).
+
+**Then.** The grasp became straight down (joint 5 at 4.4 degrees, every joint at least 6 degrees from
+its end). At the hover point the real tool was 1.4 mm off along the jaws' closing direction, 3 mm along
+the fingers and 5 mm low (second picture): no nudge needed. Down in a straight line, the jaws stalled
+at 71 % (36 mm) on the cube, attached, lifted (third picture). The agent's guide now says to check at
+the hover point on two cameras and to `nudge` a few millimetres.
+
+Also: a script that forgot every object not labelled pink or cyan, run while the orange hid the pink
+cube, made the model forget the cube's spot for good; only a new server cleared it. And a cube 8 cm
+from the jaws is not added (perception takes a blob that near the gripper for the gripper): the arm
+went to rest before looking. The cyan cube's shadow is measured as a grey box (the operator saw it);
+taken out by hand, to be fixed in perception.
+
+![The tool 13 mm off the hover point](images/pick_hover_13mm_off.jpg)
+![On target after the joint margin](images/pick_hover_on_target.jpg)
+![The pink cube held](images/pick_pink_held.jpg)
+
+**Clips:** `recordings/20261205-134952-cell_orange_pick_pink_2.mp4`.
+
+## 5 December, 14:20: the handover strip, the SO-101's camera 9.6 degrees off, and a gripper that would not open
+
+**The handover spot.** `cell.handover("orange", "so101")` gave (-0.11, 0.01), but the orange could not
+reach it with the cube held (at any pitch). Measured: the two bases are 76 cm apart and each reaches
+about 38 cm toward the other; at cube height they share a strip 1 to 3 cm wide (y -0.02 to 0.01 at
+x = -0.10), where only a 45 degree tilt works for the orange. The operator chose to try the strip.
+Not fixed: `handover` checks reach without the held object and without the joint margin.
+
+**The SO-101's D435f was 9.6 degrees off.** The cyan cube showed 14 cm from where it stood, and only
+through the SO-101's camera. Test: the board's centre is the cell's origin by definition, so each
+camera should put it at (0, 0, 0): the orange's D435 and UGREEN and the black's D435 did, to 3 mm; the
+SO-101's D435f put it at (-0.108, 0.016, 0.025). Its jaws had drawn right on its own picture because a
+tilt of the camera barely shows near the arm and grows with distance. First I took the SO-101's board
+pose from the D435f instead (wrong: it tilted the table 8.5 degrees in the SO-101's frame, and the
+SO-101 stands flat); reverted from the backup (`~/.rua/calib/so101_pgripper.bak-1415`). Then the D435f
+was placed from the board, as `relocalize_camera` does: it moved 18 mm and turned 9.6 degrees, and the
+board's centre through it is now (0.000, 0.000, 0.000). Cause: this morning's two-camera solve placed
+the D435f from 17 views of the gripper tag, all near the arm; nothing there pins its tilt.
+
+**The gripper that would not open.** The orange set the cube down at the strip, but its jaws stayed at
+74 %: the bridge refused every 'open' (89 times). The gripper had been disarmed by a moment of stale
+readings, and a gripper closed on a cube never meets its command again, so 'open' looked like a jump.
+The cube went back to rest in the jaws; the model had it detached on the table. Correction: a gripper
+met once takes every command after (arm joints keep the full rule; the gripper keeps the meeting rule at
+start-up). Test: `test_a_gripper_closed_on_an_object_can_still_be_opened` (failed first on the old
+bridge, once the test counted only the writes after the stale moment).
+
+**Clip:** `recordings/20261205-135813-cell_handover_orange_so101.mp4`.
+
+**Still open:** the cyan cube's shadow merges with it into one grey box; `forget_object` blocks every
+colour in its circle (forgetting the shadow hid the cyan cube); a cube within about 8 cm of the jaws is
+not added.
+
+## 5 December, 14:35: the first handover across the cell, orange to SO-101
+
+After the gripper fix (stack restarted) and the D435f placed from the board:
+1. The orange picked the pink cube (hover check: 2.0, 3.5, 2.2 mm off; jaws stalled at 71 %).
+2. It set it down on the strip at (-0.10, 0.00), tilted 45 degrees (the only way it reaches there);
+   the jaws opened fully this time; the cube tipped onto its side as expected (first picture). Then the
+   orange folded to rest.
+3. The SO-101 looked through its own camera (now right: cyan and pink boxes on the cubes) and planned a
+   grasp at 45 degrees from its side across the cube's 31 mm side. At its hover point it was 4.3 mm off
+   (2.6 mm along the closing direction) (second picture). The grasp, recomputed with its own gripper
+   over the cube, measured the side as 18 mm and opened the jaws only 34 mm: opened fully (50 mm)
+   by hand. The straight line down was refused in its last 3 mm (fingertips at the table at 45
+   degrees); it stopped 5 mm short along the approach. The jaws stalled at 32 % (16 mm: the foam
+   squeezed, or an edge), lifted.
+4. Depth (both D435s): the pink pixels 48 to 80 mm above the table, at the tool's height: held. At the
+   SO-101's ready pose the table is empty of pink (third picture).
+
+What went wrong and was learned: twice a flat overhead picture made a cube look in or out of the jaws
+when depth said the opposite; the operator said so ("use the depth info to see"). A cube's position
+from the centre of all pink pixels was 11 cm wrong (pink on other things nearby); the perception look
+had it right. Grasps planned with the arm's own gripper over the object mis-measure it: measure before
+moving in. To build: grasp proposals that keep the object's size from before the approach; a check of
+'held' by depth in `pick_verified`; `handover` that allows for the held object and the joint margin.
+
+![The cube set down on the strip](images/handover_placed_on_strip.jpg)
+![The SO-101 at its hover point, jaws open](images/handover_so101_hover.jpg)
+![Done: the table empty of pink, the SO-101 holding it at ready](images/handover_done.jpg)
+
+**Clip:** `recordings/20261205-141522-cell_handover_retry.mp4`.
+
+## 5 December, 15:10: SO-101 to black started; the depth cameras moved and placed again; reach maps
+
+**Reach maps.** On the operator's suggestion, each arm's reach on the table is worked out once
+(`cell.reach_map(arm)`: a 2 cm grid at 3 cm height, straight down to 30 degrees, inside its box and
+joint margin), and `handover(a, b)` takes the point deepest inside both maps. Measured first: the black
+reached toward the SO-101 only to y = -0.08 (its box had been narrowed to 0.30 m forward for
+calibration), the SO-101 to -0.02: no overlap. The black's box went back to 0.40 m (as the orange's).
+Then `handover("so101", "black")` gave (0.08, 0.00), 2.8 cm inside both. The SO-101 set the pink
+cube down there at 45 degrees and let go. The hand-defined box for the held cube (registered again
+after a server restart) did not move with the real cube, which landed 3 to 4 cm away, and it kept
+perception from measuring the real one: the black's grasp would have missed. Paused there.
+
+**The depth cameras moved.** The operator moved both RealSenses. At 640 x 480, from the new low angle
+across the table, the D435 read no board markers and the D435f two; the D435f's first placement from
+2 markers was not trusted (backup kept). Both cameras went to 1280 x 720 colour (`cell-camera-d435`,
+`cell-camera-d435f`); still 3 to 5 and 7 to 9 markers. A camera is placed only when every look reads
+8 or more (fewer let the tilt run away, as the D435f's 9.6 degrees this morning). The operator tilted
+them down: D435 8 to 10 markers, 0.2 px; D435f 9 to 10, 0.18 px. Checks: the arms' jaws drawn on
+each picture sit on their real jaws (the black's at the D435f's edge, not judged), the cubes are boxed.
+The side views measure parts of the arms as boxes 4 to 10 cm tall: the arm outline is too thin for
+them.
+
+![The D435 placed after the move](images/d435_moved_placed.jpg)
+![The D435f placed after the move](images/d435f_moved_placed.jpg)
+
+## 5 December, 15:35: stopped for the move to Ubuntu 26
+
+**The cameras moved again.** Tilting the D435f moved the D435 too (or it was knocked): its old placement
+drew the orange's jaws in empty space. The D435f was placed from the looks with 8 or more markers (it
+had moved 28 mm and turned 5.7 degrees). The D435 could not be placed: from its new low angle it reads
+0 board markers at 640 x 480 and 1 to 4 at 1280 x 720. Both RealSenses are now on one USB 2 bus (bus 3,
+480 Mbit/s); at 1280 x 720 colour plus depth they starved each other (no frames, 'uvc streamer watchdog'),
+so the cell runs them at 640 x 480 and a placement at 1280 x 720 needs the other camera stopped
+(`scripts/place_cam.py`). A camera's place does not depend on its picture
+size: the lens data for each size comes from `camera_info`.
+
+**What went wrong on my side this session, and the corrections:** I twice judged from the flat overhead
+picture whether a cube was in the jaws when depth said the opposite (the operator: "use the depth info
+to see"); a cube's position from all pink pixels was 11 cm off; a stop command matched its own command
+line and ended itself (the pattern kill the project rules forbid: PIDs only since); a screen recording
+from 09:53 ran unnoticed for four and a half hours (3.9 GB). The operator asked for no more screen
+recordings: none are made from now on.
+
+**State at the stop.** The cell stack and Station are left running with torque on, every arm holding:
+the orange at rest, the black and the SO-101 raised (a stop switches torque off; the arm move to rest
+was not run). Stopped: the cell server, kernel, viewer, both RealSense nodes, the mock test stacks.
+Calibration files are in `~/.rua/calib` (not in git; backups `*.bak-*`): copy them to the new machine.
+
 ## Open items
 
-1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
-   the table, recalibrate over the full pose range, repeat the hover test.
-2. Confirm the overload setting with a stretched-arm lift.
-3. Put the arm's serial adapter on its own USB port.
-4. Make the harness refuse joint readings older than about a second.
-5. Re-place the D435 (`relocalize_camera`), then `calibrate_depth` and `calibrate_wrist`.
-6. First real pick, recorded, with `annotate` pictures at each step.
-7. Perception misses a box in 3 of 12 benchmark looks: find out which boxes and why.
-8. `place` should try leaning approaches when straight down is out of reach.
-9. Extend the benchmark: crowded layouts, the agent in the loop with and without `annotate`.
-10. Replay benchmark trial 4 on mains power, base against the arm model, to settle whether the
-    arm model changes anything while the offsets are zero.
-11. Run the benchmark with hidden joint errors after `calibrate_scene`, base against the arm model.
-12. Before the next real motion: recalibrate (or delete `~/.rua/calib/elrobot/robot.json`), since
-    the solved offsets now move the arm.
-13. The SO-101's shoulder rests 4 degrees below its calibrated range (step 854 to 867 against 911).
-    Either the range was measured short or the servo horn has shifted: check before trusting its
-    zero. `calibrate_scene` would absorb a shifted zero.
-14. A harness call made while MoveIt is down breaks the kernel's connection to the server
-    (`BrokenPipeError` on every later call); `rua reset` restores it. The kernel should reconnect.
-15. `scripts/record_view.sh` needs a Rerun window. The camera clips of 5 December were made by hand
-    with ffmpeg, and 15 minutes came to 1.4 GB.
+1. **The D435 is not placed** after the operator's last move: tilt it to see the board (8 or more
+   markers per look), place it at 1280 x 720 with the D435f stopped, then back to 640 x 480. Until then
+   the orange's and the black's perception is wrong.
+2. **The SO-101 to black transfer:** the cube was set down at `handover`'s spot; the black's pick was
+   not done. The model's box for a cube registered by hand does not follow the real cube.
+3. **Perception:** shadows measured as grey boxes; `forget_object` blocks every colour in its circle
+   (make it colour-specific); a cube within 8 cm of the jaws is not added; side views measure parts of
+   the arms as boxes 4 to 10 cm tall (widen the arm outline or drop tall blobs next to an arm).
+4. **Grasps** keep the object's size from before the approach (the arm's own gripper hides it after).
+   `pick_verified` should check 'held' by depth.
+5. **Layout:** the orange and the SO-101 share 1 to 3 cm of table, the black and the SO-101 about 3 cm.
+   The SO-101 10 to 15 cm closer to the board would give room for reliable transfers (then
+   `calibrate_scene` on the SO-101 and `scripts/cell_bases.py`).
+6. **The black's base** came out 12.5 mm below the table and 1.8 degrees tilted: check with a ruler,
+   recalibrate if real (its first link is allowed to touch the table meanwhile).
+7. **Reach maps** take minutes (one IK call per grid point); keep them per layout. Draw them in the
+   viewer (with the transfer spots).
+8. The UGREEN and both RealSenses share USB 2: put one RealSense on a USB 3 port.
+9. **Final review of `cell-stage2`** (the plan asked for one fresh reviewer over the whole branch): not
+   done before the merge, at the operator's request to stop and merge.
+10. A harness call made while MoveIt is down breaks the kernel's connection (`rua reset` restores it).
+11. The black's D435f jaws were not judged (at the picture's edge); the wrist cameras are not used in the
+    cell.

@@ -34,6 +34,7 @@ class Arm:
         self.joints, self.links, self.limits, self.vel_limits, self.frame = kin.joints, kin.links, kin.limits, kin.vel_limits, kin.frame
         self.seeds = [dict(zip(self.joints, s)) for s in seeds]
         self.offsets = np.zeros(len(self.joints))  # rad, added to the encoders' angles: where the joints really are
+        self.margin = 0.0  # rad: reach() keeps this far inside every joint limit (a servo may stall short of the end of its range)
 
     def true(self, q, offsets=None) -> dict:
         """Where the joints really are for encoder angles q (a dict by joint name, or a sequence in arm order)."""
@@ -62,7 +63,7 @@ class Arm:
             q = self.true(q, -self.offsets)  # the solver answers in true angles: back to what the encoders will read there
             if max_jump is not None and max(abs(q[j] - seed[j]) for j in self.joints) > max_jump:
                 continue
-            if any(not self.limits[j][0] <= q[j] <= self.limits[j][1] for j in self.joints):  # the limits hold for the encoders' angles
+            if any(not self.limits[j][0] + self.margin <= q[j] <= self.limits[j][1] - self.margin for j in self.joints):  # the limits hold for the encoders' angles
                 continue
             return q
         return None
@@ -121,9 +122,13 @@ class ToyArm:
     frame = "base"
     FLIP = geom.rpy(np.pi, 0, 0)
 
+    def __init__(self, base=None):
+        """`base`: where the arm stands in the frame its poses are given in (an arm of a cell); None: at the origin."""
+        self.base = np.eye(4) if base is None else np.asarray(base, float)
+
     def fk(self, q: dict, links=None):
         y, s, e, r = (q[j] for j in self.joints)
-        upper = geom.make_T(geom.rpy(0, 0, y), [0, 0, 0.10]) @ geom.make_T(geom.rpy(0, s, 0))
+        upper = self.base @ geom.make_T(geom.rpy(0, 0, y), [0, 0, 0.10]) @ geom.make_T(geom.rpy(0, s, 0))
         fore = upper @ geom.make_T(None, [0.15, 0, 0]) @ geom.make_T(geom.rpy(0, e, 0))
         F = {"upper": upper, "fore": fore, "tool": fore @ geom.make_T(None, [0.12, 0, 0]) @ geom.make_T(self.FLIP @ geom.rpy(0, 0, r))}
         return F["tool"] if links is None else {l: F[l] for l in links}

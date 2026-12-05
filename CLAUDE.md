@@ -23,11 +23,8 @@ as part of the work, not afterwards.
 - **Pictures in everything.** Save them to `docs/images/` as JPEG, at most 1280 wide: `ep.annotate`
   pictures, Rerun screenshots (`scripts/rerun_mcp.py call viewer_save_screenshot ...`), camera
   frames, photos of the setup. Photos with people in them are fine: the user says which to take out.
-- **Record the Rerun window.** Before a real-arm run, a benchmark or a demo, run
-  `scripts/record_view.sh start <label>` and `stop` afterwards (it records the monitor the window is
-  on into `recordings/`, which is not in git). If it says the window is not showing, ask the user to
-  bring it up or to start their own screen recording, and do not carry on silently without one.
-  Name the clip in the timeline entry.
+- **No screen recordings.** Do not start `scripts/record_view.sh` or any other screen recording (the operator's
+  decision, 5 Dec 2026). Pictures (`annotate`, Rerun screenshots) are the record.
 
 ## With the real arm powered
 

@@ -20,12 +20,17 @@ log = logging.getLogger("rua.station")
 QUIET_S = 3.0   # no state for this long: connect again
 
 
-def decode(entry: bytes) -> dict:
-    """One `st3215/inference` entry -> {bus serial: {servo id: register dump}}. A servo without a dump is left out."""
+def decode(entry: bytes, lags=None) -> dict:
+    """One `st3215/inference` entry -> {bus serial: {servo id: register dump}}. A servo without a dump is left out.
+    `lags`, a dict, is filled with {(bus serial, servo id): how much older that servo's reading is than the bus's newest (s)}."""
     out = {}
     for b in st3215.InferenceStateReader(memoryview(entry)).get_buses() or []:
         if b.get_bus() is not None:
-            out[b.get_bus().get_serial_number()] = {m.get_id(): bytes(m.get_state()) for m in b.get_motors() or [] if len(m.get_state() or b"")}
+            serial, motors = b.get_bus().get_serial_number(), [m for m in b.get_motors() or [] if len(m.get_state() or b"")]
+            out[serial] = {m.get_id(): bytes(m.get_state()) for m in motors}
+            if lags is not None and motors:
+                newest = max([b.get_monotonic_stamp_ns()] + [m.get_monotonic_stamp_ns() for m in motors])
+                lags.update({(serial, m.get_id()): max(0.0, (newest - m.get_monotonic_stamp_ns()) / 1e9) for m in motors})
     return out
 
 
@@ -33,6 +38,7 @@ class StationLink:
     def __init__(self, host="127.0.0.1:8888"):
         self.host = host
         self._state, self._client, self._loop, self._stop = ({}, 0.0), None, None, False
+        self._lags = {}   # (bus serial, servo id) -> how much older its newest reading is than its bus's (s)
 
     def start(self):
         threading.Thread(target=lambda: asyncio.run(self._run()), daemon=True, name="station-link").start()
@@ -43,6 +49,11 @@ class StationLink:
     def latest(self):
         """(state, the time.monotonic() it arrived at); ({}, 0.0) before the first."""
         return self._state
+
+    def lag(self, serial, ids):
+        """How much older the oldest of these servos' readings is than their bus's newest (s)."""
+        lags = self._lags
+        return max([lags.get((serial, i), 0.0) for i in ids], default=0.0)
 
     async def _run(self):
         self._loop = asyncio.get_running_loop()
@@ -57,7 +68,9 @@ class StationLink:
                         e = q.get_nowait()
                     if e is None:          # the stream ended
                         break
-                    self._state = (decode(bytes(e.Data)), time.monotonic())
+                    lags = {}
+                    state = decode(bytes(e.Data), lags)
+                    self._lags, self._state = lags, (state, time.monotonic())
             except Exception as err:       # Station not up, gone quiet, or the connection dropped: try again
                 log.warning("Station link: %r", err)
             finally:

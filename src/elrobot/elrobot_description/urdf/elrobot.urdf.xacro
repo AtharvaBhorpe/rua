@@ -14,6 +14,7 @@
     <origin xyz="0 0 0" rpy="0 0 -1.5707963"/>
   </joint>
   <xacro:include filename="$(find elrobot_description)/urdf/elrobot_arm.xacro"/>
+  <xacro:elrobot_arm/>
   <xacro:include filename="$(find elrobot_description)/urdf/elrobot.ros2_control.xacro"/>
   <xacro:elrobot_ros2_control hardware="$(arg hardware)" usb_port="$(arg usb_port)" joint_config_file="$(arg joint_config_file)" read_only="$(arg read_only)"/>
 </robot>

@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 
 GREEN, YELLOW, ORANGE, BLUE, RED, CYAN = (60, 200, 90), (240, 200, 40), (255, 140, 0), (70, 130, 255), (235, 60, 60), (0, 220, 220)
-CAMS = ("scene", "overhead", "wrist")
+CAMS = ("scene", "overhead", "wrist", "so101_scene")   # so101_scene: in the cell, the SO-101's own scene camera (the D435f)
 
 
 def jaws(T, opening: float) -> list:
@@ -52,12 +52,13 @@ def blueprint(rrb, robot: str):
         rrb.Horizontal(
             rrb.Vertical(
                 rrb.Spatial2DView(origin="/scene/rgb", name="scene camera, with the model drawn on it", contents=drawn + ["+ /trail/**", "+ /workspace/**"]),
-                rrb.Horizontal(rrb.Spatial2DView(origin="/wrist/rgb", name="wrist camera, with the model drawn on it", contents=drawn),
+                rrb.Horizontal(rrb.Spatial2DView(origin="/so101_scene/rgb", name="the SO-101's scene camera (D435f), with the model drawn on it", contents=drawn + ["+ /trail/**", "+ /workspace/**"])
+                               if robot == "cell" else rrb.Spatial2DView(origin="/wrist/rgb", name="wrist camera, with the model drawn on it", contents=drawn),
                                rrb.Spatial2DView(origin="/overhead/rgb", name="overhead camera, with the model drawn on it", contents=drawn + ["+ /trail/**", "+ /workspace/**"])),
             ),
             rrb.Vertical(
                 rrb.Spatial3DView(origin="/", name="the scene model", contents=["+ /**", "- /map/**"] + [f"- /{c}/rgb/**" for c in CAMS] + hide),
-                rrb.Horizontal(rrb.Spatial2DView(origin="/map", name="obstacle map (from above, mm; robot at the bottom, facing up)"),
+                rrb.Horizontal(rrb.Spatial2DView(origin="/map", name="the cell from above (mm; cell x up, y left)" if robot == "cell" else "obstacle map (from above, mm; robot at the bottom, facing up)"),
                                rrb.Spatial3DView(origin="/", name="live depth points", contents=["+ /**", "- /plan/**", "- /map/**"] + [f"- /{c}/rgb/**" for c in CAMS] + hide[:1]),
                                rrb.TextDocumentView(origin="/model", name="objects in the model")),
             ),
@@ -71,7 +72,7 @@ def run(hz: float = 8.0, perceive: bool = True, memory: str = "2GB"):
     import rerun.blueprint as rrb
 
     from .perception.markers import detect
-    from .rpc import Remote
+    from .rpc import HarnessError, Remote
 
     cv2.setNumThreads(1)  # looking for tags twice a second needs no more
     rr.init("rua", recording_id="rua", spawn=False)  # one recording: a restart of this viewer or of the server carries on in the same window
@@ -87,7 +88,7 @@ def run(hz: float = 8.0, perceive: bool = True, memory: str = "2GB"):
             continue
         print(f"\nviewing {v['robot']}", flush=True)
         rr.set_time("time", timestamp=time.time())
-        for path in ("objects", "plan", "trail", "tags", "map", "board", "jaws_now", "workspace", *CAMS):  # afresh: what was drawn for the last server is not true of this one
+        for path in ("objects", "plan", "trail", "tags", "map", "board", "jaws_now", "workspace", "visible", "cell_jaws", "reach", "reach_overlap", *CAMS):  # afresh: what was drawn for the last server is not true of this one
             rr.log(path, rr.Clear(recursive=True))  # (not "/": that takes the twin's meshes off their links)
         with tempfile.NamedTemporaryFile("w", suffix=".urdf", delete=False) as f:
             f.write(v["urdf"])
@@ -107,14 +108,31 @@ def run(hz: float = 8.0, perceive: bool = True, memory: str = "2GB"):
             except (ConnectionError, EOFError, OSError):
                 print("the harness server has gone", flush=True)
                 break
+            except HarnessError as e:   # the server is up but could not answer (MoveIt restarting, a camera gone): try again, the window stays live
+                print(f"the server could not answer: {str(e).splitlines()[0][:200]}", flush=True)
+                time.sleep(1.0)
+                continue
             rr.set_time("time", timestamp=time.time())
             for j in tree.joints():
                 a = v["q"][j.mimic.joint] * j.mimic.multiplier + j.mimic.offset if j.mimic and j.mimic.joint in v["q"] else v["q"].get(j.name)
                 if a is not None:
                     rr.log("joints", j.compute_transform(a, clamp=True))
             b, z = v["box"], v["table_z"]
-            rr.log("workspace", rr.Boxes3D(centers=[[(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, z + 0.001]], half_sizes=[[(b[1] - b[0]) / 2, (b[3] - b[2]) / 2, 0.001]],
-                                           colors=[(120, 120, 120)], fill_mode="majorwireframe", radii=0.0006))
+            if v.get("arms"):  # the cell: each arm's box where it lies in the cell frame, and each arm's jaws
+                rr.log("workspace", rr.LineStrips3D([a["box"] for a in v["arms"]], colors=[(120, 120, 120)], radii=0.0008, labels=[a["name"] for a in v["arms"]]))
+                rr.log("cell_jaws", rr.LineStrips3D([s for a in v["arms"] for s in jaws(np.array(a["tcp"]), a["gripper"] * a["jaw_max"])], colors=[ORANGE], radii=0.0015))
+            else:
+                rr.log("workspace", rr.Boxes3D(centers=[[(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, z + 0.001]], half_sizes=[[(b[1] - b[0]) / 2, (b[3] - b[2]) / 2, 0.001]],
+                                               colors=[(120, 120, 120)], fill_mode="majorwireframe", radii=0.0006))
+            reach = v.get("reach") or {}   # each arm's reach on the table, a colour per arm; where they overlap, objects can be passed
+            cols = {"orange": (255, 140, 0), "black": (150, 150, 160), "so101": (240, 200, 40)}
+            if reach:
+                rr.log("reach", rr.Points3D([[x, y, z + 0.002] for m in reach.values() for x, y in m], radii=0.004,
+                                            colors=[cols.get(a, CYAN) for a, m in reach.items() for _ in m], labels=[f"{a} reaches" for a, m in reach.items() for _ in m], show_labels=False))
+                both = [[x, y, z + 0.004] for i, (a, ma) in enumerate(reach.items()) for b, mb in list(reach.items())[i + 1:] for x, y in ma if [x, y] in mb]
+                rr.log("reach_overlap", rr.Points3D(both, radii=0.008, colors=[(80, 255, 120)]) if both else rr.Clear(recursive=True))
+            areas = {k: a for k, a in (v.get("areas") or {}).items() if a}  # the border of the visible area: objects are found inside it, nowhere else
+            rr.log("visible", rr.LineStrips3D(list(areas.values()), colors=[(0, 200, 255)], radii=0.0015, labels=[f"seen by {k.split(chr(39))[0]}" for k in areas], show_labels=False) if areas else rr.Clear(recursive=True))   # hover a border for its camera
 
             # the scene model: green = from the camera, yellow = added by the agent, orange = in the jaws
             objs = v["objects"]
@@ -122,13 +140,21 @@ def run(hz: float = 8.0, perceive: bool = True, memory: str = "2GB"):
             rr.log("objects", rr.Boxes3D(centers=[o["obb"]["center"] for o in objs], half_sizes=[np.array(o["obb"]["size"]) / 2 for o in objs],
                                          rotation_axis_angles=[rr.RotationAxisAngle([0, 0, 1], radians=math.radians(o["obb"]["yaw_deg"])) for o in objs],
                                          colors=col, labels=[f"{o['id']} {o['obb']['size'][2] * 1000:.0f}mm" for o in objs], fill_mode="majorwireframe", radii=0.0012))
-            grid = [to_map([[x, b[2]], [x, b[3]]]) for x in np.arange(0, b[1] + 1e-6, 0.1)] + [to_map([[0, y], [b[1], y]]) for y in np.arange(-0.3, 0.31, 0.1)]
+            if v.get("arms"):  # the cell: the table from above in the cell frame (x up, y left), every arm's base, box and tool
+                grid = [to_map([[x, -0.6], [x, 0.6]]) for x in np.arange(-0.6, 0.61, 0.1)] + [to_map([[-0.6, y], [0.6, y]]) for y in np.arange(-0.6, 0.61, 0.1)]
+                rr.log("map/workspace", rr.LineStrips2D([to_map(np.array(a["box"])[:, :2]) for a in v["arms"]], colors=[(150, 150, 150)], radii=1.0))
+                rr.log("map/arms", rr.Points2D(to_map([a["base"] for a in v["arms"]] + [np.array(a["tcp"])[:2, 3] for a in v["arms"]]),
+                                               colors=[(200, 200, 200)] * len(v["arms"]) + [ORANGE] * len(v["arms"]), radii=[12] * len(v["arms"]) + [6] * len(v["arms"]),
+                                               labels=[a["name"] for a in v["arms"]] + ["tool"] * len(v["arms"])))
+            else:
+                grid = [to_map([[x, b[2]], [x, b[3]]]) for x in np.arange(0, b[1] + 1e-6, 0.1)] + [to_map([[0, y], [b[1], y]]) for y in np.arange(-0.3, 0.31, 0.1)]
+                rr.log("map/workspace", rr.LineStrips2D([to_map([[b[0], b[2]], [b[1], b[2]], [b[1], b[3]], [b[0], b[3]], [b[0], b[2]]])], colors=[(150, 150, 150)], radii=1.0))
             rr.log("map/grid", rr.LineStrips2D(grid, colors=[(70, 70, 70)], radii=0.6))
-            rr.log("map/workspace", rr.LineStrips2D([to_map([[b[0], b[2]], [b[1], b[2]], [b[1], b[3]], [b[0], b[3]], [b[0], b[2]]])], colors=[(150, 150, 150)], radii=1.0))
             rr.log("map/objects", rr.LineStrips2D([to_map(footprint(o)) for o in objs], colors=col, radii=2.0,
                                                   labels=[f"{o['id']} {o['label'].split(' ·')[0]} {o['obb']['size'][2] * 1000:.0f}mm" for o in objs]))
             tcp = np.array(v["tcp"])
-            rr.log("map/robot", rr.Points2D(to_map([[0, 0], tcp[:2, 3]]), colors=[(200, 200, 200), ORANGE], radii=[12, 6], labels=["base", "tool"]))
+            if not v.get("arms"):
+                rr.log("map/robot", rr.Points2D(to_map([[0, 0], tcp[:2, 3]]), colors=[(200, 200, 200), ORANGE], radii=[12, 6], labels=["base", "tool"]))
             rows = "\n".join(f"| {o['id']} | {o['label']} | {'held' if o['id'] == v['held'] else o['state']} | {'added by the agent' if o['source'] == 'agent' else 'camera'} | "
                              f"{o['obb']['center'][0]:.3f}, {o['obb']['center'][1]:.3f} | {o['note']} |" for o in objs)
             p = v["plan"]

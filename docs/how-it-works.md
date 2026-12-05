@@ -318,3 +318,106 @@ on OOM. Wrist-camera calibration remains a separate, moving `calibrate_wrist()` 
 
 ![Scene after rejecting depth ghosts](images/so101-perception-after.jpg)
 
+
+## 13. The cell: three arms as one robot
+
+**The problem.** Three arms share one table. Each alone knows nothing of the others: a plan for one
+can pass through another, an object put down by one is unknown to the next, and "where" means a
+different thing to each, because each measures from its own base.
+
+**The idea, from first principles.**
+
+- *One frame.* All three arms were calibrated against the same marker board taped to the table. The
+  board's centre, z up, is the cell frame. An arm's base in that frame is the inverse of where it
+  saw the board, so the three calibrations already say where the arms stand
+  (`scripts/cell_bases.py`).
+- *One robot model.* The three arms hang under the cell frame in one URDF, each with its own prefix.
+  MoveIt then checks every plan for one arm against the other two where they stand, with no extra
+  code: to MoveIt they are links of the same robot. A planning group per arm moves one arm; a group
+  per pair, and one for all, moves several in one plan, checked against each other in time.
+- *One harness per arm, in the cell frame.* Each arm keeps what is its own: its workspace box
+  (in its own frame: the check goes through its base pose), its cameras, its calibration, its plans,
+  what it holds. They share one scene model, so an object is the same object for every arm.
+- *Each arm sees through its own calibration.* An arm's camera pose, joint offsets and base pose
+  come from one solve and agree to a few millimetres. Two arms' calibrations of the same camera
+  disagree by 1 to 1.5 cm today. So an arm about to grasp looks through its own camera pose, and the
+  error between calibrations stays out of the grasp.
+- *Rules between arms.* A plan was checked against the other arms standing still, so it is refused
+  once one of them has moved, and one arm moves at a time (unless one plan moves several).
+
+**What the agent holds.** `cell.orange`, `cell.black`, `cell.so101`, each with every call an arm
+alone has, and `cell.who_reaches`, `cell.handover`, `cell.pass_object`, `cell.find`,
+`cell.plan_together`. Tasks differ, so the skills are examples in plain Python, and the primitives
+cover more than a pick from above: a grasp from the side, contact that is meant
+(`allow_contact`: a held bolt resting on the table), a turn of the wrist with regrasps (`twist`).
+
+**A fault this found.** A held object pressed 15 mm into the table was not refused. The harness
+asks MoveIt whether a state is valid with a robot state that was not marked as a change to the
+current one, and MoveIt then drops what is attached to the gripper before it checks. So the held
+object had never been part of the harness's own collision checks (the re-check before a motion runs,
+and the reach check), on one arm or three. One flag fixes it. The fix then showed a second fault: an
+object attached before a server restart stayed attached in MoveIt, unknown to the new server; a
+server now empties MoveIt's scene when it starts.
+
+**The layers, from the agent to the servos.**
+
+```mermaid
+flowchart TD
+    A["agent (Claude Code)<br/>rua py '&lt;python&gt;'"] --> K["kernel: <b>cell</b><br/>cell.orange · cell.black · cell.so101"]
+    K -->|"'orange.plan_pose', 'who_reaches', ..."| S["harness server (cell.py)<br/>one Harness per arm, one scene model,<br/>rules between arms"]
+    S --> M["move_group<br/>one robot model (src/rua_cell), root = the board"]
+    S --> C["cameras: D435, D435f, UGREEN<br/>each arm sees through its own calibration"]
+    M --> R["ros2_control<br/>3 hardware blocks, 6 trajectory controllers"]
+    R -->|"/arm/joint_commands_hw"| B["Station bridge<br/>stale readings withheld, a joint met before it moves"]
+    B -->|"/arm/joint_states_hw"| R
+    B --> ST["NormaCore Station"]
+    ST --> O["orange bus"] & BL["black bus"] & SO["SO-101 bus"]
+```
+
+**A transfer between two arms**, through the table (`cell.pass_object`, or by hand as on 5 Dec):
+
+```mermaid
+sequenceDiagram
+    participant Ag as agent
+    participant A as arm A (holds it)
+    participant Ce as cell
+    participant B as arm B
+    Ag->>Ce: handover(A, B)
+    Ce-->>Ag: the point deepest in both reach maps
+    Ag->>A: plan to above it, straight line down
+    A->>A: gripper open, detach
+    Ag->>A: line up, fold to rest (out of B's way and the cameras')
+    Ag->>B: reperceive (through B's own camera)
+    Ag->>B: grasps, move to hover, look on two cameras
+    Ag->>B: nudge if a few mm off, line down, close
+    B-->>Ag: stalled: something between the jaws
+    Ag->>B: attach, lift; check by depth that it moved
+```
+
+**When the bridge writes a command.** A joint is written only once a command meets it where it is;
+after that, each command must carry on from the one before. A gripper, once met, takes every command
+(closed on an object it never meets its command again, and must still open):
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unarmed: start (torque on, holding where it is)
+    Unarmed --> Armed: a command within 0.05 rad of the joint
+    Armed --> Armed: within 0.2 rad of the last command
+    Armed --> Unarmed: readings stale (any servo unread for 0.5 s), or a refused jump (arm joints)
+    Armed --> GripperArmed: the joint is a gripper
+    GripperArmed --> GripperArmed: every command
+    Unarmed --> [*]: a deliberate stop: torque off
+    Armed --> Frozen: the bridge ends by an error
+    Frozen --> [*]: torque stays on, servos hold their last goal
+```
+
+**Reach maps.** Where each arm's tool gets to on the table (a 2 cm grid at 3 cm height, straight down
+to 30 degrees, inside its workspace and joint margin) is worked out once. A transfer spot is the point
+deepest inside both arms' maps, so neither works at its limit. Measured on 5 Dec: the orange and the
+SO-101 share a strip only 1 to 3 cm wide (their bases are 76 cm apart, each reaches about 38 cm toward
+the other); the black and the SO-101 share about 3 cm once the black's box goes to 0.40 m.
+
+**Where the code is.** `src/rua_cell` (model, launch; its config is generated by
+`scripts/gen_cell_config.py`), `rua_agent/cell.py`, the per-arm parts of `harness.py`
+(`T_wb`, `_tool_quat`, `_others_moved`, `_motion`), `scene_model.py` (`ArmScene`), `sdk.py`
+(`Cell`, `pass_object`, `twist`). Tests: `test_cell_*.py`; the live ones need `pixi run cell-mock`.

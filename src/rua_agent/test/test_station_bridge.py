@@ -210,3 +210,63 @@ def test_start_refuses_a_joint_far_outside_its_range():
 def test_a_joint_resting_just_below_its_range_is_allowed():   # the SO-101's shoulder rests about 50 steps under its range
     b, fake = so101(); fake.set_step(BUS, 2, 911 - 50); b.start()
     assert [c for c in fake.calls if c[3] == 40 and c[4] == b"\x01"]
+
+
+def test_a_servo_not_read_for_a_while_makes_the_arm_stale():
+    """5 Dec, the cell: Station's messages kept coming, but some of the orange's servos had not been read for 10 s. The
+    bridge passed their old positions on as fresh, and the controller saw a joint that did not move. Each servo's own read
+    time counts, not the message's."""
+    b, fake = so101(); b.start(); fake.calls.clear()
+    fake.lags[BUS, 4] = 0.6                              # servo 4's newest reading is 0.6 s older than the rest
+    assert b.state("so101") is None
+    assert b.status()["arms"]["so101"] == {"fresh": False, "age_s": pytest.approx(0.6), "torque": True}
+    b.command("so101", ["shoulder_pan"], [0.0])
+    assert fake.calls == []
+    fake.lags[BUS, 4] = 0.05                             # read again: fresh, and the joints must be met again before a command is written
+    assert b.state("so101") is not None
+    b.command("so101", ["shoulder_pan"], [0.1])
+    assert fake.calls == []
+
+
+def test_a_short_register_dump_is_a_missing_reading_not_a_crash():
+    """5 Dec, 13:41: Station sent one servo's dump cut short, the bridge read past its end, died, and the stack switched
+    every arm's torque off: three arms dropped, one holding a cube."""
+    b, fake = so101(); b.start(); fake.calls.clear()
+    full = fake._dump
+    fake._dump = lambda s, i, t: full(s, i, t)[:40] if i == 3 else full(s, i, t)   # servo 3's dump ends before its position
+    assert b.state("so101") is None                      # stale for that moment: nothing moves on it
+    b.command("so101", ["shoulder_pan"], [0.0])
+    assert fake.calls == [] and b.status()["arms"]["so101"]["fresh"] is False
+    fake._dump = full                                    # the next full reading: fresh again
+    assert b.state("so101") is not None
+
+
+def test_an_unexpected_end_leaves_the_arms_holding():
+    """The operator's choice after the drop of 5 Dec: if the bridge ends by an error, the servos keep torque and hold their
+    last goal (the arms freeze); a deliberate stop, or a start that did not finish, switches torque off as before."""
+    from rua_agent.station_bridge import end
+    for started, deliberate, off in ((True, True, True), (False, False, True), (True, False, False)):
+        b, fake = so101(); b.start(); fake.calls.clear()
+        said = []
+        end(b, started, deliberate, said.append)
+        assert bool(fake.calls) == off, (started, deliberate)
+        assert off or "holding" in said[0]
+
+
+def test_a_gripper_closed_on_an_object_can_still_be_opened():
+    """5 Dec, the cell: the orange's gripper, closed on a cube, was disarmed by a moment of stale readings; a closed gripper
+    never meets its command (the cube stops it), so every 'open' was refused as a jump and the cube could not be let go.
+    A gripper armed once takes every command after; it keeps the meeting rule at start-up only."""
+    b, fake = so101(); b.start(); fake.calls.clear()
+    j = b.arms["so101"].joints["gripper"]
+    at = j.rad(fake.steps[BUS][6])
+    b.command("so101", ["gripper"], [at])                  # met where it is: armed
+    fake.set_age(0.6); assert b.state("so101") is None     # a stale moment disarms the arm
+    fake.set_age(0.0); fake.calls.clear()
+    b.command("so101", ["gripper", "shoulder_pan"], [at - 1.0, 0.5])
+    written = {i for c in fake.calls if c[0] == "sync" for i in c[3]}
+    assert 6 in written                                    # the gripper opens
+    assert 1 not in written                                # an arm joint still has to be met again
+    b2, fake2 = so101(); b2.start(); fake2.calls.clear()
+    b2.command("so101", ["gripper"], [0.0])                # never armed: the first command must meet it
+    assert not [c for c in fake2.calls if c[0] == "sync"]

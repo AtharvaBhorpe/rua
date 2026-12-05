@@ -1,0 +1,79 @@
+<?xml version="1.0"?>
+<!-- The cell: the orange and the black ElRobot and the SO-101 in one model. `world` is the cell frame: origin at the centre
+     of the board taped to the table, z up. Each arm hangs under it by `<arm>_root`, its own single-arm frame (x forward,
+     z up), at the pose its calibration found (bases_file; scripts/cell_bases.py writes it).
+     Hardware per arm: mock (not there: it stays in the scene at rest, as an obstacle) or station (the Station bridge). -->
+<robot name="cell" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="bases_file" default=""/>
+  <xacro:arg name="so101_joint_limits_file" default="$(find so_arm101_pgripper_description)/config/canonical_joint_limits.yaml"/>
+  <xacro:arg name="orange_hardware" default="mock"/>
+  <xacro:arg name="black_hardware" default="mock"/>
+  <xacro:arg name="so101_hardware" default="mock"/>
+  <xacro:arg name="read_only" default="false"/>
+  <xacro:property name="bases" value="${xacro.load_yaml('$(arg bases_file)')}"/>
+  <xacro:property name="so101_limits" value="${xacro.load_yaml('$(arg so101_joint_limits_file)')['joint_limits']}"/>
+  <xacro:property name="hardware" value="cell"/>   <!-- elrobot_joint reads it: only 'real' (the serial driver) adds a current interface -->
+
+  <!-- elrobot_arm.xacro brings the materials 'servo' and 'silver'; the SO-101's two others are defined here (a name twice is an error) -->
+  <xacro:include filename="$(find elrobot_description)/urdf/elrobot_arm.xacro"/>
+  <xacro:include filename="$(find elrobot_description)/urdf/elrobot.ros2_control.xacro"/>
+  <xacro:include filename="$(find so_arm101_pgripper_description)/urdf/so101_arm_macro.xacro"/>
+  <xacro:include filename="$(find so_arm101_pgripper_description)/urdf/pgripper_macro.xacro"/>
+  <material name="printed"><color rgba="1.0 0.82 0.12 1.0"/></material>
+  <material name="pgripper"><color rgba="0.7 0.7 0.7 1.0"/></material>
+
+  <link name="world"/>
+  <xacro:macro name="arm_root" params="arm base_rpy">
+    <link name="${arm}_root"/>
+    <joint name="world_to_${arm}" type="fixed">
+      <parent link="world"/>
+      <child link="${arm}_root"/>
+      <origin xyz="${' '.join(str(v) for v in bases[arm]['xyz'])}" rpy="${' '.join(str(v) for v in bases[arm]['rpy'])}"/>
+    </joint>
+    <joint name="${arm}_root_to_base" type="fixed">
+      <parent link="${arm}_root"/>
+      <child link="${arm}_base_link"/>
+      <origin xyz="0 0 0" rpy="${base_rpy}"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- the ElRobot's CAD reaches along its base's +y: turned -90 deg about z, as in elrobot.urdf.xacro -->
+  <xacro:macro name="elrobot_in_cell" params="arm hardware">
+    <xacro:arm_root arm="${arm}" base_rpy="0 0 -1.5707963"/>
+    <xacro:elrobot_arm prefix="${arm}_"/>
+    <xacro:elrobot_ros2_control prefix="${arm}_" hardware="${hardware}" usb_port="" joint_config_file="" read_only="$(arg read_only)"
+                                states_topic="/${arm}/joint_states_hw" commands_topic="/${arm}/joint_commands_hw"/>
+  </xacro:macro>
+  <xacro:elrobot_in_cell arm="orange" hardware="$(arg orange_hardware)"/>
+  <xacro:elrobot_in_cell arm="black" hardware="$(arg black_hardware)"/>
+
+  <xacro:arm_root arm="so101" base_rpy="0 0 0"/>
+  <xacro:so101_arm prefix="so101_" limits="${so101_limits}"/>
+  <xacro:pgripper prefix="so101_" parent="so101_gripper_link" limits="${so101_limits}"/>
+  <!-- its own block, as so101_station.urdf.xacro: the description's exports a `current` state the topic-based plugin does not have -->
+  <xacro:macro name="so101_joint" params="name">
+    <joint name="so101_${name}">
+      <xacro:unless value="$(arg read_only)"><command_interface name="position"/></xacro:unless>
+      <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+  <ros2_control name="so101_arm" type="system">
+    <hardware>
+      <xacro:if value="${'$(arg so101_hardware)' == 'mock'}">
+        <plugin>mock_components/GenericSystem</plugin>
+      </xacro:if>
+      <xacro:if value="${'$(arg so101_hardware)' == 'station'}">
+        <plugin>topic_based_ros2_control/TopicBasedSystem</plugin>
+        <param name="joint_states_topic">/so101/joint_states_hw</param>
+        <param name="joint_commands_topic">/so101/joint_commands_hw</param>
+      </xacro:if>
+    </hardware>
+    <xacro:so101_joint name="shoulder_pan"/>
+    <xacro:so101_joint name="shoulder_lift"/>
+    <xacro:so101_joint name="elbow_flex"/>
+    <xacro:so101_joint name="wrist_flex"/>
+    <xacro:so101_joint name="wrist_roll"/>
+    <xacro:so101_joint name="gripper"/>
+  </ros2_control>
+</robot>

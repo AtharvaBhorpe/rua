@@ -1,0 +1,10 @@
+# Written by scripts/cell_bases.py from each arm's calibration. Each arm's own frame in the cell frame: metres, radians.
+orange:
+  xyz: [-0.2179, -0.3717, 0.0025]
+  rpy: [-0.0031, -0.00364, 1.51359]
+black:
+  xyz: [0.1486, -0.3774, -0.0125]
+  rpy: [-0.02069, -0.02363, 1.47935]
+so101:
+  xyz: [-0.0001, 0.3895, 0.0062]
+  rpy: [-0.00692, -0.00217, -1.57258]

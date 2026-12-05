@@ -12,6 +12,7 @@ with the joint's present angle stopped the gripper, which lags its commands, a t
 import logging
 import math
 import time
+import traceback
 from collections import namedtuple
 
 from . import servo_map as sm
@@ -24,6 +25,9 @@ JUMP_RAD = 0.2   # and a later one only this close to the command before (the fa
 Arm = namedtuple("Arm", "serial joints read_only")   # joints: servo_map.load(...)
 
 
+DUMP_LEN = 0x47   # a whole register dump: Station once sent one cut short (5 Dec), and reading past its end killed the bridge
+
+
 def _word(dump, register):
     return dump[register] | dump[register + 1] << 8
 
@@ -33,11 +37,15 @@ class Bridge:
         self.link, self.arms, self.clock = link, arms, clock
         self._warned = -math.inf
         self._last = {}   # (arm, joint) -> the last command written; absent until a command has met the joint where it is
+        self._gripper_armed = set()   # (arm, joint) of grippers met once: they take every command after (a closed gripper never meets its command)
 
     def _read(self, arm):
-        """{servo id: register dump} of the arm's bus, and how old that reading is."""
+        """{servo id: register dump} of the arm's bus, and how old its oldest servo's reading is: Station sends a message
+        whether or not it has read every servo again (5 Dec: some of the orange's servos went 10 s unread)."""
         state, stamp = self.link.latest()
-        return state.get(self.arms[arm].serial, {}), self.clock() - stamp
+        a = self.arms[arm]
+        dumps = {i: d for i, d in state.get(a.serial, {}).items() if len(d) >= DUMP_LEN}   # a short dump is no reading
+        return dumps, self.clock() - stamp + self.link.lag(a.serial, [j.id for j in a.joints.values()])
 
     def start(self):
         """The driver's start-up writes on every servo; then, on an arm that may move, hold where it is and torque on."""
@@ -102,12 +110,15 @@ class Bridge:
             if n not in a.joints or math.isnan(p):
                 continue
             last = self._last.get((arm, n))
-            # written if it meets the joint where it is, or carries on from the command before (the joint may lag far behind that)
-            if abs(p - present[n]) > ARM_RAD and (last is None or abs(p - last) > JUMP_RAD):
+            # written if it meets the joint where it is, or carries on from the command before (the joint may lag far behind that);
+            # a gripper met once takes every command: held shut on an object it never meets its command again, and must still open
+            if (arm, n) not in self._gripper_armed and abs(p - present[n]) > ARM_RAD and (last is None or abs(p - last) > JUMP_RAD):
                 self._warn("%s %s: a command of %.2f rad, with the joint at %.2f and the last command %s. Not written.",
                            arm, n, p, present[n], "none" if last is None else f"{last:.2f}")
                 continue
             self._last[arm, n] = p
+            if n.endswith("gripper"):
+                self._gripper_armed.add((arm, n))
             goals[a.joints[n].id] = sm.goal(a.joints[n].tick(p))
         if goals:
             try:
@@ -142,6 +153,16 @@ class Bridge:
             log.warning(*msg)
 
 
+def end(bridge, started, deliberate, say):
+    """How the bridge leaves the arms. A deliberate stop, or a start that did not finish: torque off, as the driver does.
+    An end by an error: torque stays on and every servo holds its last goal (the arms freeze, with nothing driving them),
+    the operator's choice after all three arms dropped on 5 Dec."""
+    if deliberate or not started:
+        bridge.stop()
+    else:
+        say("the station bridge ended by an error: torque left on, every servo holding its last goal. Start the stack again.")
+
+
 def main():
     """The ROS node. It holds no rules: parameters and messages onto a Bridge."""
     import json
@@ -168,18 +189,34 @@ def main():
         arms[a] = Arm(param(f"{a}.serial", ""), sm.load(param(f"{a}.joint_file", ""), param(f"{a}.prefix", "")), param(f"{a}.read_only", False))
         states[a] = node.create_publisher(JointState, param(f"{a}.states_topic", "/robot_joint_states"), qos_profile_sensor_data)
         node.create_subscription(JointState, param(f"{a}.commands_topic", "/robot_joint_commands"),
-                                 lambda m, a=a: bridge.command(a, m.name, m.position), 1)
+                                 lambda m, a=a: guarded(a, bridge.command, a, m.name, m.position), 1)
     bridge = Bridge(link, arms)
+
+    def guarded(a, f, *args):
+        """A command that fails is not written, and the arm's joints must be met again: the bridge lives on (its end is torque off)."""
+        try:
+            f(*args)
+        except Exception:
+            node.get_logger().error(f"{a}: a command failed, not written:\n{traceback.format_exc(limit=3)}")
+            bridge._disarm(a)
+
     deadline = time.monotonic() + 15.0
     while link.latest()[1] == 0.0 and time.monotonic() < deadline:   # Station's first state
         time.sleep(0.1)
+    started = deliberate = False
     try:
         bridge.start()
+        started = True
         node.get_logger().info(f"station bridge: {', '.join(f'{a} on {arm.serial}' + (' (read only)' if arm.read_only else '') for a, arm in arms.items())}")
 
         def publish():
             for a, pub in states.items():
-                s = bridge.state(a)
+                try:
+                    s = bridge.state(a)
+                except Exception:   # one bad message from Station must not end the bridge: its end switches every arm's torque off
+                    node.get_logger().error(f"{a}: reading Station's state failed, withheld:\n{traceback.format_exc(limit=3)}")
+                    bridge._disarm(a)
+                    continue
                 if s is not None:
                     m = JointState(name=s[0], position=s[1], velocity=s[2])
                     m.header.stamp = node.get_clock().now().to_msg()
@@ -187,9 +224,15 @@ def main():
 
         status = node.create_publisher(String, "/station_bridge/status", 1)
         node.create_timer(0.02, publish)
-        node.create_timer(0.2, lambda: status.publish(String(data=json.dumps(bridge.status()))))
+        def report():
+            try:
+                status.publish(String(data=json.dumps(bridge.status())))
+            except Exception:   # no report is read as stale by the harness: nothing moves
+                node.get_logger().error(f"the status report failed:\n{traceback.format_exc(limit=3)}")
+
+        node.create_timer(0.2, report)
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
-        pass
+        deliberate = True
     finally:
-        bridge.stop()   # torque off, as the driver does when it is deactivated; also when start() fails partway
+        end(bridge, started, deliberate, node.get_logger().error)

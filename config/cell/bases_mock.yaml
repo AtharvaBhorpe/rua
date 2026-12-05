@@ -1,0 +1,6 @@
+# Where each arm's own frame (its single-arm model's root: x forward, z up, origin on the table) stands in the cell frame,
+# for the mock stack and the tests only. Rounded from the calibrations of 5 Dec 2026. The real cell reads bases.yaml,
+# which scripts/cell_bases.py writes from each arm's calibration.
+orange: {xyz: [-0.22, -0.37, 0.0], rpy: [0.0, 0.0, 1.5708]}
+black:  {xyz: [0.15, -0.37, 0.0],  rpy: [0.0, 0.0, 1.5708]}
+so101:  {xyz: [0.0, 0.39, 0.0],    rpy: [0.0, 0.0, -1.5708]}

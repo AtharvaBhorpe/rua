@@ -23,7 +23,7 @@ CALLS = {
     "define_object": "agent lock", "forget_object": "agent lock", "grasps": "agent lock",
     "rgb": "agent lock", "depth": "agent lock", "height_map": "agent lock", "camera": "agent free",
     "view": "agent lock", "annotate": "agent free",
-    "allow_touch": "agent lock", "attach": "agent lock", "detach": "agent lock", "ik": "agent lock",
+    "allow_touch": "agent lock", "allow_contact": "agent lock", "look_for": "agent lock", "attach": "agent lock", "detach": "agent lock", "ik": "agent lock",
     "plan_pose": "agent lock", "plan_joints": "agent lock", "plan_named": "agent lock", "plan_line": "agent lock",
     "plan_swivel": "agent lock", "preview": "agent free", "execute": "agent lock", "gripper": "agent lock", "stop": "agent free",
     "sim_setup": "agent lock", "sim_truth": "agent lock",
@@ -31,6 +31,11 @@ CALLS = {
     "relocalize_camera": "agent lock", "check_calibration": "agent lock",
     "view_state": "server idle",
 }
+
+
+# What the cell itself answers (cell.py). In a cell an arm's call carries its arm: "orange.plan_pose" is CALLS["plan_pose"] on the orange.
+CELL_CALLS = {"describe": "agent free", "objects": "agent free", "who_reaches": "agent lock", "handover": "agent lock", "reach_map": "agent lock", "stop": "agent free",
+              "plan_together": "agent lock", "execute": "agent lock", "view_state": "server idle"}
 
 
 class HarnessError(Exception):
@@ -54,6 +59,26 @@ def authkey() -> bytes:
     return f.read_text().strip().encode()
 
 
+def resolve(target, name):
+    """(the bound method, how it waits) for a call's name. `target`: one arm's Harness, or a Cell with `.arms`."""
+    arm, _, method = name.rpartition(".")
+    arms = getattr(target, "arms", None)
+    if arms is None:
+        table, obj = CALLS, target
+        if arm:
+            raise HarnessError(f"'{name}': this server drives one arm; its calls carry no arm name")
+    elif arm:
+        table, obj = CALLS, arms.get(arm)
+        if obj is None:
+            raise HarnessError(f"'{name}': no arm '{arm}'. Arms: {sorted(arms)}")
+    else:
+        table, obj = CELL_CALLS, target
+    if method not in table:
+        hint = f" (an arm's call needs its arm: {sorted(arms)[0]}.{method})" if arms is not None and not arm and method in CALLS else ""
+        raise HarnessError(f"'{name}' is not part of the API{hint}: {list(table)}")
+    return getattr(obj, method), table[method].split()[1]
+
+
 def serve(harness, address=SERVER_ADDR):
     """Serve the harness methods in CALLS. Motions are serialised by a lock; the "free" calls
     (`stop`, `observe`, ...) never wait for it, so the agent (or you) can always stop a running motion."""
@@ -67,23 +92,24 @@ def serve(harness, address=SERVER_ADDR):
                     name, args, kwargs = conn.recv()
                 except (EOFError, OSError):
                     return
-                if name not in CALLS:
-                    conn.send((False, f"HarnessError: '{name}' is not part of the API: {list(CALLS)}"))
+                try:
+                    call, wait = resolve(harness, name)
+                except HarnessError as e:
+                    conn.send((False, f"HarnessError: {e}"))
                     continue
-                wait = CALLS[name].split()[1]
                 try:
                     if wait == "idle":  # the viewer's poll never waits for a motion, and looks again only while nothing else runs
                         idle = lock.acquire(blocking=False)
                         try:
-                            val = getattr(harness, name)(*args, **{**kwargs, "perceive": bool(kwargs.get("perceive")) and idle})
+                            val = call(*args, **{**kwargs, "perceive": bool(kwargs.get("perceive")) and idle})
                         finally:
                             if idle:
                                 lock.release()
                     elif wait == "free":
-                        val = getattr(harness, name)(*args, **kwargs)
+                        val = call(*args, **kwargs)
                     else:
                         with lock:
-                            val = getattr(harness, name)(*args, **kwargs)
+                            val = call(*args, **kwargs)
                     conn.send((True, val))
                 except HarnessError as e:
                     conn.send((False, f"HarnessError: {e}"))

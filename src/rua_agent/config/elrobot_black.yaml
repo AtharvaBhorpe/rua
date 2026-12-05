@@ -3,10 +3,13 @@
 # Harness policy for the ElRobot (7 joints + pgripper). The server enforces these on every
 # motion; the agent cannot change them at run time.
 workspace:            # the tool point must stay inside this box, metres, world frame (x forward, z up, origin on the table)
-  x: [-0.05, 0.30]   # narrower than the orange's: stretched further, the black's shoulder fell 0.3 rad behind its trajectory (5 Dec)
+  x: [-0.05, 0.40]   # as the orange's, to reach the SO-101 (5 Dec, 14:40). It was 0.30 for calibration: stretched that far at speed 0.15, the shoulder fell 0.3 rad behind
   y: [-0.30, 0.30]
   z: [0.008, 0.28]
 table_z: 0.0
+# links that stand on the table and may touch it: the base, and the first link (it turns about the vertical: it never comes nearer
+# the table). A calibration that puts the base a centimetre into the table (the black's, 5 Dec) must not make every pose a collision.
+table_links: [base_link, ST3215_1_v1_1, Joint_01_1]
 max_speed: 0.5
 default_speed: 0.3
 plan_ttl_s: 120
@@ -26,6 +29,9 @@ named_poses:          # joint_1 .. joint_7, rad
   rest: [0, -1.571, 0, 1.571, 0, 0, 0]       # folded, as the arm sits at start-up
 ik_tol_m: 0.003       # how far a solved tool pose may be from the asked one along straight lines
 ik_tol_deg: 3.0
+# poses and grasps keep this far inside each joint's limits: the model's limits are 1.5 deg wider than the servos' ranges, and
+# the orange's joint 5 stalled 4.6 deg short of a goal at the end of its range (5 Dec). Named poses and joint goals are not held to it.
+joint_margin_deg: 5.0
 
 # The arm's outline for perception (to keep it out of the objects): link origins joined by tubes.
 capsule_links: [ST3215_1_v1_1, Joint_01_1, ST3215_2_v1_1, Joint_02_1, ST3215_3_v1_1, Joint_03_v1_1, ST3215_4_v1_1, Joint_04_v1_1,

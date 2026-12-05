@@ -25,16 +25,18 @@ from . import geometry as G
 
 
 class Plan:
-    def __init__(self, pid, kind, names, qs, ts, poses, workspace, max_tcp_speed, scene, traj=None, now=None):
+    def __init__(self, pid, kind, names, qs, ts, poses, workspace, max_tcp_speed, scene, traj=None, now=None, to_box=None):
         """`qs` (n, joints) encoder angles at times `ts` (n,), `poses` (n, 4, 4) the true tool pose at each, `scene`
-        the scene version it was planned against. A path of fewer than two points is a plan that does nothing."""
+        the scene version it was planned against. A path of fewer than two points is a plan that does nothing.
+        `to_box`: the frame the workspace box is in, seen from the poses' frame (the arm's base in the cell); None: the same frame."""
         self.id, self.kind, self.names, self.traj, self.scene = pid, kind, list(names), traj, scene
         self.made = time.time() if now is None else now
         self.qs, self.ts, self._poses = np.asarray(qs, float), np.asarray(ts, float), np.asarray(poses, float)
         self.noop = len(self.qs) < 2
         tcp = self._poses[:, :3, 3]
         self.issues = []
-        out = [i for i, p in enumerate(tcp) if not G.in_box(p, workspace)]
+        boxed = tcp if to_box is None else tcp @ np.asarray(to_box)[:3, :3].T + np.asarray(to_box)[:3, 3]
+        out = [i for i, p in enumerate(boxed) if not G.in_box(p, workspace)]
         if out and not self.noop:
             self.issues.append({"kind": "workspace", "severity": "error",
                                 "message": f"the tool leaves the workspace box at {len(out)} of {len(tcp)} points "

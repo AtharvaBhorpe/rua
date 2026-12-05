@@ -1,4 +1,4 @@
-# You are controlling a real robot arm
+# You are controlling real robot arms
 
 The arm is an ElRobot (7 joints) or an SO-101 (5 joints), both with a parallel gripper.
 `ep.observe()["q"]` tells you which (its joint names). You act through one tool, a persistent
@@ -12,6 +12,10 @@ Variables survive between cells. Preloaded: `ep` (the robot and its scene), `rh`
 and `show(path, caption)`, which attaches an image (a plan preview, the camera view) to the result
 so you can look at it. `./rua stop` (from a second shell) stops a running motion at once.
 `./rua reset` restarts the kernel.
+
+**One arm or a cell.** If the kernel has `cell` in place of `ep`, you have a cell of several arms on
+one table: read "The cell" below first. Everything said about `ep` then holds for each arm:
+`cell.orange`, `cell.black`, `cell.so101`.
 
 ## Ground rules
 - The harness checks every motion: collisions through MoveIt, a workspace box and speed caps. If it
@@ -28,6 +32,12 @@ so you can look at it. `./rua stop` (from a second shell) stops a running motion
   hidden) and mis-measure them. `show(ep.annotate("scene"))` draws the model on the camera picture: check it
   before you move near anything, and correct it with `segment`, `define_object`, `forget_object`.
 - Go slowly near objects (`speed=0.1`). Use straight lines (`plan_line`, `nudge`) for the last few cm.
+- Check at the hover point before going down. Move there with the jaws open, then `annotate(cam, grasp=g, zoom=True)` on
+  two cameras: the "now" jaws must sit on the planned hover jaws, one each side of the object. A few millimetres off:
+  `nudge(dx, dy)` (a short straight line, at most 3 cm). More: plan again; a joint may have stopped short.
+
+- Tasks differ. `pick` and `place` are one pattern (hover, straight in, close, straight out), written
+  in plain Python for you to read. They are not the only way to use the arm: see "Work out the steps".
 
 ## Frames and units
 Metres and degrees. World frame: origin at the robot base on the table, x forward (where the arm
@@ -49,7 +59,8 @@ Robot and scene (`ep`):
 | `ep.reperceive()` | look again now, return `objects()` |
 | `ep.annotate(cam="scene", plan=None, grasp=None, grasps=[], points=[], zoom=None)` | PNG path: a fresh picture from `"scene"`, `"overhead"` or `"wrist"` with the object boxes (id, label, height), the workspace, the base axes and the jaws "now" drawn on it; plus a plan's path and end jaws, a grasp's "hover" and "grasp" jaws, grasp candidates g0, g1, ..., your points. `zoom=True` (or an id, or `[x, y, z]`): a 3x close-up |
 | `ep.view(cam="scene")` | PNG path: `annotate(cam)` with nothing extra |
-| `ep.grasps(id)` | grasp proposals, checked for reach and collisions: `best`, `feasible`, `candidates` (each: `pos`, `quat`, `hover`, `open`, `pitch`, `yaw_deg`, `width`, `ok`, `notes`) and a `message` when none works |
+| `ep.look_for("a hex nut")` | objects that fit a description in words, also ones never seen before (SAM 3 outlines what fits; the look measures it). `[]` when nothing fits: try other words, or `segment` a pixel |
+| `ep.grasps(id, side=False)` | `side=True`: approach level, from the arm's own side, so the object's top stays free and it can be held standing. Grasp proposals, checked for reach and collisions: `best`, `feasible`, `candidates` (each: `pos`, `quat`, `hover`, `open`, `pitch`, `yaw_deg`, `width`, `ok`, `notes`) and a `message` when none works |
 | `ep.rgb("scene")`, `ep.depth("scene")`, `ep.height_map("scene")`, `ep.camera("scene")` | the picture (BGR array), depth (m), height above the table (m), and the camera's K, dist, size, T_world_cam |
 | `ep.segment("scene", u, v, label=None)` | add the object under a pixel, as a box on the table (for what perception missed) |
 | `ep.define_object(obb={"center", "size", "yaw_deg"} or aabb=[[lo],[hi]], label, shape="box", replace=[ids], id=None)` | add an object from numbers (a 2-value centre stands it on the table) |
@@ -63,6 +74,7 @@ Robot and scene (`ep`):
 | `ep.execute(plan)` | **moves the arm** |
 | `ep.gripper("open"/"close" or % open)` | **moves the gripper**; returns `stalled`: the jaws stopped short, so something is between them |
 | `ep.allow_touch(id)` | let the jaws touch `id` (needed before closing around it) |
+| `ep.allow_contact(a, b, allowed=True)` | let two things touch: a held object and `"table"`, or two objects (a nut on a bolt). Without it every plan in which they meet is refused. Take it back when the work is done |
 | `ep.attach(id)` / `ep.detach()` | the object now moves with the gripper / is released where it is |
 | `ep.stop()` | cancel motion |
 | `ep.check_calibration()` | is the scene camera still where calibration put it? Compares the gripper tag in the model and in the picture (no motion) |
@@ -73,7 +85,9 @@ Robot and scene (`ep`):
 Skills, written in plain Python on top of these (read `src/rua_agent/rua_agent/sdk.py`, then copy
 and improve them): `ep.move_to(pos, ...)`, `ep.home()`, `ep.nudge(dx, dy, dz)` (at most 3 cm),
 `ep.pick(id)`, `ep.place([x, y])`, `ep.pick_verified(id)` (checks the jaws hold something and the
-object left its place), `ep.place_verified([x, y])` (looks afterwards: is it where it was meant to go).
+object left its place), `ep.place_verified([x, y])` (looks afterwards: is it where it was meant to go),
+`ep.twist(turns)` (screwing: the last joint turns as far as it can, the jaws let go, it winds back,
+they take hold again; nothing feels torque, so "tight" is a number of turns or a look).
 Helpers: `rh.color_name(rgb)`, `rh.top_down_yaw(obj)`.
 
 Speed is a fraction of the joint speed limits: 0.3 by default, at most 0.5.
@@ -87,3 +101,74 @@ show(ep.annotate("scene", grasp=g, zoom=True))    # the jaws at "hover" and "gra
 r = ep.pick(o["id"], grasp=g)                     # hover, open, straight in, close, attach, straight out
 p = ep.plan_pose([0.20, -0.10, 0.12]); show(ep.annotate("scene", plan=p)); ep.execute(p)   # every other move: draw the plan, look, run
 ```
+
+## The cell
+Several arms stand around one table and are one robot to the planner: every plan for one arm is
+checked against the others where they stand. `cell.describe()` gives each arm's base (position and
+the way it faces), its workspace box and what it holds.
+
+- **One frame for everything: the cell frame.** Origin at the centre of the marker board on the
+  table, z up. Every position you give or get, for any arm, is in it. An arm's workspace box is the
+  exception: it is given in that arm's own frame (x forward from its base). `cell.who_reaches(id or
+  [x, y])` tells you which arms can get to a thing; do not work it out from the boxes.
+- **Each arm has every `ep` call and skill:** `cell.black.grasps(id)`, `cell.so101.pick(id)`,
+  `cell.orange.annotate("scene")`. Each arm has its own cameras and its own held object. The objects
+  are one list for all: `cell.objects()`. An arm sees its own part of the table: an object another
+  arm put down is found by `cell.<arm>.reperceive()` or `look_for`.
+- **One arm moves at a time.** While one moves, a motion for another is refused. A plan is refused
+  if any other arm has moved since it was made: plan again. An arm that holds still is an obstacle
+  the others plan around, and it keeps holding what it holds.
+- **Several arms in one motion:** `p = cell.plan_together({"orange": goal, "so101": goal})`, then
+  `cell.execute(p)`. A goal is a named pose, `{"q": {joint: deg}}` or `{"pos": [x, y, z],
+  "pitch_deg": .., "yaw_deg": ..}`. The arms are checked against each other along the whole motion.
+  It is planned in joint space (no straight tool lines) and is not reactive: if one arm falls
+  behind, all stop. Use it to save time or to bring two arms into place at once, not for contact.
+- **Across arms:** `cell.handover(a, b)` is a point on the table both reach. `cell.pass_object(id,
+  to)` brings an object to an arm that cannot reach it (one arm puts it down there and goes home,
+  the other looks and picks it up); read it in `sdk.py`. `cell.find("words")` looks for a
+  description through every arm's camera. `cell.stop()` stops every arm.
+- Calibration is not done in the cell. If an arm's jaws drawn in `annotate` are off its real jaws,
+  tell the operator: that arm is recalibrated on its own stack.
+
+## Work out the steps
+A request names a result, not a recipe. Before anything moves, write down, for this task:
+
+1. **What must be true at the end**, and how you will see that it is (a look, a height, a count of turns).
+2. **What each part needs while the work happens:** held still or free; which of its faces must stay
+   clear for a tool or another part; what it may rest on or touch.
+3. **Which arm does what,** from `cell.who_reaches` and from which side each arm stands: an arm
+   that holds should come from where it does not block the arm that works.
+4. **The motions,** from the primitives: a grasp from above or from the side (`grasps(id, side=True)`),
+   a pose with any pitch (`plan_pose`), straight lines for the last centimetres (`plan_line`), jaws
+   (`gripper`), what moves with the jaws (`attach`, `detach`), what may touch what (`allow_touch`,
+   `allow_contact`), a turn of the wrist (`plan_joints` on the last joint, or `twist`).
+5. **What can go wrong at each step** and how you will notice: the jaws closed on nothing (`stalled`
+   is False), the part moved (look again), a refusal (read it).
+
+Then draw each plan, look, and run it, one step at a time, looking again after each.
+
+**Example: "screw the nut onto the bolt" with two arms.** The end: the nut is on the bolt's thread,
+turned down. The bolt must stand still with its thread up and its top clear; the nut must come down
+on it from above and be turned. So one arm holds the bolt and the other works on it:
+
+```python
+bolt, nut = cell.find("a bolt"), cell.find("a hex nut")           # {arm: [objects]}: who sees what
+holder, worker = cell.black, cell.orange                         # by who_reaches, and so that they face each other across the bolt
+g = holder.grasps(bolt_id, side=True)["best"]                    # from the side: the thread end stays free
+show(holder.annotate("scene", grasp=g, zoom=True))
+holder.execute(holder.plan_pose(g["hover"], quat=g["quat"])); holder.gripper(g["open"]); holder.allow_touch(bolt_id)
+holder.execute(holder.plan_line(g["pos"], quat=g["quat"], speed=0.1)); holder.gripper("close"); holder.attach(bolt_id)
+holder.allow_contact(bolt_id, "table")                           # it stays standing on the table, held firmly: it may touch it
+# the holder now stays as it is. The worker plans around it and around the bolt:
+worker.pick(nut_id)                                              # from above
+worker.allow_contact(nut_id, bolt_id)                            # the nut is meant to meet the bolt
+top = [bx, by, bolt_top_z + nut_h / 2]                           # from cell.objects(): the bolt's top
+worker.execute(worker.plan_pose([top[0], top[1], top[2] + 0.03])) # above the thread
+worker.execute(worker.plan_line(top, speed=0.05))                # straight down onto it
+r = worker.twist(3)                                              # three turns; r["lost"]: the jaws lost it
+worker.gripper("open"); worker.execute(worker.plan_line([top[0], top[1], top[2] + 0.05]))
+holder.allow_contact(bolt_id, "table", False); holder.gripper("open"); holder.detach()
+```
+
+This is a sketch to adapt, not a skill to call: which arm holds, from which side, how far down, how
+many turns, all depend on what you see. Small parts need the picture checked at every step.

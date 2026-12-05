@@ -38,6 +38,11 @@ ep = rh.Episode()
 G = {"rh": rh, "ep": ep, "np": np, "show": show, "__name__": "__main__"}
 try:
     ep.connect(retries=int(os.environ.get("RUA_CONNECT_RETRIES", "60")))
+    try:   # a cell's server (rua serve --cell): `cell`, with cell.orange, cell.black, cell.so101 in place of the one `ep`
+        G["cell"] = rh.Cell(ep._r, list(ep._r.call("describe")))
+        del G["ep"]
+    except rh.HarnessError:
+        pass   # one arm: `ep`
 except Exception as e:
     print(f"could not reach the harness server yet: {e}", file=sys.stderr)
 signal.signal(signal.SIGINT, signal.default_int_handler)

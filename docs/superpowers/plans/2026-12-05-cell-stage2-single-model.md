@@ -261,7 +261,22 @@ the pair groups and `cell` as unions of arm groups, `end_effector` per arm, and 
 - Rewrite: `agent/CLAUDE.md` for the cell (the arms and where they stand, one arm vs together, the interlock and its messages, `pass_object` and `find` as examples to read and copy)
 - Test: `test_cell_rules.py` (`test_visible_border_from_camera_pose`: a camera 0.7 m above the board looking down with a 60-degree field gives a quadrilateral on the table, centred under it), `test_cell_mock.py` (`test_pass_object_in_sim`: `--world sim` with one box in orange's reach; `pass_object` leaves it in black's reach)
 
-- [ ] **Step 1:** write both tests. Run: FAIL.
+**Added 5 December, from the user:** tasks vary, so hover, descend, grasp, ascend is one pattern among many. The
+example given: two ElRobots screw a nut onto a bolt. One holds the bolt upside down, grasped firmly from the side,
+its head resting on the table; the other picks the nut, sets it on the bolt and screws it. So `pick`, `place` and
+`pass_object` are examples the agent reads, and it composes the primitives itself. What the primitives lack for
+this, each with a test:
+- `grasps(ref, side=True)`: proposals with a level approach (pitch 0 and 20) as well as from above
+  (`test_side_grasps_approach_level`, ToyArm).
+- `allow_contact(a, b, allowed=True)`: lets a held object rest on the table or on another object (a held object
+  touching the table is a collision today) (`test_a_held_object_may_rest_on_the_table_when_allowed`, mock stack).
+- `sdk.twist(arm, turns, direction)`: the screwing loop on the last joint: turn as far as its limits allow, open,
+  turn back, close, until the turns are done; refused when the jaws are empty of the object
+  (`test_twist_adds_up_to_the_turns_asked`, ToyArm with a fake gripper).
+- `agent/CLAUDE.md`: a section "work out the steps", with the nut and bolt as the worked example: which arm
+  holds, from which side, what must stay clear, what may touch what.
+
+- [ ] **Step 1:** write the tests. Run: FAIL.
 - [ ] **Step 2:** implement. Run the whole offline suite and the cell mock suite: PASS.
 - [ ] **Step 3:** benchmark: `python scripts/bench.py --note "cell stage 2"` on the single-arm
   practice world. No worse than the last entry in `docs/benchmarks/results.jsonl`.

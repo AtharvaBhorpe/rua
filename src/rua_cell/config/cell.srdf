@@ -1,0 +1,384 @@
+<?xml version="1.0"?>
+<!-- Written by scripts/gen_cell_config.py from the single-arm files. Do not edit: change those and run it again. -->
+<robot name="cell">
+  <group name="orange">
+    <chain base_link="orange_base_link" tip_link="orange_gripper_frame_link" />
+  </group>
+  <group name="orange_gripper">
+    <joint name="orange_gripper" />
+  </group>
+  <group_state name="open" group="orange_gripper">
+    <joint name="orange_gripper" value="2.2028" />
+  </group_state>
+  <group_state name="close" group="orange_gripper">
+    <joint name="orange_gripper" value="0" />
+  </group_state>
+  <end_effector name="orange_pgripper" parent_link="orange_gripper_frame_link" group="orange_gripper" parent_group="orange" />
+  <passive_joint name="orange_gripper_jaw_1" />
+  <passive_joint name="orange_gripper_jaw_2" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_Gripper_Gear_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_Gripper_Jaw_01_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_Gripper_Jaw_02_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_Joint_03_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_Joint_04_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_Joint_05_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_Joint_06_v1_1" reason="Always" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_ST3215_7_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_ST3215_8_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Base_v1_1" link2="orange_camera_mount_link" reason="Adjacent" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_Gripper_Jaw_01_v1_1" reason="Always" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_Gripper_Jaw_02_v1_1" reason="Always" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_Joint_02_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_Joint_03_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_Joint_04_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_Joint_05_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_Joint_06_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_ST3215_8_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Gear_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_Gripper_Jaw_02_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_Joint_02_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_Joint_03_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_Joint_04_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_Joint_05_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_Joint_06_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_01_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_Joint_02_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_Joint_03_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_Joint_04_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_Joint_05_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_Joint_06_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_Gripper_Jaw_02_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_Joint_01_1" link2="orange_Joint_02_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_01_1" link2="orange_Joint_03_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_01_1" link2="orange_ST3215_1_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_01_1" link2="orange_ST3215_2_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_01_1" link2="orange_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_01_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_01_1" link2="orange_base_link" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_02_1" link2="orange_Joint_03_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_02_1" link2="orange_ST3215_1_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_02_1" link2="orange_ST3215_2_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_02_1" link2="orange_ST3215_3_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_02_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_02_1" link2="orange_base_link" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_Joint_04_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_Joint_05_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_Joint_06_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_ST3215_1_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_ST3215_2_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_ST3215_3_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_ST3215_4_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_base_link" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_Joint_03_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_Joint_04_v1_1" link2="orange_Joint_05_v1_1" reason="Always" />
+  <disable_collisions link1="orange_Joint_04_v1_1" link2="orange_Joint_06_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_04_v1_1" link2="orange_ST3215_4_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_04_v1_1" link2="orange_ST3215_5_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_04_v1_1" link2="orange_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_04_v1_1" link2="orange_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_04_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_04_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_Joint_04_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_Joint_05_v1_1" link2="orange_Joint_06_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_05_v1_1" link2="orange_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_05_v1_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_05_v1_1" link2="orange_ST3215_5_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_05_v1_1" link2="orange_ST3215_6_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_05_v1_1" link2="orange_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_05_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_05_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_Joint_05_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_Joint_06_v1_1" link2="orange_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_06_v1_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_06_v1_1" link2="orange_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_06_v1_1" link2="orange_ST3215_6_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_06_v1_1" link2="orange_ST3215_7_v1_1" reason="Adjacent" />
+  <disable_collisions link1="orange_Joint_06_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_Joint_06_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_Joint_06_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_1_v1_1" link2="orange_ST3215_2_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_1_v1_1" link2="orange_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_1_v1_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_1_v1_1" link2="orange_base_link" reason="Adjacent" />
+  <disable_collisions link1="orange_ST3215_2_v1_1" link2="orange_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_2_v1_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_2_v1_1" link2="orange_base_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_3_v1_1" link2="orange_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_3_v1_1" link2="orange_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_3_v1_1" link2="orange_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_3_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_3_v1_1" link2="orange_base_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_4_v1_1" link2="orange_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_4_v1_1" link2="orange_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_4_v1_1" link2="orange_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_4_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_4_v1_1" link2="orange_base_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_4_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_4_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_5_v1_1" link2="orange_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_5_v1_1" link2="orange_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_5_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_5_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_5_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_6_v1_1" link2="orange_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_6_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_6_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_6_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_7_v1_1" link2="orange_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="orange_ST3215_7_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_7_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_8_v1_1" link2="orange_camera_link" reason="Never" />
+  <disable_collisions link1="orange_ST3215_8_v1_1" link2="orange_camera_mount_link" reason="Never" />
+  <disable_collisions link1="orange_camera_link" link2="orange_camera_mount_link" reason="Adjacent" />
+  <group name="black">
+    <chain base_link="black_base_link" tip_link="black_gripper_frame_link" />
+  </group>
+  <group name="black_gripper">
+    <joint name="black_gripper" />
+  </group>
+  <group_state name="open" group="black_gripper">
+    <joint name="black_gripper" value="2.2028" />
+  </group_state>
+  <group_state name="close" group="black_gripper">
+    <joint name="black_gripper" value="0" />
+  </group_state>
+  <end_effector name="black_pgripper" parent_link="black_gripper_frame_link" group="black_gripper" parent_group="black" />
+  <passive_joint name="black_gripper_jaw_1" />
+  <passive_joint name="black_gripper_jaw_2" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_Gripper_Gear_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_Gripper_Jaw_01_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_Gripper_Jaw_02_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_Joint_03_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_Joint_04_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_Joint_05_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_Joint_06_v1_1" reason="Always" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_ST3215_7_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_ST3215_8_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_Gripper_Base_v1_1" link2="black_camera_mount_link" reason="Adjacent" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_Gripper_Jaw_01_v1_1" reason="Always" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_Gripper_Jaw_02_v1_1" reason="Always" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_Joint_02_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_Joint_03_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_Joint_04_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_Joint_05_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_Joint_06_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_ST3215_8_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_Gripper_Gear_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_Gripper_Jaw_02_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_Joint_02_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_Joint_03_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_Joint_04_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_Joint_05_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_Joint_06_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_01_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_Joint_02_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_Joint_03_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_Joint_04_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_Joint_05_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_Joint_06_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_Gripper_Jaw_02_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_Joint_01_1" link2="black_Joint_02_1" reason="Never" />
+  <disable_collisions link1="black_Joint_01_1" link2="black_Joint_03_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_01_1" link2="black_ST3215_1_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_01_1" link2="black_ST3215_2_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_01_1" link2="black_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_01_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_01_1" link2="black_base_link" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_02_1" link2="black_Joint_03_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_02_1" link2="black_ST3215_1_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_02_1" link2="black_ST3215_2_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_02_1" link2="black_ST3215_3_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_02_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_02_1" link2="black_base_link" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_Joint_04_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_Joint_05_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_Joint_06_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_ST3215_1_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_ST3215_2_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_ST3215_3_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_ST3215_4_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_base_link" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_Joint_03_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_Joint_04_v1_1" link2="black_Joint_05_v1_1" reason="Always" />
+  <disable_collisions link1="black_Joint_04_v1_1" link2="black_Joint_06_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_04_v1_1" link2="black_ST3215_4_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_04_v1_1" link2="black_ST3215_5_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_04_v1_1" link2="black_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_04_v1_1" link2="black_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_04_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_04_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_Joint_04_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_Joint_05_v1_1" link2="black_Joint_06_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_05_v1_1" link2="black_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_05_v1_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_05_v1_1" link2="black_ST3215_5_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_05_v1_1" link2="black_ST3215_6_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_05_v1_1" link2="black_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_05_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_05_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_Joint_05_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_Joint_06_v1_1" link2="black_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_06_v1_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_06_v1_1" link2="black_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_06_v1_1" link2="black_ST3215_6_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_06_v1_1" link2="black_ST3215_7_v1_1" reason="Adjacent" />
+  <disable_collisions link1="black_Joint_06_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_Joint_06_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_Joint_06_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_1_v1_1" link2="black_ST3215_2_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_1_v1_1" link2="black_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_1_v1_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_1_v1_1" link2="black_base_link" reason="Adjacent" />
+  <disable_collisions link1="black_ST3215_2_v1_1" link2="black_ST3215_3_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_2_v1_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_2_v1_1" link2="black_base_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_3_v1_1" link2="black_ST3215_4_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_3_v1_1" link2="black_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_3_v1_1" link2="black_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_3_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_3_v1_1" link2="black_base_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_4_v1_1" link2="black_ST3215_5_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_4_v1_1" link2="black_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_4_v1_1" link2="black_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_4_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_4_v1_1" link2="black_base_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_4_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_4_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_5_v1_1" link2="black_ST3215_6_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_5_v1_1" link2="black_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_5_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_5_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_5_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_6_v1_1" link2="black_ST3215_7_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_6_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_6_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_6_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_7_v1_1" link2="black_ST3215_8_v1_1" reason="Never" />
+  <disable_collisions link1="black_ST3215_7_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_7_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_8_v1_1" link2="black_camera_link" reason="Never" />
+  <disable_collisions link1="black_ST3215_8_v1_1" link2="black_camera_mount_link" reason="Never" />
+  <disable_collisions link1="black_camera_link" link2="black_camera_mount_link" reason="Adjacent" />
+  <group name="so101">
+    <chain base_link="so101_base_link" tip_link="so101_gripper_frame_link" />
+  </group>
+  <group name="so101_gripper">
+    <joint name="so101_gripper" />
+  </group>
+  <group_state name="home" group="so101">
+    <joint name="so101_shoulder_pan" value="0" />
+    <joint name="so101_shoulder_lift" value="0" />
+    <joint name="so101_elbow_flex" value="0" />
+    <joint name="so101_wrist_flex" value="0" />
+    <joint name="so101_wrist_roll" value="0" />
+  </group_state>
+  <group_state name="zero" group="so101">
+    <joint name="so101_shoulder_pan" value="-0.076699" />
+    <joint name="so101_shoulder_lift" value="-1.70" />
+    <joint name="so101_elbow_flex" value="1.560058" />
+    <joint name="so101_wrist_flex" value="0.408039" />
+    <joint name="so101_wrist_roll" value="-0.009204" />
+  </group_state>
+  <group_state name="open" group="so101_gripper">
+    <joint name="so101_gripper" value="0" />
+  </group_state>
+  <group_state name="close" group="so101_gripper">
+    <joint name="so101_gripper" value="2.2028" />
+  </group_state>
+  <end_effector name="so101_pgripper" parent_link="so101_gripper_frame_link" group="so101_gripper" parent_group="so101" />
+  <passive_joint name="so101_pgripper_left_finger_joint" />
+  <passive_joint name="so101_pgripper_right_finger_joint" />
+  <disable_collisions link1="so101_base_link" link2="so101_shoulder_link" reason="Adjacent" />
+  <disable_collisions link1="so101_shoulder_link" link2="so101_upper_arm_link" reason="Adjacent" />
+  <disable_collisions link1="so101_upper_arm_link" link2="so101_lower_arm_link" reason="Adjacent" />
+  <disable_collisions link1="so101_lower_arm_link" link2="so101_wrist_link" reason="Adjacent" />
+  <disable_collisions link1="so101_wrist_link" link2="so101_gripper_link" reason="Adjacent" />
+  <disable_collisions link1="so101_gripper_link" link2="so101_pgripper_base_link" reason="Adjacent" />
+  <disable_collisions link1="so101_wrist_link" link2="so101_pgripper_base_link" reason="Adjacent" />
+  <disable_collisions link1="so101_pgripper_base_link" link2="so101_pgripper_servo_link" reason="Adjacent" />
+  <disable_collisions link1="so101_pgripper_base_link" link2="so101_camera_mount_link" reason="Adjacent" />
+  <disable_collisions link1="so101_camera_mount_link" link2="so101_camera_link" reason="Adjacent" />
+  <disable_collisions link1="so101_pgripper_base_link" link2="so101_pgripper_left_jaw_link" reason="Adjacent" />
+  <disable_collisions link1="so101_pgripper_base_link" link2="so101_pgripper_right_jaw_link" reason="Adjacent" />
+  <disable_collisions link1="so101_pgripper_servo_link" link2="so101_pgripper_gear_link" reason="Adjacent" />
+  <disable_collisions link1="so101_pgripper_gear_link" link2="so101_pgripper_left_jaw_link" reason="Adjacent" />
+  <disable_collisions link1="so101_pgripper_gear_link" link2="so101_pgripper_right_jaw_link" reason="Adjacent" />
+  <disable_collisions link1="so101_lower_arm_link" link2="so101_shoulder_link" reason="Rest on each other when folded" />
+  <group name="orange_so101">
+    <group name="orange" />
+    <group name="so101" />
+  </group>
+  <group name="so101_black">
+    <group name="so101" />
+    <group name="black" />
+  </group>
+  <group name="orange_black">
+    <group name="orange" />
+    <group name="black" />
+  </group>
+  <group name="cell">
+    <group name="orange" />
+    <group name="black" />
+    <group name="so101" />
+  </group>
+</robot>

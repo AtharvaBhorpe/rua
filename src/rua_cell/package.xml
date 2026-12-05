@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>rua_cell</name>
+  <version>0.1.0</version>
+  <description>The cell: the two ElRobots and the SO-101 as one robot model for MoveIt, in the frame of the centre board.</description>
+  <maintainer email="noreply@example.com">rua</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>elrobot_description</exec_depend>
+  <exec_depend>so_arm101_pgripper_description</exec_depend>
+  <exec_depend>rua_agent</exec_depend>
+  <exec_depend>moveit_ros_move_group</exec_depend>
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>joint_trajectory_controller</exec_depend>
+  <exec_depend>joint_state_broadcaster</exec_depend>
+  <exec_depend>topic_based_ros2_control</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

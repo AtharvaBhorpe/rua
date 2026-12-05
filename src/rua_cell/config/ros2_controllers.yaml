@@ -1,0 +1,87 @@
+# Written by scripts/gen_cell_config.py from the single-arm files. Do not edit: change those and run it again.
+controller_manager:
+  ros__parameters:
+    update_rate: 50
+    joint_state_broadcaster: {type: joint_state_broadcaster/JointStateBroadcaster}
+    orange_arm_controller: {type: joint_trajectory_controller/JointTrajectoryController}
+    orange_gripper_controller: {type: joint_trajectory_controller/JointTrajectoryController}
+    black_arm_controller: {type: joint_trajectory_controller/JointTrajectoryController}
+    black_gripper_controller: {type: joint_trajectory_controller/JointTrajectoryController}
+    so101_arm_controller: {type: joint_trajectory_controller/JointTrajectoryController}
+    so101_gripper_controller: {type: joint_trajectory_controller/JointTrajectoryController}
+orange_arm_controller:
+  ros__parameters:
+    joints: [orange_joint_1, orange_joint_2, orange_joint_3, orange_joint_4, orange_joint_5, orange_joint_6, orange_joint_7]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_nonzero_velocity_at_trajectory_end: false
+    set_last_command_interface_value_as_state_on_activation: false
+    constraints:
+      stopped_velocity_tolerance: 0.05
+      orange_joint_1: {trajectory: 0.3}
+      orange_joint_2: {trajectory: 0.3}
+      orange_joint_3: {trajectory: 0.3}
+      orange_joint_4: {trajectory: 0.3}
+      orange_joint_5: {trajectory: 0.3}
+      orange_joint_6: {trajectory: 0.3}
+      orange_joint_7: {trajectory: 0.3}
+orange_gripper_controller:
+  ros__parameters:
+    joints: [orange_gripper]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_nonzero_velocity_at_trajectory_end: false
+    set_last_command_interface_value_as_state_on_activation: false
+    constraints:
+      goal_time: 0.0
+      orange_gripper: {goal: 0.0}
+black_arm_controller:
+  ros__parameters:
+    joints: [black_joint_1, black_joint_2, black_joint_3, black_joint_4, black_joint_5, black_joint_6, black_joint_7]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_nonzero_velocity_at_trajectory_end: false
+    set_last_command_interface_value_as_state_on_activation: false
+    constraints:
+      stopped_velocity_tolerance: 0.05
+      black_joint_1: {trajectory: 0.3}
+      black_joint_2: {trajectory: 0.3}
+      black_joint_3: {trajectory: 0.3}
+      black_joint_4: {trajectory: 0.3}
+      black_joint_5: {trajectory: 0.3}
+      black_joint_6: {trajectory: 0.3}
+      black_joint_7: {trajectory: 0.3}
+black_gripper_controller:
+  ros__parameters:
+    joints: [black_gripper]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_nonzero_velocity_at_trajectory_end: false
+    set_last_command_interface_value_as_state_on_activation: false
+    constraints:
+      goal_time: 0.0
+      black_gripper: {goal: 0.0}
+so101_arm_controller:
+  ros__parameters:
+    joints: [so101_shoulder_pan, so101_shoulder_lift, so101_elbow_flex, so101_wrist_flex, so101_wrist_roll]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: false
+    allow_nonzero_velocity_at_trajectory_end: true
+    set_last_command_interface_value_as_state_on_activation: false
+    constraints:
+      so101_shoulder_pan: {trajectory: 0.3}
+      so101_shoulder_lift: {trajectory: 0.3}
+      so101_elbow_flex: {trajectory: 0.3}
+      so101_wrist_flex: {trajectory: 0.3}
+      so101_wrist_roll: {trajectory: 0.3}
+so101_gripper_controller:
+  ros__parameters:
+    joints: [so101_gripper]
+    set_last_command_interface_value_as_state_on_activation: false
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: false
+    constraints:
+      goal_time: 0.0
+      so101_gripper: {goal: 0.0}
