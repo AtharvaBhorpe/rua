@@ -71,3 +71,22 @@ def test_bases_from_todays_calibrations_do_not_overlap():
         assert np.linalg.norm(xyz[a]) < 1.0 and abs(xyz[a][2]) < 0.03   # near the board, on the table
         for b in xyz:
             assert a == b or np.linalg.norm(xyz[a] - xyz[b]) > 0.25
+
+
+def launch_module():
+    s = importlib.util.spec_from_file_location("cell_launch", ROOT / "src/rua_cell/launch/cell.launch.py")
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
+
+
+def test_launch_refuses_without_a_base_pose(tmp_path):
+    """An arm without a base pose would sit at the origin, inside the board and the other arms."""
+    check = launch_module().check_bases
+    with pytest.raises(RuntimeError, match="cell_bases.py"):
+        check(str(tmp_path / "none.yaml"), ["orange", "black"])
+    f = tmp_path / "bases.yaml"
+    f.write_text("orange: {xyz: [0, 0, 0], rpy: [0, 0, 0]}\nblack: {xyz: [0, 0, 0]}\n")
+    with pytest.raises(RuntimeError, match="black"):
+        check(str(f), ["orange", "black"])
+    check(str(f), ["orange"])

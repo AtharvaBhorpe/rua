@@ -949,6 +949,18 @@ degrees, black (0.149, -0.377, -0.013) at 84.8, SO-101 (0.000, 0.390, +0.006) at
 stands 1.3 cm lower and 1.8 degrees tilted by its calibration; not yet checked with a ruler. An arm
 without a calibration stops the script, which names it and writes nothing.
 
+**Task 4, the cell's launch.** `pixi run cell-mock` (no arm moves; own ROS domain) and `pixi run cell`
+(Station, torque on; `RUA_CELL_ARGS="so101_hardware:=mock"` for an arm that is away). One ros2_control
+with a hardware block per arm, six controllers, one move_group, one Station bridge for the arms on
+Station, controllers started after the first reading of every real arm. The launch refuses to start
+without a base pose for every arm. On mock hardware (domain 31): each of `orange`, `black`, `so101`
+plans alone, with only its own joints in the trajectory; `orange_so101` plans both arms in one
+12-joint trajectory; a black pose that reaches into the orange is a collision between the two arms
+and a plan to it fails, while the same pose turned away plans. What went wrong: my first collision
+goal fixed 4 of the black's 7 joints and MoveIt planned to it, by turning the free wrist joints until
+the camera cleared the orange; the goal now fixes all seven. Not tested: Station hardware in this
+launch (Task 10, with the operator).
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

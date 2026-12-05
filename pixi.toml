@@ -118,6 +118,12 @@ so101-station = { cmd = "bash -c 'source install/setup.bash && ros2 launch rua_a
 elrobot-station-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=station read_only:=true rviz:=true serial:=$RUA_SERIAL joint_config_file:=$PWD/$RUA_JOINTS'", depends-on = ["build"] }
 elrobot-station = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=station confirm_hardware:=MOVE_REAL_ARM serial:=$RUA_SERIAL joint_config_file:=$PWD/$RUA_JOINTS rviz:=${RUA_RVIZ:-false}'", depends-on = ["build"] }
 
+# --- The cell: the three arms as one robot under one MoveIt (src/rua_cell). Start Station first for the real arms.
+# cell-mock: no arm moves. Run it on its own ROS domain (ROS_DOMAIN_ID=31), never on a domain with a real arm's stack.
+cell-mock = { cmd = "bash -c 'source install/setup.bash && ros2 launch rua_cell cell.launch.py cell_file:=$PWD/config/cell/cell.yaml bases_file:=$PWD/config/cell/bases_mock.yaml so101_joint_limits_file:=$PWD/config/so101/so101.joint_limits.yaml'", depends-on = ["build"] }
+# cell: all three on Station, torque ON. RUA_CELL_ARGS adds launch arguments, e.g. "so101_hardware:=mock" for an arm that is away, or "read_only:=true".
+cell = { cmd = "bash -c 'source install/setup.bash && ros2 launch rua_cell cell.launch.py cell_file:=$PWD/config/cell/cell.yaml bases_file:=$PWD/config/cell/bases.yaml so101_joint_limits_file:=$PWD/config/so101/so101.joint_limits.yaml orange_hardware:=station black_hardware:=station so101_hardware:=station confirm_hardware:=MOVE_REAL_ARM ${RUA_CELL_ARGS:-}'", depends-on = ["build"] }
+
 # --- ElRobot hardware (servos straight on the Feetech bus; no NormaCore Station)
 elrobot-calibrate = "bash -c 'python src/elrobot/elrobot_description/scripts/elrobot_calibrate.py --port ${RUA_PORT:-/dev/ttyACM0}'"
 elrobot-real-rviz = { cmd = "bash -c 'source install/setup.bash && ros2 launch elrobot_moveit_config bringup.launch.py hardware:=real read_only:=true rviz:=true usb_port:=${RUA_PORT:-/dev/ttyACM0} joint_config_file:=$PWD/config/elrobot/elrobot.state.yaml'", depends-on = ["build"] }
