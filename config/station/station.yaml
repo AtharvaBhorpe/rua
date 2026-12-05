@@ -1,0 +1,10 @@
+# NormaCore Station (pixi run station): the servo buses only.
+# Never use Auto Calibrate on its page: it rewrites the servos' gains and sets their overload threshold to 25 %.
+drivers:
+  st3215: {enabled: true, current-threshold: 100, deadband: 20}
+  vesc-trampa: {enabled: false, port-baud-rate: 115200}
+  system-info: false
+  usb-video: {enabled: false}        # the cameras stay with the kernel driver: the harness reads them
+  hikmicro-thermal: {enabled: false}
+  yahboom-dogzilla-lite: {enabled: false}
+  arduino-nicla-sense-me: {enabled: false}

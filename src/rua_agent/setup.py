@@ -5,6 +5,7 @@ setup(
     name="rua_agent",
     version="0.1.0",
     packages=["rua_agent", "rua_agent.perception"],
+    package_data={"rua_agent": ["vendor/**/*"]},   # NormaCore's Station client: not packages of ours, it imports itself by absolute paths
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/rua_agent"]),
         ("share/rua_agent", ["package.xml"]),

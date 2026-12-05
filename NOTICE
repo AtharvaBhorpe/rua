@@ -8,3 +8,5 @@ and scripts/rerun_mcp.py are ported from so101-amp
 (github.com/AtharvaBhorpe/so101-amp, Apache-2.0, Copyright 2026 Atharva Bhorpe).
 .claude/skills/ponytail* is vendored from github.com/dietrichgebert/ponytail (MIT, see its LICENSE there).
 src/so_arm101_pgripper is a git submodule with its own licence.
+src/rua_agent/rua_agent/vendor/norma_core is NormaCore's Station client and generated protobuf readers
+(github.com/norma-core/norma-core, MIT, see its LICENSE there), copied from github.com/rain-droid/norma-core-5 at a9690b9.
