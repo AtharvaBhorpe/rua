@@ -1,6 +1,6 @@
 """Local RPC between the agent's kernel and the harness server (multiprocessing.connection,
 authenticated with a per-user key). Requests are (name, args, kwargs); replies are
-(True, value) or (False, message). Only names in harness.API are served."""
+(True, value) or (False, message). Only names in CALLS are served."""
 
 import os
 import secrets
@@ -12,6 +12,29 @@ from pathlib import Path
 
 SERVER_ADDR = ("127.0.0.1", int(os.environ.get("RUA_SERVER_PORT", "6021")))  # RUA_PORT is the arm's serial port (pixi tasks)
 KERNEL_ADDR = ("127.0.0.1", int(os.environ.get("RUA_KERNEL_PORT", "6022")))
+
+# Every Harness method that crosses the wire, declared once: serve() answers these, the agent's
+# client (sdk.py) offers the "agent" ones as ep.<name>, test_calls.py checks each is one method.
+# "<who> <wait>": who is agent (ep.<name>) or server (the viewer only); wait is lock (waits for a
+# running motion), free (never waits, so a motion can always be stopped) or idle (never waits, and
+# its perceive=True holds only while nothing else runs).
+CALLS = {
+    "observe": "agent free", "objects": "agent free", "reperceive": "agent lock", "segment": "agent lock",
+    "define_object": "agent lock", "forget_object": "agent lock", "grasps": "agent lock",
+    "rgb": "agent lock", "depth": "agent lock", "height_map": "agent lock", "camera": "agent free",
+    "view": "agent lock", "annotate": "agent free",
+    "allow_touch": "agent lock", "attach": "agent lock", "detach": "agent lock", "ik": "agent lock",
+    "plan_pose": "agent lock", "plan_joints": "agent lock", "plan_named": "agent lock", "plan_line": "agent lock",
+    "plan_swivel": "agent lock", "preview": "agent free", "execute": "agent lock", "gripper": "agent lock", "stop": "agent free",
+    "sim_setup": "agent lock", "sim_truth": "agent lock",
+    "calibrate_scene": "agent lock", "calibrate_depth": "agent lock", "calibrate_wrist": "agent lock",
+    "relocalize_camera": "agent lock", "check_calibration": "agent lock",
+    "view_state": "server idle",
+}
+
+
+class HarnessError(Exception):
+    """A refusal the agent should react to: its message says what to fix."""
 
 
 def authkey() -> bytes:
@@ -31,13 +54,10 @@ def authkey() -> bytes:
     return f.read_text().strip().encode()
 
 
-def serve(harness, api, address=SERVER_ADDR):
-    """Serve harness methods in `api`. Motions are serialised by a lock; `stop` and `observe`
-    never wait for it, so the agent (or you) can always stop a running motion."""
-    from .harness import HarnessError
-
+def serve(harness, address=SERVER_ADDR):
+    """Serve the harness methods in CALLS. Motions are serialised by a lock; the "free" calls
+    (`stop`, `observe`, ...) never wait for it, so the agent (or you) can always stop a running motion."""
     lock = threading.Lock()
-    nolock = {"stop", "observe", "objects", "preview", "camera", "annotate"}
     listener = Listener(address, authkey=authkey())
 
     def handle(conn):
@@ -47,18 +67,19 @@ def serve(harness, api, address=SERVER_ADDR):
                     name, args, kwargs = conn.recv()
                 except (EOFError, OSError):
                     return
-                if name not in api:
-                    conn.send((False, f"HarnessError: '{name}' is not part of the API: {api}"))
+                if name not in CALLS:
+                    conn.send((False, f"HarnessError: '{name}' is not part of the API: {list(CALLS)}"))
                     continue
+                wait = CALLS[name].split()[1]
                 try:
-                    if name == "view_state":  # the viewer's poll never waits for a motion, and looks again only while nothing else runs
+                    if wait == "idle":  # the viewer's poll never waits for a motion, and looks again only while nothing else runs
                         idle = lock.acquire(blocking=False)
                         try:
-                            val = harness.view_state(*args, **{**kwargs, "perceive": bool(kwargs.get("perceive")) and idle})
+                            val = getattr(harness, name)(*args, **{**kwargs, "perceive": bool(kwargs.get("perceive")) and idle})
                         finally:
                             if idle:
                                 lock.release()
-                    elif name in nolock:
+                    elif wait == "free":
                         val = getattr(harness, name)(*args, **kwargs)
                     else:
                         with lock:
@@ -110,7 +131,6 @@ class Remote:
             ok, val = self._c.recv()
         if ok:
             return val
-        from .sdk import HarnessError
         raise HarnessError(val)
 
     def __getattr__(self, name):

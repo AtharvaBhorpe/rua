@@ -26,13 +26,10 @@ from .perception import geom
 from .perception.boxes import Obj
 from .cameras import Camera
 from .perception.camera import height_map
+from .rpc import HarnessError
 
 PROTECTED = {"table"}
 MOVED_M, MOVED_DEG = 0.004, 4.0  # MoveIt's copy of an object is replaced when the model's has changed by this much
-
-
-class HarnessError(Exception):
-    pass
 
 
 def _wrap90(a):

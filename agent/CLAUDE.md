@@ -47,6 +47,7 @@ Robot and scene (`ep`):
 | `ep.objects()` / `ep.obj(id)` / `ep.find(label, color, state)` | the scene model: `id, label, color, obb {center, size [long, short, height], yaw_deg}, aabb, top, state (visible/hidden/held), source (perception/agent), on, note` |
 | `ep.reperceive()` | look again now, return `objects()` |
 | `ep.annotate(cam="scene", plan=None, grasp=None, grasps=[], points=[], zoom=None)` | PNG path: a fresh picture from `"scene"`, `"overhead"` or `"wrist"` with the object boxes (id, label, height), the workspace, the base axes and the jaws "now" drawn on it; plus a plan's path and end jaws, a grasp's "hover" and "grasp" jaws, grasp candidates g0, g1, ..., your points. `zoom=True` (or an id, or `[x, y, z]`): a 3x close-up |
+| `ep.view(cam="scene")` | PNG path: `annotate(cam)` with nothing extra |
 | `ep.grasps(id)` | grasp proposals, checked for reach and collisions: `best`, `feasible`, `candidates` (each: `pos`, `quat`, `hover`, `open`, `pitch`, `yaw_deg`, `width`, `ok`, `notes`) and a `message` when none works |
 | `ep.rgb("scene")`, `ep.depth("scene")`, `ep.height_map("scene")`, `ep.camera("scene")` | the picture (BGR array), depth (m), height above the table (m), and the camera's K, dist, size, T_world_cam |
 | `ep.segment("scene", u, v, label=None)` | add the object under a pixel, as a box on the table (for what perception missed) |
@@ -66,12 +67,13 @@ Robot and scene (`ep`):
 | `ep.check_calibration()` | is the scene camera still where calibration put it? Compares the gripper tag in the model and in the picture (no motion) |
 | `ep.relocalize_camera()` | the tripod was bumped: find the camera again from the table board (no motion; the board must be uncovered) |
 | `ep.calibrate_scene()`, `ep.calibrate_depth()`, `ep.calibrate_wrist()` | full calibration; **scene and wrist move the arm for minutes**: only when the operator asks |
+| `ep.sim_setup(boxes, clear=True, targets=False)`, `ep.sim_truth()` | practice world only: lay out boxes `[{id, color, size, xy, yaw_deg}]` (the model is not told: look); the true boxes, refused unless the server allows it |
 
 Skills, written in plain Python on top of these (read `src/rua_agent/rua_agent/sdk.py`, then copy
 and improve them): `ep.move_to(pos, ...)`, `ep.home()`, `ep.nudge(dx, dy, dz)` (at most 3 cm),
 `ep.pick(id)`, `ep.place([x, y])`, `ep.pick_verified(id)` (checks the jaws hold something and the
 object left its place), `ep.place_verified([x, y])` (looks afterwards: is it where it was meant to go).
-Helpers: `rh.color_name(rgb)`, `rh.top_down_yaw(obj)`, `rh.footprint(obj)`.
+Helpers: `rh.color_name(rgb)`, `rh.top_down_yaw(obj)`.
 
 Speed is a fraction of the joint speed limits: 0.3 by default, at most 0.5.
 
