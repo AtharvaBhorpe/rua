@@ -423,6 +423,49 @@ after `define_object`) was checked by reading against the new code. While checki
 simulator suite with pytest made it try the harness port once at import (it connects to see whether
 a server is up); nothing was sent beyond that probe.
 
+### Practice world and real world behind one seam (candidate 6)
+
+The harness asked "am I in the practice world?" by testing `self.world is None` in 10 places in
+three files (23 uses of `self.world`): before and after the gripper moved, to keep the practice
+arm in step, to skip loading and saving calibration files, for calibration's targets, for the
+settle pause between calibration views, for whether a measured table replaces the config's, and in
+`sim_setup` and `sim_truth`.
+
+**What changed.** `rua_agent/world.py` names what genuinely differs and nothing else: `follow`
+(keep the world's arm in step), `jaws` (where the jaws will stop), `calibration_targets`,
+`saves_calibration`, `settle_s`, and `practice()` / `truth()` for the two practice-only calls. Two
+adapters implement it: `RealWorld` (the servo decides where the jaws stop, the files keep the
+calibration; also a server started without a practice world) and the practice world, `SimWorld`,
+which gained those few members. `self.world` is now always one of the two, never `None`. Motions,
+jaw results, calibration files, refusals and their order are as before: the real world's `follow`
+does nothing and does not even read the joints, and its `jaws` returns the opening asked for.
+
+**Decision.** The practice world is its own adapter, not wrapped: it is already the camera source
+behind `cameras.py`, and a wrapper would have forwarded a dozen attributes the scripts and tests
+read (`joint_offsets`, `T_tcp`). Whether calibration lives in files stays one flag,
+`saves_calibration`, that `_init_calib`, `_save` and the table update read, rather than a storage
+adapter with load and save: candidate 7 restructures calibration's storage and can replace the
+flag with a store per world. Alternative considered: move `sim_setup`'s world side into the
+adapters as `setup()`, the real one refusing. Rejected because the refusal must come before the
+"open the gripper" check and before the scene model is cleared, so `sim_setup` asks
+`world.practice()` first and then works on what it gets.
+
+**Measured.** Branches on which world: 10 before, 0 after; 3 branches on `saves_calibration`
+remain, each asking the world a question. `self.world` appears 13 times in the harness files.
+44 offline tests pass (39 before, 5 new in `test_world.py`: the practice jaws stopping on a 3 cm
+box at 60 % and holding it, the box riding with the jaws and dropping when they open; the real
+world passing the opening through without reading the arm; calibration saved and loaded only in
+the real world; calibration targets from the config or the practice world, with its refusal
+without targets; and `sim_setup` and `sim_truth` refusing in the real world in the same words).
+The three harness files are 6 lines shorter; with the new module the package is 48 lines longer.
+
+**Not tested.** The simulator suite and the benchmark: the real arm was plugged in. Every
+practice-world behaviour that suite relies on (jaws that hold and stall in `pick_verified`,
+`sim_setup` with and without targets, `sim_truth`, `calibrate_scene` with `targets=True`, the
+refusals) was checked by reading against the new code and by the offline tests. Not run on the real
+arm either; its path through the gripper and calibration is the same code with `RealWorld`'s
+constants.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

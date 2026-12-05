@@ -379,10 +379,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
                 raise HarnessError("gripper percent must be within 0..100 (0 = closed)")
         self._ask(f"gripper to {pct:.0f} % open")
         self._record("gripper", position)
-        goal = pct
-        if self.world is not None:  # the practice world decides where the jaws stop, as a box between them would
-            self._sync_world()
-            goal = 100.0 * self.world.set_jaws(g["jaw_max_m"] * pct / 100)["opening"] / g["jaw_max_m"]
+        self._sync_world()
+        goal = self.world.jaws(pct)  # the practice world decides where the jaws stop, as a box between them would
         try:
             self.ros.move_gripper(g["closed"] + (g["open"] - g["closed"]) * goal / 100, duration=float(duration))
         except RosError as e:
@@ -393,8 +391,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             if (prev is not None and abs(got - prev) < 0.5) or time.time() > t_end:
                 break
             time.sleep(0.1)
-        if self.world is not None:
-            self._sync_world()
+        self._sync_world()
         return {"gripper": round(got, 1), "jaw_opening_m": round(g["jaw_max_m"] * got / 100, 4), "stalled": bool(got > pct + 4)}
 
     def _ask(self, what):

@@ -213,3 +213,37 @@ one on the tool, so asking where any camera is now is the same call for all thre
 tool that has not been calibrated yet answers with where the robot's description mounts it.
 
 Code: `rua_agent/cameras.py`; the harness's `cams`; tests in `test/test_cameras.py`.
+
+## 11. The practice world, and the seam between worlds
+
+**Problem.** The agent and the tests need somewhere to practise when no arm is plugged in, or before
+it is trusted: boxes to find, pick and stack, a camera that is a little off, joints that read a
+little wrong, and a ground truth to score against. The harness must run the same code there as on
+the real arm, or practice proves nothing. But a few things do differ, and the harness used to ask
+"am I in the practice world?" in ten places to handle them.
+
+**Idea.** The practice world (`simworld.py`) is boxes on a table, a rendered tripod camera with
+noisy depth, jaws that stop on a box and hold it, and hidden joint and camera errors. The arm itself
+still moves through ros2_control's mock hardware and MoveIt, as the real one does. What differs
+between the two worlds sits behind one small interface, and the harness asks the world instead of
+asking which world it is in:
+
+- `follow(outline)`: keep the world's arm in step with the arm now. The practice world draws the
+  arm where its own hidden joint offsets put it; the real arm is where it is.
+- `jaws(pct)`: where the jaws will stop. The practice world stops them on a box between them (the
+  gripper call then reports a stall, as a held object shows on the real servo); the real world
+  passes the request through and the servo decides.
+- `calibration_targets(c)` and `saves_calibration`: the practice world has its own marker board and
+  gripper marker, hands over its own imperfect calibration, keeps its table where its config says
+  and saves no files; the real world uses the robot config's targets and keeps its calibration, the
+  measured table included, in `<workdir>/calib`.
+- `settle_s`: the real arm needs half a second to stop swinging before a calibration picture.
+- `practice()` and `truth()`: the practice world itself for `sim_setup`, and its ground truth for
+  `sim_truth`; the real world refuses both.
+
+Two adapters implement it: `RealWorld` (also used by a server started without a practice world) and
+`SimWorld`. The cameras sit behind their own seam (section 10): the practice world is also a camera
+source.
+
+Code: `rua_agent/world.py` (the interface and the real adapter), `rua_agent/simworld.py` (the
+practice adapter); tests in `test/test_world.py`.
