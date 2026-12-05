@@ -169,7 +169,7 @@ def test_stop_goes_on_to_the_next_arm_when_one_cannot_be_reached():
 def test_start_refuses_a_joint_file_that_is_not_this_arms_calibration():
     # the goal at torque-on is read before the start-up writes; a different homing offset would shift it, and the arm would jump
     b, fake = so101(); fake.offsets[BUS, 6] = 5                  # the file says -779
-    with pytest.raises(RuntimeError, match=r"servo 6.*homing offset 5.*-779"):
+    with pytest.raises(RuntimeError, match=r"servo 6.s offset register holds 0x0005, its joint file would write 0x0B0B"):
         b.start()
     assert fake.calls == []
 
@@ -180,3 +180,33 @@ def test_an_arm_whose_servo_has_lost_torque_takes_no_commands():
     fake.torque[BUS, 3] = 0; fake.calls.clear()
     b.command("so101", ["shoulder_pan"], [0.01])
     assert fake.calls == [] and b.status()["arms"]["so101"]["torque"] is False
+
+
+
+def test_start_refuses_an_offset_register_stored_in_another_encoding():
+    # 5 Dec, the black ElRobot: Station had stored -279 as 0xF917; the bridge decoded it as equal to the file's -279, wrote
+    # 0x917, every reading shifted by up to 1500 steps, and the arm drove to its old numbers on the new scale
+    b, fake = so101(); fake.raw_offsets[BUS, 1] = 0xF000 | (242 & 0x7FF)   # the file says +242 for servo 1
+    with pytest.raises(RuntimeError, match=r"servo 1.s offset register holds 0xF0F2"):
+        b.start()
+    assert fake.calls == []
+
+
+def test_torque_goes_on_where_the_servo_reads_after_the_start_up_writes():
+    b, fake = so101(); fake.shift_on_offset[BUS, 2] = 300   # writing the offset moves servo 2's reading by 300 steps
+    b.start()
+    goal2 = [c[4] for c in fake.calls if c[0] == "write" and c[2] == 2 and c[3] == 41][0]
+    assert goal2 == servo_map.goal(2048 + 300)
+
+
+def test_start_refuses_a_joint_far_outside_its_range():
+    # with torque on, a servo outside its limits drives to the nearest one: the black ElRobot's joint 2 sat 1000 steps out
+    b, fake = so101(); fake.set_step(BUS, 2, 911 - 150)    # shoulder_lift's range starts at 911
+    with pytest.raises(RuntimeError, match=r"shoulder_lift .*761.* range 911"):
+        b.start()
+    assert fake.calls == []
+
+
+def test_a_joint_resting_just_below_its_range_is_allowed():   # the SO-101's shoulder rests about 50 steps under its range
+    b, fake = so101(); fake.set_step(BUS, 2, 911 - 50); b.start()
+    assert [c for c in fake.calls if c[3] == 40 and c[4] == b"\x01"]

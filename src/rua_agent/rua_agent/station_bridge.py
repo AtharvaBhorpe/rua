@@ -19,6 +19,7 @@ from . import servo_map as sm
 log = logging.getLogger("rua.bridge")
 STALE_S = 0.5
 ARM_RAD = 0.05   # a joint takes its first command only this close to where it is
+OUTSIDE_STEPS = 100   # a joint may rest this far outside its range (the SO-101's shoulder, under its own weight); torque on moves it in
 JUMP_RAD = 0.2   # and a later one only this close to the command before (the fastest trajectory steps 0.05 rad in a cycle)
 Arm = namedtuple("Arm", "serial joints read_only")   # joints: servo_map.load(...)
 
@@ -47,17 +48,30 @@ class Bridge:
             missing = [str(j.id) for j in arm.joints.values() if j.id not in dumps]
             if missing:
                 raise RuntimeError(f"{name}: bus {arm.serial} has no servo {', '.join(missing)}. Check its cable.")
-            for j in arm.joints.values():   # the goal at torque-on is read before the writes: a new homing offset would shift it
-                stored, want = _word(dumps[j.id], 31), j.settings.get("homing_offset")
-                stored = -(stored & 0x7FF) if stored & 0x800 else stored
-                if want is not None and stored != want:
-                    raise RuntimeError(f"{name}: servo {j.id} holds homing offset {stored}, its joint file says {want}. "
-                                       "Is this the joint file of this arm? Calibrate the arm, or give it its own file.")
-        for name, arm in self.arms.items():
-            dumps, _ = self._read(name)
+            for n, j in arm.joints.items():   # with torque on, a servo outside its limits drives to the nearest one
+                pos, lo, hi = _word(dumps[j.id], sm.POSITION), j.settings.get("range_min", 0), j.settings.get("range_max", sm.STEPS - 1)
+                if not arm.read_only and not lo - OUTSIDE_STEPS <= pos <= hi + OUTSIDE_STEPS:
+                    raise RuntimeError(f"{name}: {n} reads {pos}, outside its range {lo}..{hi}: torque on would drive it there. "
+                                       "Move it inside by hand, with torque off, first.")
+            for j in arm.joints.values():   # a different offset would move every reading: compare the register itself, as stored
+                stored, want = _word(dumps[j.id], 31), dict(sm.startup_writes(j)).get(31)
+                if want is not None and stored != int.from_bytes(want, "little"):
+                    raise RuntimeError(f"{name}: servo {j.id}'s offset register holds 0x{stored:04X}, its joint file would write "
+                                       f"0x{int.from_bytes(want, 'little'):04X}. Is this the joint file of this arm? A calibration made "
+                                       "elsewhere (Station's) stores it differently: leave homing_offset out of the joint file.")
+        written = self.clock()
+        for arm in self.arms.values():
             for j in arm.joints.values():
                 for register, value in sm.startup_writes(j):
                     self.link.write(arm.serial, j.id, register, value)
+        deadline = time.monotonic() + 2.0
+        while self.link.latest()[1] <= written:   # the goal at torque-on comes from a reading taken after the writes
+            if time.monotonic() > deadline:
+                raise RuntimeError("no reading from Station after the start-up writes: torque left off")
+            time.sleep(0.02)
+        for name, arm in self.arms.items():
+            dumps, _ = self._read(name)
+            for j in arm.joints.values():
                 if not arm.read_only:
                     self.link.write(arm.serial, j.id, sm.GOAL, sm.goal(_word(dumps[j.id], sm.POSITION)))   # torque on must not jump
                     self.link.write(arm.serial, j.id, sm.TORQUE, b"\x01")

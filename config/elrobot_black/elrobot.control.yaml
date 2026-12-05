@@ -1,0 +1,93 @@
+# The black ElRobot (bus 5B79018826), from the calibration NormaCore Station froze on 5 Dec 2026 (ElRobot-5B79018826-ArchLinux-portable-v2.zip):
+# its ranges, through elrobot_calibrate.to_driver. No homing_offset: Station stores the servos' offsets in its own encoding, and
+# writing ours over them shifted every reading (the arm drove to its old numbers on the new scale at torque-on, 5 Dec 08:14).
+# The gripper closes at the low end (checked in RViz).
+joints:
+  joint_1:
+    id: 1
+    center_tick: 2048
+    direction: 1
+    range_min: 1066
+    range_max: 3030
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 1066, range_max: 3030
+  joint_2:
+    id: 2
+    center_tick: 2048
+    direction: 1
+    range_min: 1006
+    range_max: 3090
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+    max_torque_limit: 700
+    overload_torque: 60
+    # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 1006, range_max: 3090
+  joint_3:
+    id: 3
+    center_tick: 2048
+    direction: 1
+    range_min: 909
+    range_max: 3187
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+    max_torque_limit: 700
+    overload_torque: 60
+    # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 909, range_max: 3187
+  joint_4:
+    id: 4
+    center_tick: 2048
+    direction: 1
+    range_min: 914
+    range_max: 3182
+    p_coefficient: 32
+    i_coefficient: 4
+    d_coefficient: 32
+    max_torque_limit: 700
+    overload_torque: 60
+    # if RViz moves the other way: direction: -1, center_tick: 2048, range_min: 914, range_max: 3182
+  joint_5:
+    id: 5
+    center_tick: 1842
+    direction: 1
+    range_min: 154
+    range_max: 3942
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    # if RViz moves the other way: direction: -1, center_tick: 2254, range_min: 154, range_max: 3942
+  joint_6:
+    id: 6
+    center_tick: 1922
+    direction: 1
+    range_min: 1038
+    range_max: 3058
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    # if RViz moves the other way: direction: -1, center_tick: 2174, range_min: 1038, range_max: 3058
+  joint_7:
+    id: 7
+    center_tick: 2200
+    direction: 1
+    range_min: 122
+    range_max: 3974
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    # if RViz moves the other way: direction: -1, center_tick: 1896, range_min: 122, range_max: 3974
+  gripper:
+    id: 8
+    center_tick: 1244
+    direction: 1
+    range_min: 1244
+    range_max: 2680
+    p_coefficient: 16
+    i_coefficient: 0
+    d_coefficient: 32
+    max_torque_limit: 500
+    protection_current: 250
+    overload_torque: 25

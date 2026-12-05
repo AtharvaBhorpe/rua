@@ -1,0 +1,28 @@
+image_width: 1920
+image_height: 1080
+camera_name: so101_overhead_kd
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [692.79310694893866, 0, 945.69355890319332, 0, 694.07281640182555, 574.26271477725595, 0, 0, 1]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.068441008347392113, -0.068771681878335073, 0.00040817295937063377, 0.00034148779377466429, 0.013988726127988509]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [673.77021782757333, 0, 944.82285810773351, 0, 0, 707.46969059706601, 574.85514684424459, 0, 0, 0, 1, 0]
+binning_x: 0
+binning_y: 0
+roi:
+  x_offset: 0
+  y_offset: 0
+  height: 0
+  width: 0
+  do_rectify: false

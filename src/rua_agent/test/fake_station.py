@@ -5,6 +5,8 @@ class FakeLink:
     def __init__(self, buses, offsets=None):   # {bus serial: {servo id: step}}, {(serial, servo): stored homing offset}
         self.steps = {s: dict(m) for s, m in buses.items()}
         self.offsets = dict(offsets or {})
+        self.raw_offsets = {}    # (serial, servo) -> the offset register as stored, when it is not this fake's own encoding
+        self.shift_on_offset = {}  # (serial, servo) -> steps the reading moves when the offset register is written (a different offset)
         self.torque = {}         # (serial, servo) -> the torque register, as the writes left it
         self.fail = set()        # bus serials whose writes raise, as a lost connection does
         self.speeds = {}         # (serial, servo) -> raw speed register
@@ -26,7 +28,7 @@ class FakeLink:
     def _dump(self, serial, servo, step):
         d = bytearray(0x47)
         h = self.offsets.get((serial, servo), 0)
-        d[31:33] = (abs(h) | (0x800 if h < 0 else 0)).to_bytes(2, "little")
+        d[31:33] = self.raw_offsets.get((serial, servo), abs(h) | (0x800 if h < 0 else 0)).to_bytes(2, "little")
         d[40] = self.torque.get((serial, servo), 0)
         d[56:58] = step.to_bytes(2, "little")
         d[58:60] = self.speeds.get((serial, servo), 0).to_bytes(2, "little")
@@ -40,6 +42,11 @@ class FakeLink:
             raise ConnectionError("not connected to Station")
         if register == 40:
             self.torque.update({(serial, i): v[0] for i, v in values.items()})
+        if register == 31:   # a new offset: the servo reports its position on the new scale
+            for i in values:
+                self.steps[serial][i] += self.shift_on_offset.pop((serial, i), 0)
+                self.raw_offsets.pop((serial, i), None)
+        self.stamp = self.now = self.now + 0.001   # Station's next reading comes after the write
 
     def write(self, serial, servo, register, value):
         self._sent(serial, register, {servo: value})

@@ -742,8 +742,11 @@ starting the next calibrator. The calibrator's shutdown exception occurred after
 it did not prevent the file or published CameraInfo update.
 
 **Black wrist:** started a separate camera/calibrator on `/black_wrist_kd`, 1920×1080;
-COMMIT will save `config/elrobot/kd_wrist_camera_calibration.yaml`. Not yet committed or
-verified at this entry. No robot motion. Existing UGREEN/Innomaker calibration files untouched.
+COMMIT saved `config/elrobot/kd_wrist_camera_calibration.yaml` at 07:07. Subsequently verified
+both saved YAML files have finite lens parameters and match their live CameraInfo dimensions,
+K and D at 1920×1080. Wrist samples preserved in
+`~/.rua/calibration-samples/20261205-kd-cameras/black-wrist.tar.gz`.
+No robot motion. Existing UGREEN/Innomaker calibration files untouched.
 The harness still uses its previous camera topics; no extrinsic pose or eye-in-hand calibration
 was performed. Overhead reprojection/held-out accuracy and reload after driver restart remain
 unchecked. Wide-angle intrinsics are not a measurement of robot pose accuracy.
@@ -776,6 +779,58 @@ did not add because the arm hides them.
 **Not known:** the cubes' true sizes (asked for). Without them, 44 x 40 mm cannot be called right or
 wrong. **Not tested:** a pick with the new boxes; the wrist camera (not calibrated: boxes drawn on it
 are misplaced, `calibrate_wrist` moves the arm and needs the operator); the benchmark.
+
+## 5 December, 07:35: cameras identified and placed; the SO-101's wrist camera calibrated, poorly
+
+**Cameras.** The operator named all seven, one window at a time (`config/cell/cameras.yaml`, by USB port
+or serial). The KD overhead was placed from the centre board with `relocalize_camera("overhead")`:
+35 cm up beside the SO-101; the jaws drawn on its picture land near the real gripper. Two RealSenses
+on the same USB 2 bus starve each other (3 fps each, driver watchdog errors); the D435 stays off
+while the SO-101 works. A RealSense read as a plain video device gives frames cut off, the rest
+green: open it through its driver.
+
+**Block sizes.** The operator measured pink 55 x 45 x 30 mm and teal 65 x 45 x 20 mm. Perception
+reads 44 x 40 x 30 and 52 x 33 x 19. The camera's scale was checked against the board (squares
+from depth points: 29.25 mm against 28.9), and boxes of the measured sizes cover the outlines worse
+(overlap 0.78 and 0.64 against 0.94 and 0.96). Unresolved: asked for a second measurement.
+
+**`calibrate_wrist`** (20 poses, 18 used): 38 px RMS, the mount moved 24 mm from the URDF's. The lens
+alone fits the board to 0.26 px in one wrist picture, so the error is not the lens: it is the arm's
+own pose error at these reaches (1 to 2 cm, as in the failed picks), magnified at 20 to 40 cm from
+the board. The result is saved; it is not trusted. The scene calibration of 05:45 ran with the old,
+weak servo gains; recalibrating with the new ones is the next thing to try for both.
+
+**Clip:** `recordings/20261205-073328-so101-calibrate-wrist.mp4`.
+
+## 5 December, 08:15: the ElRobots on Station, and the black arm's uncommanded motion
+
+**Calibrated.** The SO-101 again, with its stronger gains (scene 5.45 px through the KD overhead;
+shoulder +3.29 degrees; wrist 22 px, poor). The orange ElRobot on Station (`hardware:=station` in its
+launch, its own ROS domain 11, harness on port 6031): read-only check by the operator, torque on with
+no joint moving more than 2 degrees, scene 4.44 px through the UGREEN with joints 3 and 5 at +4.6
+and -3.7 degrees (2 Dec: +3.7 and -3.6, so these are real servo zero errors), the D435 placed from
+the board, wrist 28 px (8 views; poor). The pink block's top was re-measured: 45 x 41 mm, perception
+44 x 40.
+
+**The black ElRobot moved on its own at torque-on.** Its servos had been calibrated with Station; the
+operator's export (`ElRobot-5B79018826-ArchLinux-portable-v2.zip`) gave its ranges and offsets, and
+`config/elrobot_black/` was built from them with `elrobot_calibrate.to_driver`. At torque-on joint 1
+turned about 49 degrees, joint 2 about 87, joint 4 about 144; torque was switched off within a
+minute. The operator checked the arm: no damage.
+
+| cause | correction |
+|---|---|
+| Station stores a servo's offset register in its own encoding (0xF917 for -279). The bridge decoded it as equal to the joint file's -279, wrote its own encoding (0x917), and every reading shifted by up to 1500 steps | the bridge compares the register itself and refuses to start on any difference; the black's joint file has no `homing_offset`, so Station's calibration is never written over |
+| The goal at torque-on was read before the start-up writes (the review of stage 1 named this; it was answered with a check that compared decoded numbers, which this encoding defeated) | the goal comes from a reading taken after the writes |
+| After the motion joint 2 sat 1000 steps outside its range; torque on would drive it to its limit | the bridge refuses to start when a joint is more than 100 steps outside its range |
+
+Each has a test that fails on the old bridge (28 bridge tests). The offset writes were in RAM; a power
+cycle of the black's 12 V supply restored Station's offsets (read back: 0xF917 ...).
+
+**Clips:** `recordings/20261205-075603-orange-calibrate.mp4`, `recordings/20261205-081408-black-torque-on.mp4`.
+
+**Not done:** the black's torque-on with the fixes, and its calibrations. The SO-101's and orange's
+wrist calibrations are poor (22 and 28 px) and not understood yet.
 
 ## Open items
 
