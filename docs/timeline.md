@@ -1437,6 +1437,159 @@ Not benchmarked (`scripts/bench.py` needs the practice world).
 ![placed, from above](images/orange_pink2_placed_overhead.jpg)
 ![placed, the D435](images/orange_pink2_placed_scene.jpg)
 
+## 5 December, 18:30: the pass to the SO-101 not done; a stack that slid off; the orange's shoulder overheated
+
+**Handover spot.** `cell.handover("orange", "so101")` gave (-0.10, 0.00), 4 cm inside both reaches. Its reach maps
+(a 2 cm grid, an IK search at 4 tilts per point) took more than 400 s after the restart: the kernel's call ran past
+its timeout while the server kept computing, and the replies of the cut-off calls then answered later calls
+(`grasps` returned the object list) until `./rua reset`. The operator asked whether RRT-Connect would find the spot
+faster: no, it plans a path between two poses (MoveIt already uses it for every `plan_pose`); choosing the spot is a
+search over table points, and the cost is the IK per point, kept once worked out.
+
+**Mistakes.** (1) Forgetting a phantom next to the pink also took the pink out of the model (`forget_object` blocks
+every colour in its circle, open item 3), and my script then picked "the object nearest the pink's position" without
+checking its colour: the orange picked the cyan cube. Put back. (2) A grasp on the pink measured by eye from the
+overhead picture closed on nothing and pushed the pink 5 cm. Correction: choose by colour and position together,
+and let perception measure (move the arm out of the scene camera's view first).
+
+**The stack (cyan on pink).** The cyan was picked (a held object resting on the table is a collision: the lift needed
+`allow_contact(held, "table")`; the pick's own lift did not have it). Placed at pitch 50 at 36 cm from the orange's
+base, the straight line down stopped at 27 %; a free `plan_pose` reached the release point, but the cyan, 25 degrees
+off level, slid off the pink (lying on its side, a narrow top) and leant against it. Ids changed during the task
+again (`obj18` moved onto a phantom while the arm hid the pink from the scene camera).
+
+**Can any arm reach both?** Pink: orange 36 cm, black 39 cm (borderline), SO-101 44 cm. Cyan: SO-101 38 cm, orange and
+black 42 cm. Every arm works straight down only within about 30 cm; both cubes were at every arm's edge. The
+operator asked for a throw to the orange; declined: the harness caps speed at half the joint limits and opens
+the jaws only after a motion (a release at 0.5 m/s from 10 cm flies about 7 cm, the gap was 19 cm), and people
+kept walking up to the table.
+
+**The orange's shoulder overheated.** After minutes stretched to 36-42 cm, `orange_joint_2` dropped 0.30 rad
+(17 degrees) with no command and set the tool down on the cubes; the bridge then refused its commands (correct: 0.30
+rad from the goal). Servo 2 read 65 C (the others 31-47 C); STS servos cut torque near 70 C. The operator held the
+arms, the stack was stopped (torque off), the arms laid down to cool below 45 C (64 to 61 C in the first minute).
+Not logged by the bridge: a servo's temperature and status. To do: report them in `status()` and refuse long holds
+when hot; keep the orange within about 28 cm.
+
+**Skills** (from norma-core-5's `workspace/skills`, the format only): `agent/.claude/skills/` with `pick-and-place`
+and `recover` (each error message and what to do), loaded by Claude Code from their descriptions; `agent/CLAUDE.md`
+points to them and asks for a new skill after a task no skill covered, with the calls that worked. Their
+`activate_skill`/`create_skill` tools were not taken: Claude Code loads skills itself. `pass-object`: to write after
+a pass that works.
+
+## 5 December, 19:10: the SO-101 stacks the cyan on the pink; the cell masked to its table; the D435f bumped
+
+**The D435f had turned 7.7 degrees** (6.4 mm): the SO-101's jaws were drawn 10 cm off its real jaws. Found with the
+read-only camera check (D435 and UGREEN within 6 mm and 0.4 degrees); placed again from the board, 0.37 px.
+
+**The cell's area** (operator's request: mask what is outside the table cell). Each arm looked for objects in its
+workspace box and 5 cm around it, which in the cell reaches the bag pile (x from 0.26), the laptop and the people:
+big phantom boxes, 30-50 cm long. `cell.yaml` now has `area: {x: [-0.38, 0.24], y: [-0.45, 0.45]}`, passed to every
+arm and cut into its region (`scene.py _region`). Measured: the phantoms from the bag pile gone (one first tried
+edge at x 0.35 still let two through: moved to 0.24). The black loses its reach past x 0.24 for objects.
+
+**The stack.** The operator moved the cubes next to the SO-101 (22 cm from its base). Perception missed both: the cubes
+were within 8 cm of its jaws (open item 3); after a lift it found the cyan, and the pink came by `segment` on its pixel
+(measured 23 mm tall, set to 30 by hand). Pick from above: held, jaws 49 %. The place's carry was refused at 29 %, and
+straight up at 25 %: the SO-101 (5 joints) points straight down only up to 9 cm above that spot (`ik` at each
+height), and `place` hovers 5 cm over the release point (about 9.5 cm). `place(..., hover=0.03)`: placed; the cyan
+rests on the pink, about 1.5 cm off-centre and turned 30 degrees.
+
+![stack, SO-101 camera](images/so101_stack_scene.jpg)
+![stack, from above](images/so101_stack_overhead.jpg)
+![the cell masked: no bag-pile boxes](images/cell_area_masked_overhead.jpg)
+
+## 5 December, 19:40: the SO-101 reverses the stack (pink on cyan), after two grasps on nothing
+
+The cyan off the pink and onto the table at (-0.03, 0.16): first try (`allow_contact(cyan, pink)` for the lift,
+`place(hover=0.03)`). The pink then took three grasps:
+
+- **1st, the jaws closed on nothing and knocked the pink over** onto its side (tag face up). The close-ups at the
+  hover point showed the open jaws around the pink's box, but the SO-101's tag plate hides its jaws from above and
+  the jaws open along the D435f's line of sight: neither picture can show a sideways error of 1-2 cm.
+- **2nd, on the lying pink (perception re-measured it, labelled "red"/"grey" by the tag face): nothing again.**
+  The operator, watching: "you're going more to the right and colliding into the cube". The jaws run about 12 mm in
+  -x of where the model draws them, near this spot.
+- **3rd, by the operator's eye:** hover, `nudge(+15 mm x)`, then "very very slightly to your right" (-3 mm),
+  straight down at speed 0.1, close: held (jaws 64 %, stalled). Placed on the cyan's top with the same +12 mm x
+  correction, `hover=0.03`: the pink rests on the cyan, about 1 cm off-centre.
+
+Not fixed, open item 15: the SO-101's jaws are about 1 cm off the model near (-0.11, 0.16), and no camera here sees
+it (`check_calibration`: the gripper tag is not in view at the hover point). It needs the SO-101 calibrated again on
+its own stack. Until then: an operator watching the descent, or a grasp across the side the error does not cross.
+
+![reversed, SO-101 camera](images/so101_reverse_scene.jpg)
+![reversed, from above](images/so101_reverse_overhead.jpg)
+
+## 5 December, 20:00: reversed again (cyan on pink), every grasp first time, with the +12 mm x correction
+
+Every SO-101 grasp and place target near here shifted +12 mm in x (the 19:40 offset, a 3-line `fix(g)` in the
+kernel, not in the code). Pink off the cyan: held at once (64 %); cyan picked (49 %); cyan placed on the pink.
+Four of four, against one of three at 19:40.
+
+What nearly went wrong: **perception put the top cube of the stack 2-3 cm too far in +x** (obj9 at -0.029; the
+overhead showed it at about -0.045). The overhead close-up at the hover point caught it: the left jaw would have
+landed on the pink. Fixed by `define_object` at the place measured off the overhead picture, at the cube's real size
+(42 x 33 x 30). Likely cause: the D435f sees the top cube's side and the bottom cube merged (it measured the pair
+"white 6 x 5 cm"), and the top cube's box is fitted to the visible part. Not tested further.
+
+The +12 mm is measured at one spot and held over 7 cm here; it is no calibration (open item 15).
+
+![reversed again, SO-101 camera](images/so101_reverse2_scene.jpg)
+![reversed again, from above](images/so101_reverse2_overhead.jpg)
+
+## 5 December, 20:20: reversed a third time (pink on cyan), four of four grasps again
+
+Same procedure, the +12 mm x correction on every target. The cyan off the pink, the pink picked, both first time;
+the pink on the cyan, nearly centred (the best of the three stacks). One hitch: after the pink's lift the cyan was gone
+from the model (the jaws stood 6 cm from it, inside perception's 8 cm blind zone, open item 3), and the place
+script stopped on the missing id with the pink held at 7.5 cm. The cyan was put back with `define_object` from its
+last measurement (it had not moved: the overhead before showed it), then the place ran.
+
+![reversed a third time, SO-101 camera](images/so101_reverse3_scene.jpg)
+![reversed a third time, from above](images/so101_reverse3_overhead.jpg)
+
+## 5 December, 20:40: the orange stacks the cyan on the pink, everything first time
+
+Asked of the orange while the stack stood 56 cm from its base (`who_reaches`: only the SO-101); the operator moved
+the cubes to about 21 cm from it. Servo temperatures before: shoulder (id 2) 34 C, id 4 53 C (holding the raised
+arm, 18 mA); after: unchanged. Model fixes before the grasp: a 12 cm "black" phantom around the orange's own jaws
+(`obj5`) forgotten, the SO-101's stale `pinkt`/`cyant` forgotten, both cubes set to their real heights (measured
+4 mm short: 26 and 18 mm). Grasp across the cyan's short side, one jaw in the 28 mm gap between the cubes; at the
+hover point the "now" jaws sat on the real ones in both cameras (no offset, unlike the SO-101). `pick`: held, 56 %.
+`place([pink centre, top 30 mm])`: the cyan rests on the pink, nearly centred. Then `home()`.
+
+Within 28 cm of its base the orange does in one go what took three tries at 36 cm (18:30).
+
+![orange stack, D435](images/orange_stack_cyan_pink_scene.jpg)
+![orange stack, from above](images/orange_stack_cyan_pink_overhead.jpg)
+
+## 5 December, 21:00: reversing with the orange took both cubes; a `define_object(replace=...)` blind spot fixed
+
+**The orange carried both cubes.** First the line down onto the stack was refused at 11 %: the grasp at yaw 174
+put the wrist roll (joint 7) at -178 degrees, at its limit. The same grasp turned 180 degrees (symmetric jaws)
+put it at 1 degree: fixed. Then the jaws closed at 44 mm on the cyan (30-52 mm), only 14 mm above the joint
+between the cubes; the orange's fingers reach below its pads and caught the pink's top edge. Both cubes went to
+the place point: the pink standing, the cyan tilted across it. The hover checks looked only at the jaws around
+the top cube, never at how deep the fingertips go over the cube below. The planner had not refused it: the
+model's pink was there, but `allow_contact(cyan, pink)` for the lift covered only the held cyan, and the grasp
+search does not count a jaw touching the cube under the one it grasps as a hit when the two overlap in the model.
+Not fixed.
+
+**Then perception could not see the cubes.** `define_object(..., replace=[obj13])` had forgotten the perceived
+cyan the way a phantom is forgotten: a circle where perception never adds anything again. The pink was carried
+into that circle. Fix (`scene.py` `define_object`, `scene_model.py` `forget(block=False)`): `replace` removes
+the perceived object without the block; the agent object already hides a perceived copy at its place
+(`scene_model.py` update). Test: `test_forgetting_without_block_lets_perception_see_that_place_again`. The
+harness was restarted for it (process group, no motion); the restart also cleared the old circles.
+
+**The black, asked next, has no grasp.** The cubes had been moved (by someone at the table) to about
+(0.045, -0.20), 21 cm from the black's base. With both cubes modelled (`pinkb`, `cyanb` tilted on it), every
+grasp from above hits the pink with a jaw, and from the side the cyan is 54 mm long against 46 mm of opening.
+The planner refused, correctly: that is the grasp that took both cubes on the orange. The black did not move.
+Measuring this turned up nothing wrong with the calibration: the black's camera check 12.3 mm, both arms project
+the cell through one D435 calibration identically.
+
 ## Open items
 
 1. ~~The D435 is not placed~~: placed again on 5 Dec, 16:40 (both cameras). Check the jaws drawn on the pictures.
@@ -1462,3 +1615,5 @@ Not benchmarked (`scripts/bench.py` needs the practice world).
     cell.
 12. ~~**The orange's wrist roll (`orange_joint_7`) cannot start a move while holding:** it sags more than the bridge's 0.05 rad first-command rule allows (5 Dec, 17:00)~~: fixed 17:45, the bridge also takes a command the servo already drives to.
 13. **Straight lines near the edge of the reach** stop part of the way when the tilt cannot be kept (the lift after the 17:45 grasp).
+14. **Servo temperature and status are not logged:** the orange's shoulder overheated (65 C) unseen (5 Dec, 18:30).
+15. **The SO-101's jaws are about 1 cm off the model** near (-0.11, 0.16): two grasps closed on nothing (5 Dec, 19:40). Calibrate it again on its own stack.

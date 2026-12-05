@@ -1,6 +1,9 @@
 # The cell: three arms in one robot model (src/rua_cell), one harness. The cell frame is the centre of the board taped to
 # the table, z up. An arm's own settings stay in its single-arm harness config; its base pose comes from its calibration
 # (scripts/cell_bases.py writes bases.yaml from these).
+# The table between the arms, in the cell frame: perception looks for objects only here (the bag pile from x = 0.26, the laptop
+# and the mice at x < -0.4 and the people around the table are outside it). Measured off the UGREEN picture, 5 Dec.
+area: {x: [-0.38, 0.24], y: [-0.45, 0.45]}
 arms:
   # config: rua_agent/config/<name>.yaml   calib: ~/.rua/calib/<name>   serial: its servo bus as Station names it
   orange: {config: elrobot,        prefix: orange_, calib: elrobot,        serial: 5B8E113741, joint_file: config/elrobot/elrobot.control.yaml, overrides: {perception: {wrist: null}}}

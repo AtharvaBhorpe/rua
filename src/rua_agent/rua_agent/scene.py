@@ -86,10 +86,14 @@ class SceneMixin:
 
     def _region(self):
         """The part of the table this arm looks at for objects: its workspace box and 5 cm around, as ((x0, x1), (y0, y1)) in the
-        frame positions are given in (in the cell the box is turned with the arm's base: the rectangle around it)."""
+        frame positions are given in (in the cell the box is turned with the arm's base: the rectangle around it, cut to the cell's area)."""
         ws = self.cfg["workspace"]
         c = np.array([[x, y, 0.0, 1.0] for x in (ws["x"][0] - 0.05, ws["x"][1] + 0.05) for y in (ws["y"][0] - 0.05, ws["y"][1] + 0.05)]) @ self.T_wb.T
-        return (float(c[:, 0].min()), float(c[:, 0].max())), (float(c[:, 1].min()), float(c[:, 1].max()))
+        (x0, x1), (y0, y1) = (float(c[:, 0].min()), float(c[:, 0].max())), (float(c[:, 1].min()), float(c[:, 1].max()))
+        a = self.cfg.get("cell_area")   # in the cell: never past the table between the arms (cell.yaml `area`)
+        if a:
+            x0, x1, y0, y1 = max(x0, a["x"][0]), min(x1, a["x"][1]), max(y0, a["y"][0]), min(y1, a["y"][1])
+        return (x0, x1), (y0, y1)
 
     # ------------------------------------------------------------------ the arm's outline
     def capsules(self, q: dict, offsets=None) -> list:
@@ -327,8 +331,8 @@ class SceneMixin:
             raise HarnessError("size must be three positive numbers (metres)")
         if id is not None and (id in PROTECTED or self.scene.get(str(id)) is not None):
             raise HarnessError(f"the id {id!r} is taken")
-        for r in replace:
-            self.forget_object(r)
+        for r in replace:   # no block: the agent object hides a perceived copy at its place, and a real object moved there later must be seen
+            self.scene.forget(r, block=False)
         o = Obj(str(id) if id is not None else self.scene.new_id(), label or f"defined · {s[0] * 100:.0f}x{s[1] * 100:.0f}x{s[2] * 100:.0f} cm",
                 tuple(color or (200, 200, 200)), c.copy(), s, yaw, float(c[2] - s[2] / 2), source="agent", kind=kind or "object", shape=shape)
         self.scene.add(o)

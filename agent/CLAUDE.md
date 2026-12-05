@@ -92,15 +92,17 @@ Helpers: `rh.color_name(rgb)`, `rh.top_down_yaw(obj)`.
 
 Speed is a fraction of the joint speed limits: 0.3 by default, at most 0.5.
 
-## A typical pick
-```python
-show(ep.annotate("scene"))                        # is the model right? are the jaws "now" on the real jaws?
-o = ep.find(color="red")[0]
-g = ep.grasps(o["id"])["best"]                    # None: read ["message"], it says why
-show(ep.annotate("scene", grasp=g, zoom=True))    # the jaws at "hover" and "grasp": do the pads straddle it, clear of its neighbours?
-r = ep.pick(o["id"], grasp=g)                     # hover, open, straight in, close, attach, straight out
-p = ep.plan_pose([0.20, -0.10, 0.12]); show(ep.annotate("scene", plan=p)); ep.execute(p)   # every other move: draw the plan, look, run
-```
+## Skills: procedures from runs on these arms
+`.claude/skills/<name>/SKILL.md`, each with when it applies, numbered steps, what to check after each, what went
+wrong on the real arms and what fixed it, and how it was done the first time. Take the one that fits before you
+start: `pick-and-place` (one arm), `pass-object` (from one arm to another), `recover` (a refusal, a stop part way,
+a grasp on nothing, a wrong model).
+
+**Write a skill when you finish a task no skill covered, or find a better way than one describes** (edit it).
+`name` in lower-case words joined by hyphens; `description` one sentence saying when it applies; then the steps in
+your own words: name the calls, say what to check, end with what must be true before leaving. Say what you saw on
+these arms, not what should work in general, with the date. Close with "How it was done" on that date: the calls
+that worked, in order, and what came back, failures included.
 
 ## The cell
 Several arms stand around one table and are one robot to the planner: every plan for one arm is

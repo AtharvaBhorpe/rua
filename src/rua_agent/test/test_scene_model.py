@@ -27,6 +27,14 @@ def test_a_forgotten_object_is_not_added_again_by_perception():
         m.forget("obj1")
 
 
+def test_forgetting_without_block_lets_perception_see_that_place_again():
+    m = SceneModel()                                      # define_object(replace=[...]): a cube carried there later must be seen
+    m.update([box((0.2, 0.0))], now=10.0)
+    m.forget("obj1", block=False)
+    m.update([box((0.2, 0.0))], now=11.0)
+    assert [o.id for o in m.all()] == ["obj2"]
+
+
 def test_an_agent_object_replaces_what_perception_had_there():
     m = SceneModel()
     m.update([box((0.2, 0.0)), box((0.3, 0.1))], now=10.0)

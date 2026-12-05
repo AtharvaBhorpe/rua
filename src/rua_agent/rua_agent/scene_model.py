@@ -154,14 +154,14 @@ class SceneModel:
                 del self.objects[o.id]
         self.agent[a.id] = a
 
-    def forget(self, ref) -> None:
-        """Take an object out; perception will not add a perceived one again at that place."""
+    def forget(self, ref, block=True) -> None:
+        """Take an object out; perception will not add a perceived one again at that place (unless `block` is False)."""
         o = self.obj(ref)
         if o.id in self._held_ids():
             raise HarnessError(f"'{o.id}' is in the jaws: open the gripper and detach() first")
         self.objects.pop(o.id, None)
         self.agent.pop(o.id, None)
-        if o.source == "perception":
+        if block and o.source == "perception":
             self.forgotten.append((o.center[:2].copy(), max(0.015, max(o.size[:2]) * 0.6)))
 
     def allow_touch(self, oid: str, allowed: bool, arm=None) -> None:
