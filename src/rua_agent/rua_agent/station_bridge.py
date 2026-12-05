@@ -12,6 +12,7 @@ with the joint's present angle stopped the gripper, which lags its commands, a t
 import logging
 import math
 import time
+import traceback
 from collections import namedtuple
 
 from . import servo_map as sm
@@ -22,6 +23,9 @@ ARM_RAD = 0.05   # a joint takes its first command only this close to where it i
 OUTSIDE_STEPS = 100   # a joint may rest this far outside its range (the SO-101's shoulder, under its own weight); torque on moves it in
 JUMP_RAD = 0.2   # and a later one only this close to the command before (the fastest trajectory steps 0.05 rad in a cycle)
 Arm = namedtuple("Arm", "serial joints read_only")   # joints: servo_map.load(...)
+
+
+DUMP_LEN = 0x47   # a whole register dump: Station once sent one cut short (5 Dec), and reading past its end killed the bridge
 
 
 def _word(dump, register):
@@ -39,7 +43,8 @@ class Bridge:
         whether or not it has read every servo again (5 Dec: some of the orange's servos went 10 s unread)."""
         state, stamp = self.link.latest()
         a = self.arms[arm]
-        return state.get(a.serial, {}), self.clock() - stamp + self.link.lag(a.serial, [j.id for j in a.joints.values()])
+        dumps = {i: d for i, d in state.get(a.serial, {}).items() if len(d) >= DUMP_LEN}   # a short dump is no reading
+        return dumps, self.clock() - stamp + self.link.lag(a.serial, [j.id for j in a.joints.values()])
 
     def start(self):
         """The driver's start-up writes on every servo; then, on an arm that may move, hold where it is and torque on."""
@@ -170,8 +175,17 @@ def main():
         arms[a] = Arm(param(f"{a}.serial", ""), sm.load(param(f"{a}.joint_file", ""), param(f"{a}.prefix", "")), param(f"{a}.read_only", False))
         states[a] = node.create_publisher(JointState, param(f"{a}.states_topic", "/robot_joint_states"), qos_profile_sensor_data)
         node.create_subscription(JointState, param(f"{a}.commands_topic", "/robot_joint_commands"),
-                                 lambda m, a=a: bridge.command(a, m.name, m.position), 1)
+                                 lambda m, a=a: guarded(a, bridge.command, a, m.name, m.position), 1)
     bridge = Bridge(link, arms)
+
+    def guarded(a, f, *args):
+        """A command that fails is not written, and the arm's joints must be met again: the bridge lives on (its end is torque off)."""
+        try:
+            f(*args)
+        except Exception:
+            node.get_logger().error(f"{a}: a command failed, not written:\n{traceback.format_exc(limit=3)}")
+            bridge._disarm(a)
+
     deadline = time.monotonic() + 15.0
     while link.latest()[1] == 0.0 and time.monotonic() < deadline:   # Station's first state
         time.sleep(0.1)
@@ -181,7 +195,12 @@ def main():
 
         def publish():
             for a, pub in states.items():
-                s = bridge.state(a)
+                try:
+                    s = bridge.state(a)
+                except Exception:   # one bad message from Station must not end the bridge: its end switches every arm's torque off
+                    node.get_logger().error(f"{a}: reading Station's state failed, withheld:\n{traceback.format_exc(limit=3)}")
+                    bridge._disarm(a)
+                    continue
                 if s is not None:
                     m = JointState(name=s[0], position=s[1], velocity=s[2])
                     m.header.stamp = node.get_clock().now().to_msg()
@@ -189,7 +208,13 @@ def main():
 
         status = node.create_publisher(String, "/station_bridge/status", 1)
         node.create_timer(0.02, publish)
-        node.create_timer(0.2, lambda: status.publish(String(data=json.dumps(bridge.status()))))
+        def report():
+            try:
+                status.publish(String(data=json.dumps(bridge.status())))
+            except Exception:   # no report is read as stale by the harness: nothing moves
+                node.get_logger().error(f"the status report failed:\n{traceback.format_exc(limit=3)}")
+
+        node.create_timer(0.2, report)
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass

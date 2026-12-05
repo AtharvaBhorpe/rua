@@ -226,3 +226,16 @@ def test_a_servo_not_read_for_a_while_makes_the_arm_stale():
     assert b.state("so101") is not None
     b.command("so101", ["shoulder_pan"], [0.1])
     assert fake.calls == []
+
+
+def test_a_short_register_dump_is_a_missing_reading_not_a_crash():
+    """5 Dec, 13:41: Station sent one servo's dump cut short, the bridge read past its end, died, and the stack switched
+    every arm's torque off: three arms dropped, one holding a cube."""
+    b, fake = so101(); b.start(); fake.calls.clear()
+    full = fake._dump
+    fake._dump = lambda s, i, t: full(s, i, t)[:40] if i == 3 else full(s, i, t)   # servo 3's dump ends before its position
+    assert b.state("so101") is None                      # stale for that moment: nothing moves on it
+    b.command("so101", ["shoulder_pan"], [0.0])
+    assert fake.calls == [] and b.status()["arms"]["so101"]["fresh"] is False
+    fake._dump = full                                    # the next full reading: fresh again
+    assert b.state("so101") is not None

@@ -1150,6 +1150,29 @@ code for all three arms.
 
 **Not tested:** perception of a real object in the cell; a pick in the cell.
 
+## 5 December, 13:40: the orange picks the pink cube; then the bridge crashed and every arm dropped
+
+**The pick.** Perception found the pink cube at (-0.25, -0.05), 44 x 43 mm (measured by hand: 45 x
+41), and the cyan one beside it; only the orange reaches them. Two boxes not on the table, both at
+the edges of the D435's picture (one 17 cm long, through the cyan cube), were taken out with
+`forget_object`; perception at the picture's edge is to be looked at. Grasp: across the short side,
+pitch 75 (straight down is out of the orange's reach that far out), drawn on the UGREEN and the D435
+pictures and checked by eye. `pick` at speed 0.15: the jaws stopped at 72 % open (stalled: something
+between them), the cube attached and lifted to 6 cm. The first pick with the cell.
+
+**The crash.** About 30 s later the Station bridge died with `IndexError` in `state()`: Station had sent
+one servo's register dump cut short, and the bridge read the speed register past its end. Its exit
+shut the whole launch down, and the bridge's last act, as the single-arm driver's, is torque off on
+every arm: all three arms dropped, the orange holding the cube. Corrections: a dump shorter than a
+full one is no reading (that arm is stale for the moment, nothing moves on it); an error while
+reading, reporting or commanding is logged and withheld instead of ending the bridge. Test:
+`test_a_short_register_dump_is_a_missing_reading_not_a_crash` (fails on the old bridge).
+
+Open decision: whether an unexpected end of the bridge should switch torque off (today: the arms
+drop) or leave the servos holding their last goal (the arms freeze, with no controller).
+
+**Clip:** `recordings/20261205-133848-cell_orange_pick_pink.mp4`.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
