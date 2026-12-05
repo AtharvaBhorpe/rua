@@ -7,7 +7,7 @@ import secrets
 import threading
 import time
 import traceback
-from multiprocessing.connection import Client, Listener
+from multiprocessing.connection import Client, Listener, answer_challenge, deliver_challenge
 from pathlib import Path
 
 SERVER_ADDR = ("127.0.0.1", int(os.environ.get("RUA_SERVER_PORT", "6021")))  # RUA_PORT is the arm's serial port (pixi tasks)
@@ -135,14 +135,35 @@ def serve(harness, address=SERVER_ADDR):
     return listener, t
 
 
+def _gate_client(address):
+    """Sign in to `rua gate` (gate.py): the name in the clear, then the token proved both ways without sending it."""
+    user, _, token = os.environ.get("RUA_TOKEN", "").partition(":")
+    if not token:
+        raise HarnessError("RUA_HOST is set: also set RUA_TOKEN=<name>:<token> (ask the cell's operator)")
+    c = Client(address)
+    c.send_bytes(user.encode())
+    try:
+        answer_challenge(c, token.encode())
+        deliver_challenge(c, token.encode())
+    except Exception as e:
+        raise HarnessError(f"the gate at {address[0]}:{address[1]} refused {user}: wrong name or token ({type(e).__name__})") from e
+    return c
+
+
 class Remote:
     """Client-side proxy: remote.plan_pose(...) calls Harness.plan_pose on the server."""
 
-    def __init__(self, address=SERVER_ADDR, retries=1):
+    def __init__(self, address=None, retries=1):
+        """`address` None: the gate at RUA_HOST=<ip>:<port> when set (a teammate's machine, RUA_TOKEN=<name>:<token>), else this machine's server."""
+        gate = address is None and os.environ.get("RUA_HOST")
+        if gate:
+            host, _, port = gate.rpartition(":")
+            address = (host, int(port))
+        address = address or SERVER_ADDR
         last = None
         for _ in range(retries):
             try:
-                self._c = Client(address, authkey=authkey())
+                self._c = _gate_client(address) if gate else Client(address, authkey=authkey())
                 break
             except ConnectionRefusedError as e:
                 last = e
@@ -156,6 +177,11 @@ class Remote:
             self._c.send((name, args, kwargs))
             ok, val = self._c.recv()
         if ok:
+            if isinstance(val, tuple) and len(val) == 3 and val[0] == "__file__":   # a picture from the gate: kept here, its path returned
+                f = Path(os.environ.get("RUA_WORKDIR", Path.home() / ".rua")) / "images" / Path(val[1]).name
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(val[2])
+                return str(f)
             return val
         raise HarnessError(val)
 

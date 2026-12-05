@@ -1487,6 +1487,55 @@ The board did not move (above). Damage: the operator to check.
 **Not done:** `check_calibration` on each arm, a pick in the new layout, the cell stack started on the new
 `bases.yaml`, the KD overhead and D435F placement checked from the board in the cell.
 
+## 5 December, 22:30: the gate, for teammates on the wifi
+
+**What changed.** `rua gate` (new, `gate.py`): teammates drive the cell from their own laptops and agents, one at a
+time, 5 minutes a turn; admins lengthen, shorten or end the current turn and change the length of the next ones
+(`rua remote extend|limit|revoke`). A teammate's `rua kernel`, `rua py`, `rua stop`, `rua status` and the SDK reach it
+with `RUA_HOST` and `RUA_TOKEN`; `rpc.Remote` is the only client code that changed. Guide: `docs/remote.md`.
+
+**Decisions.** *A gate in front of the server, not the server on 0.0.0.0:* the server's one shared key and its
+unpickling would hand the operator's account to anyone on the wifi; the gate adds names, turns and a filter without
+touching the server. *The stdlib's challenge with a per-user key* (name sent first as raw bytes) over TLS or a web
+API: no new dependency, the token never crosses the air; the traffic is still not encrypted (ponytail note in
+`Gate.serve`: an ssh tunnel off the LAN). *Teammates run their own kernel* rather than sharing the operator's: their
+variables, their agent; the operator's kernel and Claude session stay as they were, and are not gated. *A wait of one
+turn after a turn*, not a queue: enough for "5 minutes each" with a handful of people; a queue when there is
+contention. *Stop on every end of a turn*, release included: the next driver never inherits a moving arm.
+
+**Measured.** `test_gate.py`, 2 tests, pass: wrong token refused; observe without a turn, execute refused without
+one; numpy arguments pass and other classes are refused; a picture comes back as a file; `path=` refused; busy
+refusal; extend refused to a member and calibration to a member; an admin's extension, then expiry stops the arm
+once and refuses the holder; revoke stops it again. `test_calls.py` still passes. The CLI against a gate with no
+server: take, extend -100, limit 120, revoke print the right lease (the smoke run also caught the stop message
+claiming success when the server was down, fixed).
+
+**End to end (22:40), the mock ElRobot on its own ROS domain (41), the gate on the wifi address.** Two teammates
+in separate shells, each with their own kernel (`RUA_HOST`, `RUA_TOKEN`, `RUA_KERNEL_PORT`), and an admin. Alice:
+observe without a turn passes, a plan without one is refused; after `rua remote take`, `plan_named("ready")` and
+`execute` moved the arm, and `annotate()` came back as a PNG in her own workdir (below). Bob meanwhile: "busy: held by
+alice, 262 s left", his plan refused, `extend` refused ("for admins"). A wrong token and an unknown name: both
+"refused ... wrong name or token". Over Alice's kernel: an `OrderedDict` and an `object()` refused ("cannot cross the
+gate"), `annotate(path=...)` refused, `calibrate_scene` refused to a member. **Expiry during a motion:** Alice ran a
+slow move to `rest`; the admin extended her by 60 s, then shortened the turn to 1 s left. Her `execute` ended
+PREEMPTED, the gate logged "lease ran out; arm stopped", and the joints, read from the local server every 0.2 s,
+changed until 6.3 s and then not once in the next 7.7 s (joint 2 at -32.1 degrees of the -7.5 to rest move). Her next
+call: refused; Bob then took the turn. **The teammate install:** a fresh venv on the system Python (3.14, the gate
+runs 3.12), `pip install numpy pyyaml` and `pip install -e src/rua_agent`: `rua remote status|take`, `rua kernel` and
+`rua py` all worked through the gate. **The suite** with the stack up: 166 passed, 8 failed, 13 skipped, 2 errors;
+main's tests against the same stack: 164 passed and the same 8 failures and 2 errors (sim grasp and IK refusals,
+`test_cell_bases` on today's calibrations, two cell-model xacro errors), none from the gate.
+
+**Fixed from the run.** `rua gate --host` (bind the wifi address only; 0.0.0.0 also reached the docker and tailscale
+networks); the gate's listen backlog 1 to 16 (two teammates connecting at once); `rua remote` prints a refusal as one
+line, not a traceback; `docs/remote.md`: a venv (Ubuntu's pip refuses installs outside one), `--host`, a second
+kernel's port.
+
+![A teammate's annotate, fetched through the gate](images/gate_teammate_annotate.jpg)
+
+**Not tested.** From a second machine (the teammates were shells on the cell's machine, over its wifi address); the
+real cell; the Rerun viewer through the gate (`view_state` is not served).
+
 ## Open items
 
 1. ~~The D435 is not placed~~: placed again on 5 Dec, 16:40 (both cameras). Check the jaws drawn on the pictures.
