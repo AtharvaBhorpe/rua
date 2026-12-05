@@ -251,3 +251,22 @@ def test_an_unexpected_end_leaves_the_arms_holding():
         end(b, started, deliberate, said.append)
         assert bool(fake.calls) == off, (started, deliberate)
         assert off or "holding" in said[0]
+
+
+def test_a_gripper_closed_on_an_object_can_still_be_opened():
+    """5 Dec, the cell: the orange's gripper, closed on a cube, was disarmed by a moment of stale readings; a closed gripper
+    never meets its command (the cube stops it), so every 'open' was refused as a jump and the cube could not be let go.
+    A gripper armed once takes every command after; it keeps the meeting rule at start-up only."""
+    b, fake = so101(); b.start(); fake.calls.clear()
+    j = b.arms["so101"].joints["gripper"]
+    at = j.rad(fake.steps[BUS][6])
+    b.command("so101", ["gripper"], [at])                  # met where it is: armed
+    fake.set_age(0.6); assert b.state("so101") is None     # a stale moment disarms the arm
+    fake.set_age(0.0); fake.calls.clear()
+    b.command("so101", ["gripper", "shoulder_pan"], [at - 1.0, 0.5])
+    written = {i for c in fake.calls if c[0] == "sync" for i in c[3]}
+    assert 6 in written                                    # the gripper opens
+    assert 1 not in written                                # an arm joint still has to be met again
+    b2, fake2 = so101(); b2.start(); fake2.calls.clear()
+    b2.command("so101", ["gripper"], [0.0])                # never armed: the first command must meet it
+    assert not [c for c in fake2.calls if c[0] == "sync"]

@@ -37,6 +37,7 @@ class Bridge:
         self.link, self.arms, self.clock = link, arms, clock
         self._warned = -math.inf
         self._last = {}   # (arm, joint) -> the last command written; absent until a command has met the joint where it is
+        self._gripper_armed = set()   # (arm, joint) of grippers met once: they take every command after (a closed gripper never meets its command)
 
     def _read(self, arm):
         """{servo id: register dump} of the arm's bus, and how old its oldest servo's reading is: Station sends a message
@@ -109,12 +110,15 @@ class Bridge:
             if n not in a.joints or math.isnan(p):
                 continue
             last = self._last.get((arm, n))
-            # written if it meets the joint where it is, or carries on from the command before (the joint may lag far behind that)
-            if abs(p - present[n]) > ARM_RAD and (last is None or abs(p - last) > JUMP_RAD):
+            # written if it meets the joint where it is, or carries on from the command before (the joint may lag far behind that);
+            # a gripper met once takes every command: held shut on an object it never meets its command again, and must still open
+            if (arm, n) not in self._gripper_armed and abs(p - present[n]) > ARM_RAD and (last is None or abs(p - last) > JUMP_RAD):
                 self._warn("%s %s: a command of %.2f rad, with the joint at %.2f and the last command %s. Not written.",
                            arm, n, p, present[n], "none" if last is None else f"{last:.2f}")
                 continue
             self._last[arm, n] = p
+            if n.endswith("gripper"):
+                self._gripper_armed.add((arm, n))
             goals[a.joints[n].id] = sm.goal(a.joints[n].tick(p))
         if goals:
             try:

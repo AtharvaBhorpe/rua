@@ -1205,6 +1205,39 @@ taken out by hand, to be fixed in perception.
 
 **Clips:** `recordings/20261205-134952-cell_orange_pick_pink_2.mp4`.
 
+## 5 December, 14:20: the handover strip, the SO-101's camera 9.6 degrees off, and a gripper that would not open
+
+**The handover spot.** `cell.handover("orange", "so101")` gave (-0.11, 0.01), but the orange could not
+reach it with the cube held (at any pitch). Measured: the two bases are 76 cm apart and each reaches
+about 38 cm toward the other; at cube height they share a strip 1 to 3 cm wide (y -0.02 to 0.01 at
+x = -0.10), where only a 45 degree tilt works for the orange. The operator chose to try the strip.
+Not fixed: `handover` checks reach without the held object and without the joint margin.
+
+**The SO-101's D435f was 9.6 degrees off.** The cyan cube showed 14 cm from where it stood, and only
+through the SO-101's camera. Test: the board's centre is the cell's origin by definition, so each
+camera should put it at (0, 0, 0): the orange's D435 and UGREEN and the black's D435 did, to 3 mm; the
+SO-101's D435f put it at (-0.108, 0.016, 0.025). Its jaws had drawn right on its own picture because a
+tilt of the camera barely shows near the arm and grows with distance. First I took the SO-101's board
+pose from the D435f instead (wrong: it tilted the table 8.5 degrees in the SO-101's frame, and the
+SO-101 stands flat); reverted from the backup (`~/.rua/calib/so101_pgripper.bak-1415`). Then the D435f
+was placed from the board, as `relocalize_camera` does: it moved 18 mm and turned 9.6 degrees, and the
+board's centre through it is now (0.000, 0.000, 0.000). Cause: this morning's two-camera solve placed
+the D435f from 17 views of the gripper tag, all near the arm; nothing there pins its tilt.
+
+**The gripper that would not open.** The orange set the cube down at the strip, but its jaws stayed at
+74 %: the bridge refused every 'open' (89 times). The gripper had been disarmed by a moment of stale
+readings, and a gripper closed on a cube never meets its command again, so 'open' looked like a jump.
+The cube went back to rest in the jaws; the model had it detached on the table. Correction: a gripper
+met once takes every command after (arm joints keep the full rule; the gripper keeps the meeting rule at
+start-up). Test: `test_a_gripper_closed_on_an_object_can_still_be_opened` (failed first on the old
+bridge, once the test counted only the writes after the stale moment).
+
+**Clip:** `recordings/20261205-135813-cell_handover_orange_so101.mp4`.
+
+**Still open:** the cyan cube's shadow merges with it into one grey box; `forget_object` blocks every
+colour in its circle (forgetting the shadow hid the cyan cube); a cube within about 8 cm of the jaws is
+not added.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
