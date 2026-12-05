@@ -193,7 +193,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         if not G.in_box(self.T_bw[:3, :3] @ p + self.T_bw[:3, 3], self.cfg["workspace"]):
             return False
         seed = {j: v for j, v in self.q_now().items() if j in self.arm.joints}
-        return any(self.arm.reach(p, self._tool_quat(p, pitch), seed, tries=2, tol_m=0.005, tol_deg=5.0, collisions=False) is not None for pitch in (90, 60, 45))
+        return any(self.arm.reach(p, self._tool_quat(p, pitch), seed, tries=2, tol_m=0.005, tol_deg=5.0, collisions=False) is not None for pitch in (90, 60, 45, 30))
 
     # ------------------------------------------------------------------ rules between the arms of a cell
     def _others(self):

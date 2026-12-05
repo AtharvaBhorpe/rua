@@ -3,7 +3,7 @@
 # Harness policy for the ElRobot (7 joints + pgripper). The server enforces these on every
 # motion; the agent cannot change them at run time.
 workspace:            # the tool point must stay inside this box, metres, world frame (x forward, z up, origin on the table)
-  x: [-0.05, 0.30]   # narrower than the orange's: stretched further, the black's shoulder fell 0.3 rad behind its trajectory (5 Dec)
+  x: [-0.05, 0.40]   # as the orange's, to reach the SO-101 (5 Dec, 14:40). It was 0.30 for calibration: stretched that far at speed 0.15, the shoulder fell 0.3 rad behind
   y: [-0.30, 0.30]
   z: [0.008, 0.28]
 table_z: 0.0

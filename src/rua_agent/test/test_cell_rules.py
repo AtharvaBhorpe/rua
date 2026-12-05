@@ -68,7 +68,8 @@ def test_second_arm_refused_while_one_moves():
 
 # ---------------------------------------------------------------- calls that span arms
 def cell_of(a, b):
-    cell = SimpleNamespace(arms={"left": a, "right": b})
+    cell = SimpleNamespace(arms={"left": a, "right": b}, _maps={})
+    cell.reach_map = lambda arm, **k: C.Cell.reach_map(cell, arm, **k)
     cell._point = lambda ref: C.Cell._point(cell, ref)
     cell.who_reaches = lambda p: C.Cell.who_reaches(cell, p)
     return cell
@@ -85,10 +86,10 @@ def test_handover_point_reachable_by_both():
     a, b = pair()
     cell = cell_of(a, b)
     spot = C.Cell.handover(cell, "left", "right")
-    assert np.hypot(*spot["pos"][:2]) < 0.03 and spot["pos"][2] == 0.0   # between the two bases, on the table
+    assert abs(spot["pos"][0]) < 0.03 and spot["pos"][2] == 0.0         # on the line where two toy arms 0.5 m apart overlap, on the table
     assert a.reaches(spot["pos"]) and b.reaches(spot["pos"])
     cell = cell_of(*pair(gap=0.9))
-    with pytest.raises(HarnessError, match="no point"):
+    with pytest.raises(HarnessError, match="do not overlap"):
         C.Cell.handover(cell, "left", "right")
 
 
@@ -157,3 +158,24 @@ def test_together_refused_when_one_goal_unreachable():
         with pytest.raises(HarnessError, match="left") as e:
             C.Cell._joint_goal(cell, "left", goal)
         assert word in str(e.value)
+
+
+# ---------------------------------------------------------------- reach maps: where each arm's tool gets to on the table
+def test_reach_map_and_the_transfer_spot_deepest_in_both():
+    a, b = pair(gap=0.5)
+    cell = SimpleNamespace(arms={"left": a, "right": b}, _maps={})
+    cell.reach_map = lambda arm, **k: C.Cell.reach_map(cell, arm, **k)
+    m = np.array(cell.reach_map("left", step=0.02))
+    assert len(m) > 20
+    d = np.hypot(m[:, 0] + 0.25, m[:, 1])                       # from the left arm's base
+    assert d.max() < 0.30 and d.min() > 0.03                    # a ring around it, as far as the toy arm reaches at that height
+    assert cell.reach_map("left", step=0.02) is cell._maps["left", 0.02, 0.03]   # cached
+    spot = C.Cell.handover(cell, "left", "right")
+    assert a.reaches(spot["pos"]) and b.reaches(spot["pos"])
+    assert abs(spot["pos"][0]) < 0.03                                   # in the overlap: a line midway between two toy arms 0.5 m apart
+    assert spot["margin_m"] > 0.0
+    far = pair(gap=0.9)
+    cell = SimpleNamespace(arms={"left": far[0], "right": far[1]}, _maps={})
+    cell.reach_map = lambda arm, **k: C.Cell.reach_map(cell, arm, **k)
+    with pytest.raises(HarnessError, match="do not overlap"):
+        C.Cell.handover(cell, "left", "right")

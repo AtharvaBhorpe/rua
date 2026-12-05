@@ -36,6 +36,7 @@ class Cell:
         first = next(iter(self.arms.values()))
         self.ros, self.workdir = first.ros, first.workdir
         self.plans, self._ids = {}, itertools.count(1)   # plans that move several arms
+        self._maps = {}   # reach maps: (arm, step, z) -> reached points; (..., 'miss') -> missed ones
 
     def describe(self):
         """Each arm: where its base stands in the cell frame, its workspace box (in its own frame: x forward from that base), what it holds."""
@@ -62,20 +63,40 @@ class Cell:
         p = self._point(ref)
         return [n for n, h in self.arms.items() if h.reaches(p)]
 
-    def handover(self, a, b):
-        """A point on the table both arms reach, for one to put an object down and the other to pick it up: the nearest
-        such point to the middle between their bases. {"pos": [x, y, z], "yaw_deg": the direction from a's base to b's}."""
+    def reach_map(self, arm, step=0.02, z=0.03):
+        """Where `arm`'s tool reaches on the table: [[x, y], ...] on a grid of `step` metres, at height `z` above the table, from
+        straight down to 30 degrees, inside its workspace and joint margin, obstacles aside. Worked out once and kept."""
+        key = (arm, step, z)
+        if key not in self._maps:
+            from .scene import SceneMixin
+            h = self.arms[arm]
+            (x0, x1), (y0, y1) = SceneMixin._region(h)
+            hit, miss = [], []
+            grid = lambda lo, hi: np.arange(np.ceil(lo / step) * step, hi + 1e-9, step)   # one grid in the cell frame for every arm: their points meet  # noqa: E731
+            for x in grid(x0, x1):
+                for y in grid(y0, y1):
+                    (hit if h.reaches([x, y, 0.0], lift=z) else miss).append([round(float(x), 3), round(float(y), 3)])
+            self._maps[key], self._maps[key + ("miss",)] = hit, miss
+        return self._maps[key]
+
+    def handover(self, a, b, step=0.02):
+        """Where `a` puts an object down for `b` to pick up: the table point both reach that lies deepest inside both arms' reach
+        maps (furthest from either edge), so neither works at its limit. {"pos", "yaw_deg" (from a's base to b's), "margin_m"
+        (how far it is from the nearer edge)}."""
         for n in (a, b):
             if n not in self.arms:
                 raise HarnessError(f"no arm '{n}'. Arms: {sorted(self.arms)}")
+        hits = {n: np.array(self.reach_map(n, step=step)).reshape(-1, 2) for n in (a, b)}
+        edge = {n: np.array(self._maps[(n, step, 0.03, "miss")]).reshape(-1, 2) for n in (a, b)}
+        both = [p for p in hits[a] if len(hits[b]) and np.min(np.hypot(*(hits[b] - p).T)) < step / 2]
+        if not both:
+            raise HarnessError(f"the reach of {a} and {b} do not overlap on the table: pass through a third arm, or move one closer "
+                               "(reach_map shows where each reaches)")
+        depth = lambda p: min(float(np.min(np.hypot(*(edge[n] - p).T))) if len(edge[n]) else 1.0 for n in (a, b))  # noqa: E731
+        p = max(both, key=depth)
         pa, pb = self.arms[a].T_wb[:3, 3], self.arms[b].T_wb[:3, 3]
-        mid = (pa[:2] + pb[:2]) / 2
-        steps = np.arange(-0.20, 0.2001, 0.02)
-        for dx, dy in sorted(((x, y) for x in steps for y in steps), key=lambda d: np.hypot(*d)):
-            p = [float(mid[0] + dx), float(mid[1] + dy), 0.0]
-            if {a, b} <= set(self.who_reaches(p)):
-                return {"pos": [round(p[0], 3), round(p[1], 3), 0.0], "yaw_deg": round(float(np.degrees(np.arctan2(pb[1] - pa[1], pb[0] - pa[0]))), 1)}
-        raise HarnessError(f"no point on the table within 20 cm of the middle between {a} and {b} is in reach of both: pass through a third arm (who_reaches says who reaches where)")
+        return {"pos": [round(float(p[0]), 3), round(float(p[1]), 3), 0.0], "yaw_deg": round(float(np.degrees(np.arctan2(pb[1] - pa[1], pb[0] - pa[0]))), 1),
+                "margin_m": round(depth(p), 3)}
 
     def stop(self):
         """Every arm, whichever is moving."""
@@ -223,4 +244,5 @@ class Cell:
             v["arms"].append({"name": h.name, "base": h.T_wb[:2, 3].tolist(), "box": [[float(x), float(y), 0.001] for x, y, *_ in box], "tcp": h.arm.pose(q).tolist(),
                               "gripper": h._pct(q.get(h.gripper_joint, float("nan"))) / 100, "jaw_max": h.cfg["gripper"]["jaw_max_m"],
                               "held": h.scene.held and h.scene.held["id"]})
+        v["reach"] = {k[0]: m for k, m in self._maps.items() if len(k) == 3}   # the reach maps worked out so far (cell.reach_map)
         return v
