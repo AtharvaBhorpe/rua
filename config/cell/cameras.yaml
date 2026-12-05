@@ -10,4 +10,5 @@ ugreen_high:   {model: UGREEN,           usb_port: 1.3.2.3.4.4, where: above and
 kd_overhead:   {model: KD-USB wide angle, usb_port: 1.3.1.2,    topic: /so101_overhead_kd, where: overhead, immediately right of the SO-101, looking towards the orange ElRobot,
                 lens: config/so101/kd_overhead_camera_calibration.yaml, pose: relocalize from the centre board}
 d435f:         {model: RealSense D435F,  serial: "327122077416", topic: /camera/camera, where: above the board and the SO-101, pose: calibrate_scene / relocalize from the centre board}
-d435:          {model: RealSense D435,   usb_port: 1.3.2.3.3,   where: above and between the black and orange ElRobots, pose: relocalize from the centre board}
+d435:          {model: RealSense D435,   serial: "233522073120", usb_port: "1.1", where: above and between the black and orange ElRobots, pose: relocalize from the centre board}
+# Open a RealSense through its driver (realsense2_camera), not /dev/videoN: read raw, its colour frames come back cut off, the rest green.
