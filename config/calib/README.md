@@ -9,6 +9,7 @@ mkdir -p ~/.rua/calib && cp -r config/calib/elrobot config/calib/elrobot_black c
 
 Per arm, in that arm's own frame: `robot.json` (joint offsets, the gripper tag's mount), `table.json` (the
 centre board's pose: the cell places the arm from it), `scene_camera.json` and `overhead_camera.json` (the
-fixed cameras), `wrist_camera.json`. Known state when copied: the D435's pose (`elrobot` and `elrobot_black`
-`scene_camera.json`) is out of date, as the camera was moved after it; place it again with
-`scripts/place_cam.py`. A copy, not the live files: after a new calibration, copy them again.
+fixed cameras), `wrist_camera.json`. Known state when copied (5 Dec, 16:40): all three fixed cameras placed again
+from the board on Ubuntu (the D435 and D435f `scene_camera.json`, the UGREEN `overhead_camera.json` with
+`scripts/place_cam.py --overhead`); the joint offsets (`robot.json`) and the board poses (`table.json`) are from
+before the move and not checked since. A copy, not the live files: after a new calibration, copy them again.
