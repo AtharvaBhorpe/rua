@@ -47,6 +47,12 @@ class Bridge:
             missing = [str(j.id) for j in arm.joints.values() if j.id not in dumps]
             if missing:
                 raise RuntimeError(f"{name}: bus {arm.serial} has no servo {', '.join(missing)}. Check its cable.")
+            for j in arm.joints.values():   # the goal at torque-on is read before the writes: a new homing offset would shift it
+                stored, want = _word(dumps[j.id], 31), j.settings.get("homing_offset")
+                stored = -(stored & 0x7FF) if stored & 0x800 else stored
+                if want is not None and stored != want:
+                    raise RuntimeError(f"{name}: servo {j.id} holds homing offset {stored}, its joint file says {want}. "
+                                       "Is this the joint file of this arm? Calibrate the arm, or give it its own file.")
         for name, arm in self.arms.items():
             dumps, _ = self._read(name)
             for j in arm.joints.values():
@@ -61,6 +67,7 @@ class Bridge:
         dumps, age = self._read(arm)
         joints = self.arms[arm].joints
         if age > STALE_S or any(j.id not in dumps for j in joints.values()):
+            self._disarm(arm)   # after a gap every joint must be met again, whether or not a command came during it
             return None
         speed = [_word(dumps[j.id], sm.SPEED) for j in joints.values()]   # magnitude, sign in bit 15
         return (list(joints), [j.rad(_word(dumps[j.id], sm.POSITION)) for j in joints.values()],
@@ -71,8 +78,10 @@ class Bridge:
         if a.read_only:
             return
         if now is None:
-            for n in a.joints:   # after a gap every joint must be met again
-                self._last.pop((arm, n), None)
+            return
+        if not self._torque(arm):   # a servo lost power: it is limp, and the settings written at start are gone
+            self._disarm(arm)
+            self._warn("%s: a servo's torque is off. No command is written: start the stack again.", arm)
             return
         present, goals = dict(zip(now[0], now[1])), {}
         for n, p in zip(names, positions):
@@ -81,23 +90,42 @@ class Bridge:
             last = self._last.get((arm, n))
             # written if it meets the joint where it is, or carries on from the command before (the joint may lag far behind that)
             if abs(p - present[n]) > ARM_RAD and (last is None or abs(p - last) > JUMP_RAD):
-                if self.clock() - self._warned > 1.0:
-                    self._warned = self.clock()
-                    log.warning("%s %s: a command of %.2f rad, with the joint at %.2f and the last command %s. Not written.",
-                                arm, n, p, present[n], "none" if last is None else f"{last:.2f}")
+                self._warn("%s %s: a command of %.2f rad, with the joint at %.2f and the last command %s. Not written.",
+                           arm, n, p, present[n], "none" if last is None else f"{last:.2f}")
                 continue
             self._last[arm, n] = p
             goals[a.joints[n].id] = sm.goal(a.joints[n].tick(p))
         if goals:
-            self.link.sync_write(a.serial, sm.GOAL, goals)
+            try:
+                self.link.sync_write(a.serial, sm.GOAL, goals)
+            except Exception as e:   # Station gone mid-motion: the node must live to say so and to come back
+                self._disarm(arm)
+                self._warn("%s: a command could not be written (%r).", arm, e)
 
     def stop(self):
-        for a in self.arms.values():
+        for name, a in self.arms.items():
             if not a.read_only:
-                self.link.sync_write(a.serial, sm.TORQUE, {j.id: b"\x00" for j in a.joints.values()})
+                try:
+                    self.link.sync_write(a.serial, sm.TORQUE, {j.id: b"\x00" for j in a.joints.values()})
+                except Exception as e:   # the other arms still get theirs
+                    log.error("%s: torque could not be switched off (%r)", name, e)
 
     def status(self):
-        return {"arms": {n: {"fresh": self.state(n) is not None, "age_s": self._read(n)[1]} for n in self.arms}}
+        return {"arms": {n: {"fresh": self.state(n) is not None, "age_s": self._read(n)[1], "torque": self._torque(n)} for n in self.arms}}
+
+    def _torque(self, arm):
+        """Every servo of the arm reads torque on (or the arm is read-only and has none)."""
+        dumps, a = self._read(arm)[0], self.arms[arm]
+        return a.read_only or all(dumps.get(j.id, b"")[sm.TORQUE:sm.TORQUE + 1] == b"\x01" for j in a.joints.values())
+
+    def _disarm(self, arm):
+        for n in self.arms[arm].joints:
+            self._last.pop((arm, n), None)
+
+    def _warn(self, *msg):
+        if self.clock() - self._warned > 1.0:   # at most one a second
+            self._warned = self.clock()
+            log.warning(*msg)
 
 
 def main():
@@ -131,23 +159,23 @@ def main():
     deadline = time.monotonic() + 15.0
     while link.latest()[1] == 0.0 and time.monotonic() < deadline:   # Station's first state
         time.sleep(0.1)
-    bridge.start()
-    node.get_logger().info(f"station bridge: {', '.join(f'{a} on {arm.serial}' + (' (read only)' if arm.read_only else '') for a, arm in arms.items())}")
-
-    def publish():
-        for a, pub in states.items():
-            s = bridge.state(a)
-            if s is not None:
-                m = JointState(name=s[0], position=s[1], velocity=s[2])
-                m.header.stamp = node.get_clock().now().to_msg()
-                pub.publish(m)
-
-    status = node.create_publisher(String, "/station_bridge/status", 1)
-    node.create_timer(0.02, publish)
-    node.create_timer(0.2, lambda: status.publish(String(data=json.dumps(bridge.status()))))
     try:
+        bridge.start()
+        node.get_logger().info(f"station bridge: {', '.join(f'{a} on {arm.serial}' + (' (read only)' if arm.read_only else '') for a, arm in arms.items())}")
+
+        def publish():
+            for a, pub in states.items():
+                s = bridge.state(a)
+                if s is not None:
+                    m = JointState(name=s[0], position=s[1], velocity=s[2])
+                    m.header.stamp = node.get_clock().now().to_msg()
+                    pub.publish(m)
+
+        status = node.create_publisher(String, "/station_bridge/status", 1)
+        node.create_timer(0.02, publish)
+        node.create_timer(0.2, lambda: status.publish(String(data=json.dumps(bridge.status()))))
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        bridge.stop()   # torque off, as the driver does when it is deactivated
+        bridge.stop()   # torque off, as the driver does when it is deactivated; also when start() fails partway

@@ -619,7 +619,7 @@ elbow never moved uncommanded: the first guard held the joints that were far fro
 | Gripper | close: 0.7 % open; open: 99.4 %; neither stalled |
 | Stop (Ctrl-C on the stack) | all six servos torque off |
 | Station stopped under the running stack | reported stale within a second, joint messages stop; fresh 6 s after Station is back |
-| Offline tests | 84 pass (49 before), 12 skipped (they need the practice-world server) |
+| Offline tests, at the end of the session | 84 pass (49 before) |
 
 ![Rest, and the `ready` pose reached through MoveIt, the bridge and Station](images/station_so101_ready.jpg)
 
@@ -630,13 +630,31 @@ jump at torque-on) and `recordings/20261205-044359-station-so101-moveit.mp4` (15
 starts, wrist roll, `ready`, the gripper stopping short, `rest`). The gripper's second, full close
 is not on a clip: the recording had ended.
 
+**After a review of the whole branch** (a fresh reviewer, read-only), five more corrections, each
+with a test that failed first:
+
+| found | correction |
+|---|---|
+| A gap in the readings disarmed a joint only if a command arrived during it. Power lost while a controller held still, the limp arm moved by hand, power back: the old pose would have been commanded | the gap itself disarms |
+| A write that failed (Station reconnecting) raised out of the node: the bridge died mid-motion and never came back | a failed write disarms the arm and is logged; a start that fails partway still ends with torque off; one unreachable arm does not stop the others being switched off |
+| The goal at torque-on is read before the start-up writes, and writing a different homing offset shifts the reading: an arm given another arm's joint file would jump | the bridge refuses to start when a servo's stored homing offset is not its joint file's |
+| A servo that lost power came back limp, without its start-up settings, and was reported fresh | an arm with a servo whose torque reads off takes no commands, and the status says so |
+| The launch's wait for the first reading could end at once (the topic not yet known), and a dead bridge left the stack running on frozen angles | the wait names the message type; the stack stops when the bridge does |
+
+The whole suite then ran against the mock arm and the practice world on their own ROS domain and
+port: 101 pass (89 offline, 12 simulator), in 3.6 minutes.
+
 **Not tested.**
 
-- The simulator suite and the benchmark: the real arms were powered throughout.
+- **The corrections from the review have not run on the real arm**: the next start of
+  `pixi run so101-station` is their first.
+- The benchmark (it needs the Rerun window recorded; not run).
 - Either ElRobot on Station. Three arms at once. A long or fast trajectory. A pick.
-- Station restarted while a trajectory runs (only while the arm was still).
-- The servo settings written at start are in RAM: if an arm loses power while the bridge runs, they
-  are gone and the bridge does not write them again.
+- Station restarted while a trajectory runs (only while the arm was still, torque off).
+- Left as they are, from the review: a joint within 0.05 rad of zero still takes the stray 0.0 at
+  start (under 3 degrees); the harness refuses on stale readings at `execute` and `gripper`, not
+  at planning; a gripper move asked to take under a quarter of a second is refused by the bridge
+  and reads as `stalled`; `station-fetch` checks no checksum.
 
 ## Open items
 

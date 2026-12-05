@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, RegisterEventHandler
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, RegisterEventHandler, Shutdown
 from launch.event_handlers import OnProcessExit
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
@@ -48,9 +48,10 @@ def _setup(context):
     spawn = lambda name: Node(package="controller_manager", executable="spawner", arguments=[name, "--controller-manager", "/controller_manager"], output="screen")
     # A controller takes the arm's angles as it finds them when it starts, and the topic-based hardware reports 0.0 until
     # the bridge's first message: controllers started 55 ms too early held the arm's reference at zero (5 Dec).
-    first_reading = ExecuteProcess(cmd=["ros2", "topic", "echo", "--once", "/robot_joint_states"], output="log")
+    # (with the type given, echo waits for the topic; without it, it gives up when the topic is not there yet)
+    first_reading = ExecuteProcess(cmd=["ros2", "topic", "echo", "--once", "/robot_joint_states", "sensor_msgs/msg/JointState"], output="log")
     return [
-        Node(package="rua_agent", executable="station_bridge", output="screen", parameters=[{
+        Node(package="rua_agent", executable="station_bridge", output="screen", on_exit=Shutdown(reason="the station bridge stopped"), parameters=[{
             "station": arg("station"), "arms": ["so101"], "so101.serial": arg("serial"),
             "so101.joint_file": arg("joint_config_file"), "so101.read_only": read_only}]),
         Node(package="robot_state_publisher", executable="robot_state_publisher", parameters=[cfg.robot_description], output="screen"),

@@ -14,8 +14,10 @@ RAD = 2 * math.pi / 4096
 
 
 def so101(present=None, read_only=False):
-    fake = FakeLink({BUS: present or {i: 2048 for i in range(1, 7)}})
-    return Bridge(fake, {"so101": Arm(BUS, servo_map.load(SO101), read_only)}, clock=fake.clock), fake
+    joints = servo_map.load(SO101)
+    fake = FakeLink({BUS: present or {i: 2048 for i in range(1, 7)}},
+                    offsets={(BUS, j.id): j.settings["homing_offset"] for j in joints.values()})   # the servos hold this file's calibration
+    return Bridge(fake, {"so101": Arm(BUS, joints, read_only)}, clock=fake.clock), fake
 
 
 def test_start_writes_each_servos_settings_then_holds_where_it_is_then_torque_on():
@@ -96,7 +98,7 @@ def test_stale_readings_are_withheld_and_nothing_is_written():
 
 def test_fresh_readings_are_reported_fresh():
     b, fake = so101(); fake.set_age(0.1)
-    assert b.status() == {"arms": {"so101": {"fresh": True, "age_s": pytest.approx(0.1)}}}
+    assert b.status() == {"arms": {"so101": {"fresh": True, "age_s": pytest.approx(0.1), "torque": False}}}   # not started: torque is off
 
 
 def test_unknown_joint_in_a_command_is_ignored():
@@ -136,3 +138,45 @@ def test_a_command_that_jumps_from_the_one_before_is_not_written():
     b, fake = so101(); b.start(); b.command("so101", ["shoulder_pan"], [0.0]); fake.calls.clear()
     b.command("so101", ["shoulder_pan"], [0.3])
     assert fake.calls == []
+
+
+# ---- from the review of the branch
+
+def test_a_gap_in_the_readings_disarms_even_when_no_command_came_during_it():
+    # power lost while a controller holds, the limp arm moved by hand, power back: the old pose must not be commanded
+    b, fake = so101(); b.start(); b.command("so101", ["shoulder_pan"], [0.0])
+    fake.set_age(5.0); assert b.state("so101") is None          # the 50 Hz publisher asks; no command arrives
+    fake.set_step(BUS, 1, 2048 + 1100); fake.set_age(0.0); fake.calls.clear()
+    b.command("so101", ["shoulder_pan"], [0.0])
+    assert fake.calls == []
+
+
+def test_a_write_that_fails_does_not_raise_and_the_joint_must_be_met_again():
+    b, fake = so101(); b.start(); b.command("so101", ["shoulder_pan"], [0.0]); fake.calls.clear()
+    fake.fail = {BUS}; b.command("so101", ["shoulder_pan"], [0.1]); fake.fail = set()   # Station gone for one command
+    b.command("so101", ["shoulder_pan"], [0.15])                                          # carries on from a command that was never written
+    assert fake.calls == []
+
+
+def test_stop_goes_on_to_the_next_arm_when_one_cannot_be_reached():
+    joints = servo_map.load(SO101)
+    fake = FakeLink({"A": {i: 2048 for i in range(1, 7)}, "B": {i: 2048 for i in range(1, 7)}})
+    b = Bridge(fake, {"a": Arm("A", joints, False), "b": Arm("B", joints, False)}, clock=fake.clock)
+    fake.fail = {"A"}; b.stop()
+    assert fake.calls == [("sync", "B", 40, {i: b"\x00" for i in range(1, 7)})]
+
+
+def test_start_refuses_a_joint_file_that_is_not_this_arms_calibration():
+    # the goal at torque-on is read before the start-up writes; a different homing offset would shift it, and the arm would jump
+    b, fake = so101(); fake.offsets[BUS, 6] = 5                  # the file says -779
+    with pytest.raises(RuntimeError, match=r"servo 6.*homing offset 5.*-779"):
+        b.start()
+    assert fake.calls == []
+
+
+def test_an_arm_whose_servo_has_lost_torque_takes_no_commands():
+    # a servo that lost power comes back limp and without the settings written at start: the stack must be started again
+    b, fake = so101(); b.start(); b.command("so101", ["shoulder_pan"], [0.0])
+    fake.torque[BUS, 3] = 0; fake.calls.clear()
+    b.command("so101", ["shoulder_pan"], [0.01])
+    assert fake.calls == [] and b.status()["arms"]["so101"]["torque"] is False

@@ -2,8 +2,11 @@
 
 
 class FakeLink:
-    def __init__(self, buses):   # {bus serial: {servo id: step}}
+    def __init__(self, buses, offsets=None):   # {bus serial: {servo id: step}}, {(serial, servo): stored homing offset}
         self.steps = {s: dict(m) for s, m in buses.items()}
+        self.offsets = dict(offsets or {})
+        self.torque = {}         # (serial, servo) -> the torque register, as the writes left it
+        self.fail = set()        # bus serials whose writes raise, as a lost connection does
         self.speeds = {}         # (serial, servo) -> raw speed register
         self.calls = []          # ("write", serial, servo, register, value) | ("sync", serial, register, {servo: value})
         self.stamp = self.now = 100.0
@@ -22,6 +25,9 @@ class FakeLink:
 
     def _dump(self, serial, servo, step):
         d = bytearray(0x47)
+        h = self.offsets.get((serial, servo), 0)
+        d[31:33] = (abs(h) | (0x800 if h < 0 else 0)).to_bytes(2, "little")
+        d[40] = self.torque.get((serial, servo), 0)
         d[56:58] = step.to_bytes(2, "little")
         d[58:60] = self.speeds.get((serial, servo), 0).to_bytes(2, "little")
         return bytes(d)
@@ -29,8 +35,16 @@ class FakeLink:
     def latest(self):
         return {s: {i: self._dump(s, i, t) for i, t in m.items()} for s, m in self.steps.items()}, self.stamp
 
+    def _sent(self, serial, register, values):
+        if serial in self.fail:
+            raise ConnectionError("not connected to Station")
+        if register == 40:
+            self.torque.update({(serial, i): v[0] for i, v in values.items()})
+
     def write(self, serial, servo, register, value):
+        self._sent(serial, register, {servo: value})
         self.calls.append(("write", serial, servo, register, value))
 
     def sync_write(self, serial, register, values):
+        self._sent(serial, register, values)
         self.calls.append(("sync", serial, register, dict(values)))

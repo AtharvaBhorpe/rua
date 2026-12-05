@@ -287,6 +287,10 @@ torque on. When it stops it switches torque off.
 - *After that, commands must be continuous.* Each command must be within 0.2 rad of the one before.
   It is not compared with the joint: jaws closing on an object lag their commands on purpose.
 
+It also refuses to start an arm whose servos hold a different homing offset from its joint file (the
+wrong file for that arm), and to command an arm with a servo whose torque has gone off (it lost
+power, and its start-up settings with it).
+
 Two things had to change above the bridge as well: the controllers start only after the bridge's first
 message, and they take the measured angles as their starting point, not the hardware's initial zeros.
 
