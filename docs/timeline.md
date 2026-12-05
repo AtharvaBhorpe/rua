@@ -1437,6 +1437,32 @@ Not benchmarked (`scripts/bench.py` needs the practice world).
 ![placed, from above](images/orange_pink2_placed_overhead.jpg)
 ![placed, the D435](images/orange_pink2_placed_scene.jpg)
 
+## 5 December, 22:30: the gate, for teammates on the wifi
+
+**What changed.** `rua gate` (new, `gate.py`): teammates drive the cell from their own laptops and agents, one at a
+time, 5 minutes a turn; admins lengthen, shorten or end the current turn and change the length of the next ones
+(`rua remote extend|limit|revoke`). A teammate's `rua kernel`, `rua py`, `rua stop`, `rua status` and the SDK reach it
+with `RUA_HOST` and `RUA_TOKEN`; `rpc.Remote` is the only client code that changed. Guide: `docs/remote.md`.
+
+**Decisions.** *A gate in front of the server, not the server on 0.0.0.0:* the server's one shared key and its
+unpickling would hand the operator's account to anyone on the wifi; the gate adds names, turns and a filter without
+touching the server. *The stdlib's challenge with a per-user key* (name sent first as raw bytes) over TLS or a web
+API: no new dependency, the token never crosses the air; the traffic is still not encrypted (ponytail note in
+`Gate.serve`: an ssh tunnel off the LAN). *Teammates run their own kernel* rather than sharing the operator's: their
+variables, their agent; the operator's kernel and Claude session stay as they were, and are not gated. *A wait of one
+turn after a turn*, not a queue: enough for "5 minutes each" with a handful of people; a queue when there is
+contention. *Stop on every end of a turn*, release included: the next driver never inherits a moving arm.
+
+**Measured.** `test_gate.py`, 2 tests, pass: wrong token refused; observe without a turn, execute refused without
+one; numpy arguments pass and other classes are refused; a picture comes back as a file; `path=` refused; busy
+refusal; extend refused to a member and calibration to a member; an admin's extension, then expiry stops the arm
+once and refuses the holder; revoke stops it again. `test_calls.py` still passes. The CLI against a gate with no
+server: take, extend -100, limit 120, revoke print the right lease (the smoke run also caught the stop message
+claiming success when the server was down, fixed).
+
+**Not tested.** Against a running harness (`rua serve`) or the real cell; from a second machine on the wifi;
+`pip install -e src/rua_agent` on a teammate's laptop; the Rerun viewer through the gate (`view_state` is not served).
+
 ## Open items
 
 1. ~~The D435 is not placed~~: placed again on 5 Dec, 16:40 (both cameras). Check the jaws drawn on the pictures.
