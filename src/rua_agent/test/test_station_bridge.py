@@ -121,3 +121,18 @@ def test_start_refuses_on_stale_readings():
     with pytest.raises(RuntimeError, match=r"0\.6 s old"):
         b.start()
     assert fake.calls == []
+
+
+def test_a_joint_that_lags_its_commands_still_gets_them():
+    # 5 Dec, the real SO-101: the jaws lagged a one-second close by 0.51 rad, the command was refused as "far from the joint",
+    # and so was every command after it: the gripper stopped at 70 % open and reported an object that was not there
+    b, fake = so101(); b.start(); b.command("so101", ["gripper"], [2.2028]); fake.calls.clear()   # armed, jaws closed at step 2048
+    for i in range(1, 9):
+        b.command("so101", ["gripper"], [2.2028 - 0.1 * i])                                         # opening; the servo has not moved yet
+    assert len(fake.calls) == 8
+
+
+def test_a_command_that_jumps_from_the_one_before_is_not_written():
+    b, fake = so101(); b.start(); b.command("so101", ["shoulder_pan"], [0.0]); fake.calls.clear()
+    b.command("so101", ["shoulder_pan"], [0.3])
+    assert fake.calls == []

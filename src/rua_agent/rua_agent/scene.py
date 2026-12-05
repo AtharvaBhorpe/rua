@@ -70,6 +70,7 @@ class SceneMixin:
         z = self.cfg["table_z"]
         self._table = Obj("table", "table", (176, 196, 214), np.array([0.2, 0.0, z - 0.026]), np.array([1.2, 1.2, 0.05]), 0.0, z - 0.051, source="harness", kind="table")
         self.ros.apply_scene(PlanningScene(world=PlanningSceneWorld(collision_objects=[self._co(self._table)])))
+        self.ros.set_allowed("table", [self.cfg.get("base_link", "base_link")], True)   # the base stands on it
 
     # ------------------------------------------------------------------ the arm's outline
     def capsules(self, q: dict, offsets=None) -> list:

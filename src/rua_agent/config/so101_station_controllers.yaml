@@ -18,6 +18,9 @@ arm_controller:
     state_interfaces: [position, velocity]
     allow_partial_joints_goal: false
     allow_nonzero_velocity_at_trajectory_end: true
+    # start from the measured angles: the topic-based hardware's command interfaces begin at 0.0, and by default this
+    # controller would take that as where the arm is and hold it there
+    set_last_command_interface_value_as_state_on_activation: false
     constraints:
       stopped_velocity_tolerance: 0.05
       goal_time: 1.0
@@ -31,6 +34,9 @@ arm_controller:
 gripper_controller:
   ros__parameters:
     joints: [gripper]
+    # start from the measured angles: the topic-based hardware's command interfaces begin at 0.0, and by default this
+    # controller would take that as where the arm is and hold it there
+    set_last_command_interface_value_as_state_on_activation: false
     command_interfaces: [position]
     state_interfaces: [position, velocity]
     allow_partial_joints_goal: false

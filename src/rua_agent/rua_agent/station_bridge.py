@@ -3,8 +3,10 @@
 Station owns the serial buses. This does what the C++ driver (so_arm101_pgripper_hardware) did on the port itself:
 the same start-up writes, the same step and angle rules (servo_map.py), torque off when it stops. Two rules are its own:
 readings older than STALE_S are not passed on, and a joint takes no command until one arrives within ARM_RAD of
-where the joint is. ros2_control commands 0.0 on every joint until a controller takes it over, and a controller's first
-command is the joint's present angle: on 5 December a looser rule let the real SO-101's wrist go to zero at start-up.
+where the joint is; after that each command must be within JUMP_RAD of the one before. ros2_control commands 0.0 on
+every joint until a controller takes it over, and a controller's first command is the joint's present angle: on
+5 December a looser rule let the real SO-101's wrist go to zero at start-up, and a rule that compared every command
+with the joint's present angle stopped the gripper, which lags its commands, a third of the way closed.
 """
 
 import logging
@@ -17,7 +19,7 @@ from . import servo_map as sm
 log = logging.getLogger("rua.bridge")
 STALE_S = 0.5
 ARM_RAD = 0.05   # a joint takes its first command only this close to where it is
-JUMP_RAD = 0.5   # and no later command farther than this
+JUMP_RAD = 0.2   # and a later one only this close to the command before (the fastest trajectory steps 0.05 rad in a cycle)
 Arm = namedtuple("Arm", "serial joints read_only")   # joints: servo_map.load(...)
 
 
@@ -29,7 +31,7 @@ class Bridge:
     def __init__(self, link, arms, clock=time.monotonic):
         self.link, self.arms, self.clock = link, arms, clock
         self._warned = -math.inf
-        self._armed = set()   # (arm, joint) that a command has met where the joint is
+        self._last = {}   # (arm, joint) -> the last command written; absent until a command has met the joint where it is
 
     def _read(self, arm):
         """{servo id: register dump} of the arm's bus, and how old that reading is."""
@@ -69,19 +71,22 @@ class Bridge:
         if a.read_only:
             return
         if now is None:
-            self._armed -= {(arm, n) for n in a.joints}   # after a gap every joint must be met again
+            for n in a.joints:   # after a gap every joint must be met again
+                self._last.pop((arm, n), None)
             return
         present, goals = dict(zip(now[0], now[1])), {}
         for n, p in zip(names, positions):
             if n not in a.joints or math.isnan(p):
                 continue
-            away = abs(p - present[n])
-            if away > (JUMP_RAD if (arm, n) in self._armed else ARM_RAD):
+            last = self._last.get((arm, n))
+            # written if it meets the joint where it is, or carries on from the command before (the joint may lag far behind that)
+            if abs(p - present[n]) > ARM_RAD and (last is None or abs(p - last) > JUMP_RAD):
                 if self.clock() - self._warned > 1.0:
                     self._warned = self.clock()
-                    log.warning("%s %s: a command of %.2f rad is %.2f rad from the joint. Not written.", arm, n, p, away)
+                    log.warning("%s %s: a command of %.2f rad, with the joint at %.2f and the last command %s. Not written.",
+                                arm, n, p, present[n], "none" if last is None else f"{last:.2f}")
                 continue
-            self._armed.add((arm, n))
+            self._last[arm, n] = p
             goals[a.joints[n].id] = sm.goal(a.joints[n].tick(p))
         if goals:
             self.link.sync_write(a.serial, sm.GOAL, goals)
