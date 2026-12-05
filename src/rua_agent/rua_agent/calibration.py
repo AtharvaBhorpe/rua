@@ -12,10 +12,9 @@ Order on a new setup (README "Calibration"):
   check_calibration     any time: the model's gripper marker against the camera's, no motion
   relocalize_camera     after the tripod moved: one picture of the board, no motion
 
-Results live in <workdir>/calib/<robot>/ as JSON; back that folder up before redoing a step.
+Results live in <workdir>/calib/<robot>/ as JSON (calibration_store.py); back that folder up before redoing a step.
 """
 
-import json
 import time
 
 import numpy as np
@@ -27,14 +26,32 @@ from .cameras import _quad
 from .scene import HarnessError
 
 
+def next_view(cands, samples, fk, model, marker):
+    """The next calibration pose: the first of `cands` (an iterator of joint poses) worth a picture, or None when they run out.
+    `samples`: the gripper marker's sightings so far ({"q", "corners"}); `fk(q)`: the tool pose, joint offsets left out (they are
+    being solved); `model`: the watching camera's lens; `marker`: the config's gripper_marker (size, and normal_tcp if known)."""
+    rough = solve.rough_camera(model, [fk(s["q"]) for s in samples], [s["corners"] for s in samples], marker["size"]) if len(samples) >= 4 else None
+    up = marker.get("normal_tcp")  # which way the marker faces on the tool, if the config says: a tripod camera sees it when it faces up
+    for q in cands:
+        T = fk(q)
+        if rough is not None:
+            # the camera's rough place is known: choose poses that turn the gripper marker towards it and keep it in the picture
+            T_bc, n = rough
+            uv, z = model.project(geom.inv(T_bc), T[:3, 3][None])
+            if (T[:3, :3] @ n) @ geom.unit(T_bc[:3, 3] - T[:3, 3]) < 0.45 or z[0] <= 0 or not (40 < uv[0, 0] < model.size[0] - 40 and 40 < uv[0, 1] < model.size[1] - 40):
+                continue
+        elif up is not None and (T[:3, :3] @ up)[2] < 0.5:
+            continue
+        return q
+    return None
+
+
 class CalibMixin:
     # ------------------------------------------------------------------ state and files
     def _init_calib(self):
         self.T_tcp_marker = self.T_base_board = None
-        self.calib_dir = self.workdir / "calib" / self.cfg_name
-        if not self.world.saves_calibration:  # the practice world hands over its own (imperfect) calibration
-            return
-        got = {f.stem: json.loads(f.read_text()) for f in self.calib_dir.glob("*.json")}
+        self.calib = self.world.calibration_store(self.workdir / "calib" / self.cfg_name)
+        got = self.calib.load()
         for f, cam, key in (("scene_camera", "scene", "T_base_cam"), ("overhead_camera", "overhead", "T_base_cam"), ("wrist_camera", "wrist", "T_tcp_cam")):
             if f in got and cam in self.cams:
                 self.cams[cam].T = np.array(got[f][key])
@@ -44,16 +61,6 @@ class CalibMixin:
             self.T_base_board, self.cfg["table_z"] = np.array(got["table"]["T_base_board"]), got["table"]["table_z"]
         if "depth_bias" in got and "scene" in self.cams:
             self.cams["scene"].depth_bias = np.array(got["depth_bias"]["coef"])
-        print(f"calibration from {self.calib_dir}: {sorted(got) or 'none yet (no perception until calibrate_scene has run)'}", flush=True)
-
-    def _save(self, name, data):
-        if not self.world.saves_calibration:
-            return None
-        self.calib_dir.mkdir(parents=True, exist_ok=True)
-        f = self.calib_dir / f"{name}.json"
-        f.write_text(json.dumps({**data, "saved_at": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=1,
-                                default=lambda v: v.tolist() if isinstance(v, np.ndarray) else v.item()))
-        return str(f)
 
     def _cal(self):
         c = self.world.calibration_targets(self.cfg.get("calibration"))  # the practice world has its own
@@ -128,22 +135,11 @@ class CalibMixin:
                         boards.append(T)
 
             look()
-            aimed = 0
-            up = gm.get("normal_tcp")  # which way the marker faces on the tool, if the config says: a tripod camera sees it when it faces up
-            for q in self._candidates(rng, n_poses * 3000):
-                if len(samples) >= 0.8 * n_poses or visited >= 3 * n_poses:
+            cands = self._candidates(rng, n_poses * 3000)
+            while len(samples) < 0.8 * n_poses and visited < 3 * n_poses:
+                q = next_view(cands, samples, lambda q: self.arm.pose(q, zero), model, gm)
+                if q is None:
                     break
-                T = self.arm.pose(q, zero)
-                if len(samples) >= 4:
-                    # the camera's rough place is known: choose poses that turn the gripper marker towards it and keep it in the picture
-                    if len(samples) != aimed:
-                        aimed = len(samples)
-                        T_bc, n = solve.rough_camera(model, [self.arm.pose(s["q"], zero) for s in samples], [s["corners"] for s in samples], gm["size"])
-                    uv, z = model.project(geom.inv(T_bc), T[:3, 3][None])
-                    if (T[:3, :3] @ n) @ geom.unit(T_bc[:3, 3] - T[:3, 3]) < 0.45 or z[0] <= 0 or not (40 < uv[0, 0] < model.size[0] - 40 and 40 < uv[0, 1] < model.size[1] - 40):
-                        continue
-                elif up is not None and (T[:3, :3] @ up)[2] < 0.5:
-                    continue
                 if self._visit(q, speed):
                     visited += 1
                     look()
@@ -169,20 +165,20 @@ class CalibMixin:
         report = {"rms_px": round(out["rms_px"], 2), "views_used": out["views_used"], "views_given": out["views_given"], "poses_visited": visited + 1,
                   "joint_offsets_deg": dict(zip(self.arm.joints, np.degrees(out["joint_offsets"]).round(2).tolist())),
                   "camera": name, "camera_pos": T_cam[:3, 3].round(4).tolist(), "board_views": len(boards)}
-        self._save(f"{name}_camera", {"T_base_cam": T_cam, "rms_px": out["rms_px"], "views": out["views_used"]})
-        self._save("robot", {"joint_offsets_rad": out["joint_offsets"], "T_tcp_marker": out["T_tcp_marker"]})
+        self.calib.save(f"{name}_camera", {"T_base_cam": T_cam, "rms_px": out["rms_px"], "views": out["views_used"]})
+        self.calib.save("robot", {"joint_offsets_rad": out["joint_offsets"], "T_tcp_marker": out["T_tcp_marker"]})
         if boards:
             self.T_base_board = solve.average_T([T_cam @ T for T in boards])
             table = solve.table_from_board(self.T_base_board, board.thickness)
-            self._save("table", {"T_base_board": self.T_base_board, **table, "board": c["board"]})
+            self.calib.save("table", {"T_base_board": self.T_base_board, **table, "board": c["board"]})
             report["table"] = {"table_z": round(table["table_z"], 4), "tilt_deg": round(table["tilt_deg"], 2)}
-            if self.world.saves_calibration:  # the practice world's table is where its config says
+            if self.world.table_z is None:  # the practice world's table is where its config says
                 self.cfg["table_z"] = table["table_z"]
                 self._add_table()
         report["advice"] = self._advice_scene(report)
         if name == "overhead":
             src.T, scene.T = T_cam, None  # the scene camera's old place belonged to the old calibration
-            (self.calib_dir / "scene_camera.json").unlink(missing_ok=True)
+            self.calib.drop("scene_camera")
             try:
                 report["scene_camera"] = self.relocalize_camera()
             except HarnessError as e:
@@ -224,7 +220,7 @@ class CalibMixin:
         T = solve.average_T(Ts)
         moved = None if cam.T is None else round(float(np.linalg.norm(T[:3, 3] - cam.T[:3, 3])) * 1000, 1)
         cam.T = T
-        self._save("scene_camera", {"T_base_cam": T, "relocalized": True})
+        self.calib.save("scene_camera", {"T_base_cam": T, "relocalized": True})
         self.scene.clear()
         self._perceive()
         self._bump()
@@ -269,7 +265,7 @@ class CalibMixin:
         coef = np.linalg.lstsq(A[ok.ravel()], err[ok], rcond=None)[0]
         left = err[ok] - A[ok.ravel()] @ coef
         cam.depth_bias = coef
-        self._save("depth_bias", {"coef": coef})
+        self.calib.save("depth_bias", {"coef": coef})
         return {"bias_mm_before": round(float(np.median(err[ok])) * 1000, 1), "spread_mm_before": round(float(err[ok].std()) * 1000, 1),
                 "spread_mm_after": round(float(left.std()) * 1000, 1), "worst_mm_after": round(float(np.percentile(np.abs(left), 99)) * 1000, 1),
                 "table_pixels_used": round(float(ok.mean()), 2)}
@@ -303,7 +299,7 @@ class CalibMixin:
             tags = self._survey_tags(float(tt["size"]))
             if len(tags) < 4:
                 raise HarnessError(f"only {len(tags)} tags of {tt['size'] * 1000:.1f} mm found flat on the table; need 4+")
-            self._save("table_tags", {"tags": {str(k): v for k, v in tags.items()}})
+            self.calib.save("table_tags", {"tags": {str(k): v for k, v in tags.items()}})
         elif board is not None and not board.chess and self.T_base_board is not None:
             tags = {i: geom.apply(self.T_base_board, board.corners(i)) for i in board.ids}
         else:
@@ -334,7 +330,7 @@ class CalibMixin:
         except ValueError as e:
             raise HarnessError(str(e))
         wrist.T = out["T_tcp_cam"]
-        self._save("wrist_camera", {"T_tcp_cam": out["T_tcp_cam"], "rms_px": out["rms_px"], "views": out["views_used"]})
+        self.calib.save("wrist_camera", {"T_tcp_cam": out["T_tcp_cam"], "rms_px": out["rms_px"], "views": out["views_used"]})
         good = out["rms_px"] < 2.5 * max(1.0, m.size[0] / 640) and out["views_used"] >= 10
         return {"rms_px": round(out["rms_px"], 2), "views_used": out["views_used"], "views_given": len(samples),
                 "moved_from_nominal_mm": round(float(np.linalg.norm(out["T_tcp_cam"][:3, 3] - self._wrist_nominal()[:3, 3])) * 1000, 1),

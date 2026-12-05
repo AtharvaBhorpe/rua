@@ -70,9 +70,15 @@ table's height and tilt, and afterwards finds the camera again from one picture 
 bumped (`relocalize_camera`), or places a second camera that sees the board.
 
 **Aiming.** Random 7-joint poses rarely turn the tag towards the camera. After four sightings a
-rough camera position is fitted, and the next poses are chosen to face it.
+rough camera position is fitted, and the next poses are chosen to face it. That choice is one pure
+function, `next_view(candidates, sightings, fk, lens, marker)`, tested on the toy arm.
 
-Code: `rua_agent/calibration.py` (procedures), `perception/solve.py` (maths), `perception/markers.py`.
+**Where results are kept.** One module, the calibration store, knows the files and their format
+(`load`, `save`, `drop`): the real world's adapter writes `<workdir>/calib/<robot>/<name>.json`, the
+practice world's keeps them in memory for the run.
+
+Code: `rua_agent/calibration.py` (procedures, `next_view`), `rua_agent/calibration_store.py`,
+`perception/solve.py` (maths), `perception/markers.py`.
 
 ## 4. The ChArUco board and the lens
 
@@ -233,10 +239,11 @@ asking which world it is in:
 - `jaws(pct)`: where the jaws will stop. The practice world stops them on a box between them (the
   gripper call then reports a stall, as a held object shows on the real servo); the real world
   passes the request through and the servo decides.
-- `calibration_targets(c)` and `saves_calibration`: the practice world has its own marker board and
-  gripper marker, hands over its own imperfect calibration, keeps its table where its config says
-  and saves no files; the real world uses the robot config's targets and keeps its calibration, the
-  measured table included, in `<workdir>/calib`.
+- `calibration_targets(c)`, `calibration_store(dir)` and `table_z`: the practice world has its own
+  marker board and gripper marker, hands over its own imperfect calibration, keeps what calibration
+  finds in memory and its table where its config says (`table_z`); the real world uses the robot
+  config's targets and keeps its calibration in files in `<workdir>/calib`, and its table is where
+  calibration measured it (`table_z` is None).
 - `settle_s`: the real arm needs half a second to stop swinging before a calibration picture.
 - `practice()` and `truth()`: the practice world itself for `sim_setup`, and its ground truth for
   `sim_truth`; the real world refuses both.

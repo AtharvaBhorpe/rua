@@ -466,6 +466,55 @@ refusals) was checked by reading against the new code and by the offline tests. 
 arm either; its path through the gripper and calibration is the same code with `RealWorld`'s
 constants.
 
+### A calibration store, and the next calibration pose as a pure function (candidate 7)
+
+The review marked this one *Speculative*: calibration itself is still 2 to 3 cm off, so the code
+around it may change again. It was kept small. Calibration results were read in `_init_calib`,
+written through `_save` (7 calls) and one file was deleted by path in `calibrate_scene`, with the
+practice world's "saves nothing" as the flag `world.saves_calibration` in three branches. Choosing
+the next calibration pose (random candidates; the marker facing up while there are fewer than four
+sightings; then facing a rough camera fitted from them) was inline in `calibrate_scene`, and neither
+it nor `_advice_scene` had a test.
+
+**What changed.** `rua_agent/calibration_store.py`: `load()`, `save(name, data)`, `drop(name)`, with
+two adapters. `Files` writes `<workdir>/calib/<robot>/<name>.json` exactly as before (same names,
+`indent=1`, `saved_at`, the same `calibration from ...` line at start); `Memory` keeps the practice
+world's results for the run. The world hands out its store, `world.calibration_store(dir)`. The
+flag had a second meaning, "the measured table replaces the config's", which is not about storage:
+it became `world.table_z`, the table's height when the world knows it (the practice world's,
+already there) or None for the real world, where calibration measures it. No `saves_calibration`
+is left. The pose choice is `next_view(cands, samples, fk, model, marker)` in `calibration.py`: the
+first candidate worth a picture, given the sightings so far, the arm's pose function without the
+offsets, the camera's lens and the gripper marker; `calibrate_scene` calls it once per pose to try.
+
+**Decisions.** The store loads and saves; it does not hold the results. They stay where they are
+used (the camera's pose in its `Camera`, the joint offsets in the arm model, the board and table on
+the harness), so nothing else had to change. Alternative: a results object that everything reads,
+which would have touched the harness, the viewer state and the cameras for no behaviour gained.
+`next_view` takes the candidate iterator rather than drawing its own: the random draws must carry on
+across calls for the same seed to give the same poses. It refits the rough camera on each call
+instead of caching it per sighting count: the same numbers, a few milliseconds more per pose against
+a MoveIt plan per pose. Not done: splitting the rest of `calibrate_scene` (the temporary swap of the
+scene camera's pose, the table update, the report) into pieces. It reads top to bottom as one
+procedure, and while calibration still moves under the 2 to 3 cm error it is not worth the churn.
+
+**Measured.** 49 offline tests pass (44 before, 5 new). The new ones: the real arm's `robot.json` of
+2 Dec saved again through the store comes out byte for byte the same; a calibration in the real
+files' format (all four files) loads into the cameras, the joint offsets, the board and the table
+height, with the same start-up line; the practice store; `next_view` (the marker must face up before
+four sightings; once aimed, 19 of 20 picks put the marker in the true camera's view where random
+poses do in 21 %); and every branch of `_advice_scene`. Checked once outside the test suite: all
+four files in `~/.rua/calib/elrobot/` re-saved through the store (into a temp dir) are identical to
+the originals, and the old pose loop and the new one pick the same poses for 10 seeds and pose
+counts, with and without `normal_tcp`. `calibration.py` is 4 lines shorter; with the 51-line store
+and 9 lines in the two worlds the package is 56 lines longer.
+
+**Not tested.** The simulator suite and the benchmark: the real arm was plugged in. What the
+simulator's calibration test relies on (`calibrate_scene` with `targets=True` keeping the table at
+the config's height, `check_calibration`, `relocalize_camera`, `calibrate_wrist`'s refusal) was
+checked by reading against the new code. Not run on the real arm: no calibration was redone, and the
+saved files were only read.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear

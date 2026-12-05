@@ -11,7 +11,10 @@
 - **Scene model** (`rua_agent/scene_model.py`): what the harness believes is on the table, the
   object in the jaws and what MoveIt has been sent. It answers what MoveIt's copy lacks
   (`changes()`); the harness sends that.
+- **Calibration store** (`rua_agent/calibration_store.py`): where calibration results are kept
+  (`load`, `save`, `drop`), the one module that knows their files and format. Two adapters: `Files`
+  for the real world (`<workdir>/calib/<robot>/<name>.json`) and `Memory` for the practice world.
 - **World** (`rua_agent/world.py`): what differs between the real setup and the practice world
-  (where the jaws stop, whether calibration is kept in files and what it looks for, how long the arm
-  settles, keeping the practice arm in step). Two adapters: `RealWorld` and `SimWorld`, the
+  (where the jaws stop, where calibration is kept and what it looks for, whether the table's height
+  is known or measured, how long the arm settles, keeping the practice arm in step). Two adapters: `RealWorld` and `SimWorld`, the
   **practice world** (boxes, a rendered camera, jaws that hold, and a ground truth).

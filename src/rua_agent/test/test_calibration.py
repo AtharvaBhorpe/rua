@@ -119,3 +119,38 @@ def test_grasp_poses_and_the_jaws_drawn_on_a_picture():
     assert changed.sum() > 300 and changed[int(uv[1]) - 40:int(uv[1]) + 40, int(uv[0]) - 40:int(uv[0]) + 40].sum() > 100   # drawn, and at the tool point
     z = render.closeup(d.img, uv)
     assert z.shape[0] == z.shape[1] >= 780
+
+
+def test_the_next_calibration_pose_turns_the_gripper_marker_to_the_camera():
+    from rua_agent.calibration import next_view
+    w = SimWorld(camera_deg=0, camera_m=0)
+    T_cw, fk0, gm = geom.inv(w.T_world_cam), lambda q: fk(q, np.zeros(4)), w.calibration["gripper_marker"]
+
+    def seen(q):  # the marker's corners in the picture, or None when the camera cannot see it
+        T_m = fk0(q) @ w.T_tcp_marker
+        uv, z = w.model.project(T_cw, geom.apply(T_m, square_corners(gm["size"])))
+        ok = T_m[:3, 2] @ geom.unit(w.T_world_cam[:3, 3] - T_m[:3, 3]) > 0.4 and np.all(z > 0) and np.all((uv > 20) & (uv < np.array(w.model.size) - 20))
+        return uv if ok else None
+
+    rng = np.random.default_rng(3)
+    cands = [rng.uniform(-np.pi, np.pi, 4) for _ in range(3000)]
+    assert np.mean([seen(q) is not None for q in cands]) < 0.25           # random poses: the camera sees the marker in one of five
+    assert next_view(iter(cands), [], fk0, w.model, {"size": 0.03}) is cands[0]
+    faces_up = lambda q: (fk0(q)[:3, :3] @ gm["normal_tcp"])[2] >= 0.5      # fewer than four sightings: the marker must face up
+    down = [q for q in cands if not faces_up(q)][:3]
+    assert next_view(iter(down + cands), [], fk0, w.model, gm) is next(q for q in cands if faces_up(q))
+    samples = [{"q": q, "corners": c} for q in cands if (c := seen(q)) is not None][:4]
+    it = iter(cands)
+    picks = [next_view(it, samples, fk0, w.model, gm) for _ in range(20)]   # four sightings: aimed at the rough camera
+    assert sum(seen(q) is not None for q in picks) >= 18
+    assert next_view(iter([]), samples, fk0, w.model, gm) is None
+
+
+def test_calibrate_scenes_advice():
+    from rua_agent.calibration import CalibMixin
+    r = {"views_used": 20, "joint_offsets_deg": {"joint_2": 0.4, "joint_3": -0.2}}
+    assert CalibMixin._advice_scene(r) == "good"
+    assert CalibMixin._advice_scene({**r, "views_used": 11}).startswith("few usable views")
+    assert CalibMixin._advice_scene({**r, "table": {"tilt_deg": -3.5}}).startswith("the board looks tilted")
+    a = CalibMixin._advice_scene({**r, "joint_offsets_deg": {"joint_2": 0.4, "joint_3": 3.7}})
+    assert "{'joint_3': 3.7}" in a and "direction x {'joint_3': 42}" in a  # 3.7 deg of 4096 ticks a turn
