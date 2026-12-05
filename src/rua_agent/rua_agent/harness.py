@@ -53,6 +53,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         self.group, self.tcp = self.cfg["arm_group"], self.cfg["tcp_link"]
         self.ros = MoveItClient()
         self.ros.wait_ready()
+        self.link = self.ros.arm(self.cfg_name)   # this arm's controllers, gripper and servo-reading age
         self.arm = Arm(MoveItArm(self.ros, self.group, self.tcp, self.cfg.get("frame")), self.cfg["named_poses"].values())  # where the tool is: arm.py
         self.plans = {}
         self._ids = itertools.count(1)
@@ -341,7 +342,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
     # ------------------------------------------------------------------ motion
     def _fresh(self):
         """Nothing moves on old servo readings (the station bridge says how old they are)."""
-        age = self.ros.readings_age()
+        age = self.link.readings_age()
         if age is not None and age > 1.0:
             raise HarnessError(f"the servo readings are {age:.1f} s old: Station or the bridge has stopped. Nothing was moved. Tell the operator.")
 
@@ -390,7 +391,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         self._sync_world()
         goal = self.world.jaws(pct)  # the practice world decides where the jaws stop, as a box between them would
         try:
-            self.ros.move_gripper(g["closed"] + (g["open"] - g["closed"]) * goal / 100, duration=float(duration))
+            self.link.move_gripper(g["closed"] + (g["open"] - g["closed"]) * goal / 100, duration=float(duration))
         except RosError as e:
             raise HarnessError(str(e))
         got, t_end = None, time.time() + 2.0  # the servo trails the 1 s trajectory by ~0.5 s: read once the jaws stop

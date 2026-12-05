@@ -24,7 +24,7 @@ from moveit_msgs.srv import (ApplyPlanningScene, GetMotionPlan, GetPlanningScene
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 from std_msgs.msg import String
-from trajectory_msgs.msg import JointTrajectoryPoint
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from builtin_interfaces.msg import Duration
 
 
@@ -32,12 +32,56 @@ class RosError(Exception):
     pass
 
 
+class ArmLink:
+    """What one arm has of its own on the ROS side: its two controllers, its gripper joint, how old its servo readings are.
+    Made by MoveItClient.arm(). One arm alone uses the default names; in the cell each arm's carry its prefix."""
+
+    def __init__(self, ros, name, controllers, gripper_joint, action_client):
+        self.ros, self.name, self.gripper_joint = ros, name, gripper_joint
+        self.gripper_ac = action_client(ros.node, FollowJointTrajectory, f"/{controllers[1]}/follow_joint_trajectory", callback_group=ros._cb)
+        self._halt = [ros.node.create_publisher(JointTrajectory, f"/{c}/joint_trajectory", 10) for c in controllers]
+        self._fresh_at = None   # when the station bridge last reported this arm's servo readings fresh; None: no bridge
+
+    def heard(self, fresh):
+        if fresh:
+            self._fresh_at = time.monotonic()
+        elif self._fresh_at is None:
+            self._fresh_at = -math.inf   # a bridge that has not been fresh yet
+
+    def readings_age(self):
+        """Seconds since the station bridge last reported this arm fresh. None without a bridge (mock hardware, the
+        practice world, the serial driver)."""
+        return None if self._fresh_at is None else time.monotonic() - self._fresh_at
+
+    def move_gripper(self, position, duration=1.0, timeout=10.0):
+        goal = FollowJointTrajectory.Goal()
+        goal.trajectory.joint_names = [self.gripper_joint]
+        sec = int(duration)
+        goal.trajectory.points = [JointTrajectoryPoint(positions=[float(position)], time_from_start=Duration(sec=sec, nanosec=int((duration - sec) * 1e9)))]
+        if not self.gripper_ac.wait_for_server(timeout_sec=2):
+            raise RosError(f"{self.name}: the gripper controller is not available")
+        gh = self.ros._wait(self.gripper_ac.send_goal_async(goal), 5, "sending the gripper goal")
+        if not gh.accepted:
+            raise RosError(f"{self.name}: the gripper controller rejected the goal")
+        self.ros._goal_handles.append(gh)
+        try:
+            res = self.ros._wait(gh.get_result_async(), timeout, "moving the gripper")
+        finally:
+            self.ros._goal_handles.remove(gh)
+        return res.result.error_code
+
+    def halt(self):
+        for p in self._halt:
+            p.publish(JointTrajectory())   # joint_trajectory_controller treats an empty trajectory as "hold where you are"
+
+
 class MoveItClient:
     def __init__(self, node_name="rua_server"):
         if not rclpy.ok():
             rclpy.init()
         self.node = Node(node_name)
-        cb = ReentrantCallbackGroup()
+        cb = self._cb = ReentrantCallbackGroup()
+        self.arms = {}   # name -> ArmLink
         n = self.node
         self._js = None
         self._js_lock = threading.Lock()
@@ -54,15 +98,9 @@ class MoveItClient:
             "get_scene": n.create_client(GetPlanningScene, "/get_planning_scene", callback_group=cb),
         }
         self.execute_ac = ActionClient(n, ExecuteTrajectory, "/execute_trajectory", callback_group=cb)
-        self.gripper_ac = ActionClient(n, FollowJointTrajectory, "/gripper_controller/follow_joint_trajectory", callback_group=cb)
         self._goal_handles = []
-        self._fresh_at = None   # when the station bridge last reported every arm's servo readings fresh; None: no bridge
         n.create_subscription(String, "/station_bridge/status", self._on_bridge, 1, callback_group=cb)
-        # Stopping: MoveIt's own "stop" event, plus an empty trajectory to each controller
-        # (joint_trajectory_controller treats that as "hold where you are").
-        from trajectory_msgs.msg import JointTrajectory
-        self._stop_event = n.create_publisher(String, "/trajectory_execution_event", 10)
-        self._halt = [n.create_publisher(JointTrajectory, f"/{c}/joint_trajectory", 10) for c in ("arm_controller", "gripper_controller")]
+        self._stop_event = n.create_publisher(String, "/trajectory_execution_event", 10)   # MoveIt's own "stop"
         self.executor = MultiThreadedExecutor(num_threads=4)
         self.executor.add_node(n)
         self._spin = threading.Thread(target=self.executor.spin, daemon=True)
@@ -73,16 +111,16 @@ class MoveItClient:
         with self._js_lock:
             self._js = msg
 
-    def _on_bridge(self, msg):
-        if all(a["fresh"] for a in json.loads(msg.data)["arms"].values()):
-            self._fresh_at = time.monotonic()
-        elif self._fresh_at is None:
-            self._fresh_at = -math.inf   # a bridge that has not been fresh yet
+    def arm(self, name, controllers=("arm_controller", "gripper_controller"), gripper_joint="gripper", action_client=ActionClient):
+        self.arms[name] = ArmLink(self, name, controllers, gripper_joint, action_client)
+        return self.arms[name]
 
-    def readings_age(self):
-        """Seconds since the station bridge last reported every arm fresh. None without a bridge (mock hardware, the
-        practice world, the serial driver)."""
-        return None if self._fresh_at is None else time.monotonic() - self._fresh_at
+    def _on_bridge(self, msg):
+        """The bridge's report, to each arm: its own entry, or every entry when the bridge does not name it (one arm alone:
+        the single-arm stacks name the bridge's arm after the robot)."""
+        report = json.loads(msg.data)["arms"]
+        for a in self.arms.values():
+            a.heard(report[a.name]["fresh"] if a.name in report else all(r["fresh"] for r in report.values()))
 
     def wait_ready(self, timeout=60):
         t0 = time.time()
@@ -213,28 +251,11 @@ class MoveItClient:
             self._goal_handles.remove(gh)
         return res.result.error_code.val
 
-    def move_gripper(self, position, duration=1.0, timeout=10.0):
-        goal = FollowJointTrajectory.Goal()
-        goal.trajectory.joint_names = ["gripper"]
-        sec = int(duration)
-        goal.trajectory.points = [JointTrajectoryPoint(positions=[float(position)], time_from_start=Duration(sec=sec, nanosec=int((duration - sec) * 1e9)))]
-        if not self.gripper_ac.wait_for_server(timeout_sec=2):
-            raise RosError("gripper controller is not available")
-        gh = self._wait(self.gripper_ac.send_goal_async(goal), 5, "sending the gripper goal")
-        if not gh.accepted:
-            raise RosError("the gripper controller rejected the goal")
-        self._goal_handles.append(gh)
-        try:
-            res = self._wait(gh.get_result_async(), timeout, "moving the gripper")
-        finally:
-            self._goal_handles.remove(gh)
-        return res.result.error_code
-
     def stop(self):
-        from trajectory_msgs.msg import JointTrajectory
+        """Every arm, whichever was moving."""
         self._stop_event.publish(String(data="stop"))
-        for p in self._halt:
-            p.publish(JointTrajectory())
+        for a in self.arms.values():
+            a.halt()
         n = 0
         for gh in list(self._goal_handles):
             gh.cancel_goal_async()

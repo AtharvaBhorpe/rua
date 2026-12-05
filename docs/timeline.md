@@ -961,6 +961,13 @@ goal fixed 4 of the black's 7 joints and MoveIt planned to it, by turning the fr
 the camera cleared the orange; the goal now fixes all seven. Not tested: Station hardware in this
 launch (Task 10, with the operator).
 
+**Task 5, the ROS client per arm.** The gripper action, the two halt topics and the gripper joint's
+name were fixed strings in `ros_client.py`, and the age of the servo readings was one number for the
+whole bridge. They now belong to an `ArmLink` per arm (`MoveItClient.arm(name, controllers,
+gripper_joint)`); one arm alone gets today's names. `stop()` halts every registered arm's controllers.
+In the cell a stale orange no longer blocks the black: each arm follows its own entry in the bridge's
+report. 118 offline tests pass.
+
 ## Open items
 
 1. Find the 2 to 3 cm tool error: check the joint zeros against the read-only RViz view, clear
