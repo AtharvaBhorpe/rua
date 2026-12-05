@@ -1,0 +1,102 @@
+"""The bridge between Station's servo registers and joint angles, against a fake Station."""
+import math
+from pathlib import Path
+
+import pytest
+
+from fake_station import FakeLink
+from rua_agent import servo_map
+from rua_agent.station_bridge import Arm, Bridge
+
+SO101 = Path(__file__).parents[2] / "so_arm101_pgripper/config/hardware/so_arm101_pgripper_follower.control.yaml"
+BUS = "5B91029197"
+RAD = 2 * math.pi / 4096
+
+
+def so101(present=None, read_only=False):
+    fake = FakeLink({BUS: present or {i: 2048 for i in range(1, 7)}})
+    return Bridge(fake, {"so101": Arm(BUS, servo_map.load(SO101), read_only)}, clock=fake.clock), fake
+
+
+def test_start_writes_each_servos_settings_then_holds_where_it_is_then_torque_on():
+    b, fake = so101(); b.start()
+    for_servo_6 = [c[3:] for c in fake.calls if c[0] == "write" and c[2] == 6]
+    assert for_servo_6 == servo_map.startup_writes(b.arms["so101"].joints["gripper"]) + [(41, servo_map.goal(2048)), (40, b"\x01")]
+
+
+def test_read_only_arm_gets_no_torque_and_no_goal():
+    b, fake = so101(read_only=True); b.start()
+    assert fake.calls and not [c for c in fake.calls if c[0] == "write" and c[3] in (40, 41) and c[4] != b"\x00"]
+
+
+def test_start_refuses_when_a_servo_is_missing():
+    b, fake = so101(present={1: 2048, 2: 2048, 3: 2048})
+    with pytest.raises(RuntimeError, match=r"4, 5, 6"):
+        b.start()
+    assert fake.calls == []
+
+
+def test_state_is_angles_in_file_order():
+    b, fake = so101(); fake.set_step(BUS, 1, 3072)
+    names, pos, vel = b.state("so101")
+    assert names[0] == "shoulder_pan" and pos[0] == pytest.approx(math.pi / 2) and pos[5] == pytest.approx(2.2028, abs=1e-4)
+
+
+def test_speed_is_sign_magnitude_times_direction():
+    b, fake = so101(); fake.set_speed(BUS, 1, 0x8000 | 100); fake.set_speed(BUS, 6, 100)   # the gripper's direction is -1
+    vel = b.state("so101")[2]
+    assert vel[0] == pytest.approx(-100 * RAD) and vel[5] == pytest.approx(-100 * RAD)
+
+
+def test_command_becomes_one_sync_write_of_goals():
+    b, fake = so101(); b.start(); fake.calls.clear()
+    b.command("so101", ["shoulder_pan"], [0.1])
+    assert fake.calls == [("sync", BUS, 41, {1: servo_map.goal(2048 + 65)})]      # int(0.1 * 4096 / 2 pi) = 65
+
+
+def test_command_far_from_present_is_not_written():      # controllers started before the first reading: 0.0 for a joint at 1 rad
+    b, fake = so101(); fake.set_step(BUS, 2, 2048 + 652); b.start(); fake.calls.clear()
+    b.command("so101", ["shoulder_lift"], [0.0])
+    assert fake.calls == []
+
+
+def test_nan_command_is_ignored():
+    b, fake = so101(); b.start(); fake.calls.clear()
+    b.command("so101", ["shoulder_pan", "elbow_flex"], [float("nan"), 0.05])
+    assert list(fake.calls[0][3]) == [3]
+
+
+def test_stale_readings_are_withheld_and_nothing_is_written():
+    b, fake = so101(); b.start(); fake.calls.clear(); fake.set_age(0.6)
+    assert b.state("so101") is None
+    b.command("so101", ["shoulder_pan"], [0.1])
+    assert fake.calls == [] and b.status()["arms"]["so101"]["fresh"] is False
+
+
+def test_fresh_readings_are_reported_fresh():
+    b, fake = so101(); fake.set_age(0.1)
+    assert b.status() == {"arms": {"so101": {"fresh": True, "age_s": pytest.approx(0.1)}}}
+
+
+def test_unknown_joint_in_a_command_is_ignored():
+    b, fake = so101(); b.start(); fake.calls.clear()
+    b.command("so101", ["no_such_joint"], [0.1])
+    assert fake.calls == []
+
+
+def test_read_only_arm_takes_no_commands():
+    b, fake = so101(read_only=True); b.start(); fake.calls.clear()
+    b.command("so101", ["shoulder_pan"], [0.1]); b.stop()
+    assert fake.calls == []
+
+
+def test_stop_switches_torque_off():
+    b, fake = so101(); b.start(); fake.calls.clear(); b.stop()
+    assert fake.calls == [("sync", BUS, 40, {i: b"\x00" for i in range(1, 7)})]
+
+
+def test_start_refuses_on_stale_readings():
+    b, fake = so101(); fake.set_age(0.6)
+    with pytest.raises(RuntimeError, match=r"0\.6 s old"):
+        b.start()
+    assert fake.calls == []

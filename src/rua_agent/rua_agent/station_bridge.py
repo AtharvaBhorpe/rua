@@ -1,0 +1,87 @@
+"""The Station bridge: NormaCore Station's servo registers on one side, joint angles for ros2_control on the other.
+
+Station owns the serial buses. This does what the C++ driver (so_arm101_pgripper_hardware) did on the port itself:
+the same start-up writes, the same step and angle rules (servo_map.py), torque off when it stops. Two rules are its own:
+readings older than STALE_S are not passed on, and a command more than JUMP_RAD from where a joint is is not written
+(ros2_control commands 0.0 on every joint if its controllers start before the first reading arrives).
+"""
+
+import logging
+import math
+import time
+from collections import namedtuple
+
+from . import servo_map as sm
+
+log = logging.getLogger("rua.bridge")
+STALE_S = 0.5
+JUMP_RAD = 0.5
+Arm = namedtuple("Arm", "serial joints read_only")   # joints: servo_map.load(...)
+
+
+def _word(dump, register):
+    return dump[register] | dump[register + 1] << 8
+
+
+class Bridge:
+    def __init__(self, link, arms, clock=time.monotonic):
+        self.link, self.arms, self.clock = link, arms, clock
+        self._warned = -math.inf
+
+    def _read(self, arm):
+        """{servo id: register dump} of the arm's bus, and how old that reading is."""
+        state, stamp = self.link.latest()
+        return state.get(self.arms[arm].serial, {}), self.clock() - stamp
+
+    def start(self):
+        """The driver's start-up writes on every servo; then, on an arm that may move, hold where it is and torque on."""
+        for name, arm in self.arms.items():   # every arm is checked before any servo is written
+            dumps, age = self._read(name)
+            if age > STALE_S:
+                raise RuntimeError(f"{name}: Station's newest readings are {age:.1f} s old. Is Station running, and the arm powered?")
+            missing = [str(j.id) for j in arm.joints.values() if j.id not in dumps]
+            if missing:
+                raise RuntimeError(f"{name}: bus {arm.serial} has no servo {', '.join(missing)}. Check its cable.")
+        for name, arm in self.arms.items():
+            dumps, _ = self._read(name)
+            for j in arm.joints.values():
+                for register, value in sm.startup_writes(j):
+                    self.link.write(arm.serial, j.id, register, value)
+                if not arm.read_only:
+                    self.link.write(arm.serial, j.id, sm.GOAL, sm.goal(_word(dumps[j.id], sm.POSITION)))   # torque on must not jump
+                    self.link.write(arm.serial, j.id, sm.TORQUE, b"\x01")
+
+    def state(self, arm):
+        """(names, angles in rad, speeds in rad/s) in the joint file's order, or None while the readings are stale."""
+        dumps, age = self._read(arm)
+        joints = self.arms[arm].joints
+        if age > STALE_S or any(j.id not in dumps for j in joints.values()):
+            return None
+        speed = [_word(dumps[j.id], sm.SPEED) for j in joints.values()]   # magnitude, sign in bit 15
+        return (list(joints), [j.rad(_word(dumps[j.id], sm.POSITION)) for j in joints.values()],
+                [j.direction * (-(s & 0x7FFF) if s & 0x8000 else s) * 2 * math.pi / sm.STEPS for j, s in zip(joints.values(), speed)])
+
+    def command(self, arm, names, positions):
+        a, now = self.arms[arm], self.state(arm)
+        if a.read_only or now is None:
+            return
+        present, goals = dict(zip(now[0], now[1])), {}
+        for n, p in zip(names, positions):
+            if n not in a.joints or math.isnan(p):
+                continue
+            if abs(p - present[n]) > JUMP_RAD:
+                if self.clock() - self._warned > 1.0:
+                    self._warned = self.clock()
+                    log.warning("%s %s: a command of %.2f rad is %.2f rad from the joint. Not written.", arm, n, p, abs(p - present[n]))
+                continue
+            goals[a.joints[n].id] = sm.goal(a.joints[n].tick(p))
+        if goals:
+            self.link.sync_write(a.serial, sm.GOAL, goals)
+
+    def stop(self):
+        for a in self.arms.values():
+            if not a.read_only:
+                self.link.sync_write(a.serial, sm.TORQUE, {j.id: b"\x00" for j in a.joints.values()})
+
+    def status(self):
+        return {"arms": {n: {"fresh": self.state(n) is not None, "age_s": self._read(n)[1]} for n in self.arms}}
