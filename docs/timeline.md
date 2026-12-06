@@ -2742,3 +2742,17 @@ real cell; the Rerun viewer through the gate (`view_state` is not served).
     them where 19 was expected). The SO-101's line down was refused that near the ring. Now: measure the tip and
     regrip until it is past x 0.01 (one more was enough: +0.021), SO-101 took it first try.
 - **Not tested:** one clean pass without a stop; the same with the foam lying elsewhere; times of each parallel part alone.
+
+## 6 Dec 2026, 14:00 (branch `zenoh-flask`): the README rewritten; `zenoh-flask` becomes `main`
+
+- **Changed:** `README.md` now opens with what the cell does, a gallery of 12 frames from the real cell, the FLASK
+  architecture, four ways to drive it (SDK, MCP, web page, gate), the headline numbers from `docs/benchmarks.md` and a
+  docs index. The old setup and calibration text is kept under "Reference". "Known gaps" is brought up to date: the
+  old gaps from the MoveIt days (calibration not good enough to pick with) are out, and the current ones are in.
+- **Decision:** `main` is replaced by `zenoh-flask` at the user's request. The old `main` (11 commits that this branch
+  doesn't have: the short-side recalibrations of all three arms, the black's two-camera calibration, `rua gate`'s merge)
+  is kept as the branch `main-before-flask`. A merge was the alternative; it was not asked for and would have mixed
+  two calibrations of the same arms.
+- **Went wrong:** the MCP `gripper` call (orange, open) hung past 120 s with the jaws at 71 %, then failed with no
+  detail. The next call found no harness on port 6021. The cause is not diagnosed yet.
+- **Not tested:** the README's commands from a fresh clone.
