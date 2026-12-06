@@ -244,3 +244,15 @@ lift are each one `plan_together` motion; the jaws closed one arm after the othe
 | Open, detach, both up | 2.7 s; both cubes on the board where they were picked (pictures), measured again within 3 mm |
 
 Not measured: a success rate.
+
+## Real cell, cuRobo: a cube from the orange to the SO-101 (6 Dec 2026, 02:30–03:20)
+
+| Way | Result |
+|---|---|
+| In the air, end grips on the 4.6 cm cube (tool points 3.5 cm apart, every check on) | failed: the orange's jaws stalled on the cube's top edge, the cube stayed on the board; stopped before the SO-101 moved |
+| Through the table: orange picks (pitch 75, 33 cm out), puts down at (-0.13, -0.09), SO-101 picks | done, 1 of 1; both picks verified; put down 3 mm from the asked spot; SO-101 stalled at 18 mm |
+
+| SO-101 to the black through the table, cube put down at (0.12, -0.03) | put down 1 mm from the spot; the black missed twice (stalls at 12.7 and 2.1 mm, cube knocked over): its calibration check reads 12.0 mm (orange 0.6, SO-101 2.8) |
+
+Speeds 0.15 (orange) and 0.2 (SO-101). At 0.3 the orange's joint_2 fell 0.31 rad behind on its way out of the parked
+pose (limit 0.3) and the controller aborted, once.

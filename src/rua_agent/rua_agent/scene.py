@@ -358,13 +358,14 @@ class SceneMixin:
         self._bump()
         return True
 
-    def detach(self):
-        """Release the held object into the world where it is now (call after opening the gripper)."""
+    def detach(self, in_air=False):
+        """Release the held object into the world where it is now (call after opening the gripper). in_air: it stays where
+        the jaws hold it, not set down on what is under it: another arm's jaws hold it now (an in-air handoff)."""
         if not self.scene.held:
             raise HarnessError("nothing is attached")
         o, T_tcp = self.scene.obj(self.scene.held["id"]), self.arm.pose(self.q_now())
         self.planner.detach()
-        self.scene.detach(T_tcp, self.cfg["table_z"])
+        self.scene.detach(T_tcp, None if in_air else self.cfg["table_z"])
         self._mirror()
         if o.id in self.scene.touch:
             self.planner.enable(o.id, False)

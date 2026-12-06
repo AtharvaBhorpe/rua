@@ -186,10 +186,11 @@ class SceneModel:
         return o
 
     def detach(self, T_tcp, table_z: float, arm=None) -> Obj:
-        """Let go of the held object with the tool at `T_tcp`: it stands where it is, on what is under it or on the table."""
+        """Let go of the held object with the tool at `T_tcp`: it stands where it is, on what is under it or on the table
+        (table_z None: it stays in the air, where another arm's jaws hold it)."""
         o = self.carry(T_tcp, arm)
-        top = stands_on(o.center[:2], o.bottom_z, [(u, u.center[:2], u.size, u.top_z) for u in self.all() if u.id != o.id])
-        o.on, o.bottom_z = (top.id, top.top_z) if top is not None else (None, table_z)
+        top = None if table_z is None else stands_on(o.center[:2], o.bottom_z, [(u, u.center[:2], u.size, u.top_z) for u in self.all() if u.id != o.id])
+        o.on, o.bottom_z = (top.id, top.top_z) if top is not None else (None, o.bottom_z if table_z is None else table_z)
         o.center[2] = o.bottom_z + o.size[2] / 2
         o.state, o.seen_t, o.misses = "visible", time.time(), 0
         del self.holds[arm]

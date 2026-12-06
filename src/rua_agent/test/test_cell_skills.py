@@ -69,7 +69,7 @@ def test_pass_object_puts_down_between_and_the_other_picks_up():
     log = []
 
     def arm(name):
-        return SimpleNamespace(pick_verified=lambda ref, **k: log.append((name, "pick", ref)) or {"holding": True},
+        return SimpleNamespace(pick_verified=lambda ref, **k: log.append((name, "pick", ref)) or {"ok": True, "id": ref, "tries": []},   # what pick_verified returns
                                place=lambda pos, **k: log.append((name, "place", [round(float(v), 3) for v in pos])) or {"id": "cube"},
                                home=lambda **k: log.append((name, "home")), reperceive=lambda: log.append((name, "look")) or [])
     cell = SimpleNamespace(orange=arm("orange"), so101=arm("so101"), who_reaches=lambda ref: ["orange"],

@@ -191,17 +191,17 @@ class Cell:
         if not who:
             raise HarnessError(f"no arm reaches {ref}: it is outside every arm's workspace (cell.describe() shows them)")
         if to in who:
-            return {"holding": bool(pick and getattr(self, to).pick_verified(ref, **kw)["holding"]), "by": to, "from": to, "at": None}
+            return {"holding": bool(pick and getattr(self, to).pick_verified(ref, **kw)["ok"]), "by": to, "from": to, "at": None}
         src = who[0]
         a, b = getattr(self, src), getattr(self, to)
         spot = self.handover(src, to)
         r = a.pick_verified(ref, **kw)
-        if not r["holding"]:
-            raise HarnessError(f"{src} could not pick {ref}: {r.get('why', r)}")
+        if not r["ok"]:   # pick_verified's answer ("holding" is pick's): it raised KeyError here on the real cell (6 Dec)
+            raise HarnessError(f"{src} could not pick {ref}: {r['tries'][-1].get('why', r) if r.get('tries') else r}")
         a.place(spot["pos"])
         a.home()          # out of the other arm's way
         b.reperceive()    # the other arm finds it where it stands now, through its own camera
-        return {"holding": bool(pick and b.pick_verified(ref, **kw)["holding"]), "by": to, "from": src, "at": spot["pos"]}
+        return {"holding": bool(pick and b.pick_verified(ref, **kw)["ok"]), "by": to, "from": src, "at": spot["pos"]}
 
     def find(self, words):
         """Objects that fit a description in words, looked for through every arm's camera: {arm: [objects]} for the arms that found any."""

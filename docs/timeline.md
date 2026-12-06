@@ -1877,3 +1877,61 @@ planner); any grasp actually executed.
 
 ![Both cubes held](images/cell_two_arm_pick_held.jpg)
 ![Both put back](images/cell_two_arm_place.jpg)
+
+## 6 Dec 2026, 02:30–03:00: an in-air handoff, orange to SO-101: the cube was never held
+
+- **The plan.** The orange grips the pink cube (3.6 x 2.9 x 4.6 cm) near its top, turns it horizontal and holds it out
+  5 cm above the table; the SO-101 comes straight down on the far end, closes; the orange opens and backs out; the model
+  hands the cube over. New: `detach(in_air=True)` (`scene.py`, `scene_model.py`, test in test_scene_model): the object
+  stays where the jaws hold it instead of being set down on the table, so the taker can `attach` it from there.
+- **What decided the geometry** (offline cell planner, then plan-only checks on the live one): the SO-101 grasps
+  straight down only up to 8 cm high, with one jaw direction per heading (its wrist roll range); the orange closes
+  along the cube's short side with only one sign (joint 7). The jaws' spheres (up to 31 and 33 mm radius) overlap
+  until the two tool points are 4 cm apart (3 cm: 3.5 mm overlap; 4 cm: valid, every check on). On a 4.6 cm cube that
+  leaves each gripper its last 1 to 1.5 cm. The operator chose that over a longer object or switching the jaw checks off.
+- **What went wrong.** (1) The orange's first move from parked stopped: `PATH_TOLERANCE_VIOLATED`, joint_2 0.31 rad
+  behind against the 0.3 limit, at speed 0.3 (fine at 0.3 an hour before, in the two-arm pick); again at 0.15 it went
+  through. (2) A direct plan from above the cube to the low handoff pose with the cube held found no path; two legs
+  did (turn it horizontal 15 cm up, then down), but the second leg was refused too, near the end (the jaws and the
+  cube 1 cm over the SO-101's parked jaws? not looked into). (3) **The cube was never held**: the jaws closed 6.7 mm
+  below its top, stalled on its top edge (counted as a grasp), and it stayed on the board, pushed 3.5 cm. The operator
+  saw it; the motion was stopped and the phantom held cube taken out of the model.
+- **Lesson.** A stall is not a grasp when the jaws meet only an edge. An end grip on a small cube does not work with
+  these jaws; the sphere model will not let two grippers closer than 4 cm between tool points. Next: an object at least
+  8 cm long, or the handoff through the table (`pass_object`).
+
+## 6 Dec 2026, 03:00–03:20: the pink cube from the orange to the SO-101 through the table
+
+- The orange parked first (speed 0.15), then: orange `pick_verified`, put down where both reach, parked; the SO-101
+  `reperceive`, `pick_verified`. Both picks verified (the jaws stall, stall again on a second squeeze, nothing seen where
+  the cube stood): the check the in-air attempt lacked. One trial, done (`benchmarks.md`).
+- **`Cell.pass_object` raised KeyError on the real cell**: it read `["holding"]` from `pick_verified`, which returns
+  `ok` (the test's fake returned `holding`). Fixed, the fake returns what `pick_verified` does. It was not used for this
+  run anyway: the SO-101 reaches the cube where it stood, so `pass_object` would have had it pick the cube directly; the
+  steps were run one by one.
+- **At the edge of the orange's reach** (the cube 33 cm from its base after the failed attempt pushed it): no top-down
+  grasp, only pitch 75; the first try found no IK for the hover point, the second did (the 5 deg joint margin makes the
+  edge flaky). `place` comes straight down by default and found no IK at `handover`'s spot (-0.12, -0.12), 31 cm out;
+  with `pitch_deg=75`, the grasp's own tilt, (-0.13, -0.09) planned. `handover` and `place` do not know the pitch the
+  arm holds the object at: not fixed.
+- Not tested: a second trial; `pass_object` itself on the real cell after the fix.
+
+![The SO-101 holds the cube the orange set down](images/cell_pass_through_table_so101_holds.jpg)
+
+## 6 Dec 2026, 03:25–03:40: SO-101 to the black through the table: the black missed, its calibration is 12 mm off
+
+- The SO-101 put the cube down at (0.12, -0.03) (plan-checked for both arms: the SO-101 straight down, the black at
+  pitch 90, 75 and 60; `handover`'s own spot (0.08, 0.04) was not tried) and parked. The cube stood 1 mm from the spot.
+- The black's `pick_verified` failed twice: the jaws stalled at 12.7 mm, then at 2.1 mm, and the second squeeze found
+  nothing ("it slipped out during the lift"). The cube lies on its side, knocked over. The model was left right: the
+  black holds nothing.
+- **Cause:** `check_calibration`: orange 0.6 mm, SO-101 2.8 mm, black 12.0 mm (not ok). The orange and the black are
+  both checked through the UGREEN, so the camera is not what differs: the black's gripper tag is 12 mm from where its
+  model puts it. A 12 mm miss on a 2.6 to 3.6 cm cube closes the jaws on an edge.
+- **It is not new, and I had not looked:** the same check read 6.6 mm on 5 Dec at 17:10 and 12.3 mm later that day
+  (above, "The black, asked next, has no grasp"), and was passed over then. The black had not picked anything on the
+  real cell since; the check was not run before this pick. Not separated: its joint offsets or its base in the cell
+  (`calibrate_scene` on its own stack would tell, about 30 poses, the cell stopped).
+- Not done: the black's recalibration; the pass to the black.
+
+![The cube knocked over by the black](images/cell_black_missed_cube.jpg)

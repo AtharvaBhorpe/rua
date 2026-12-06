@@ -60,6 +60,9 @@ def test_attach_carry_and_detach_onto_what_is_under_it():
     m.attach(cube, np.linalg.inv(T_tcp) @ geom.make_T(None, [0.3, 0.1, 0.015]))
     m.detach(geom.make_T(None, [0.32, 0.1, 0.05]), table_z=0.0)  # over nothing: on the table
     assert cube.on is None and cube.bottom_z == 0.0 and np.isclose(cube.center[2], 0.015)
+    m.attach(cube, np.linalg.inv(T_tcp) @ geom.make_T(None, [0.3, 0.1, 0.015]))
+    m.detach(geom.make_T(None, [0.2, 0.0, 0.1]), table_z=None)  # in the air, over the mat: another arm holds it there
+    assert cube.on is None and np.isclose(cube.center[2], 0.085) and m.held is None
 
 
 def test_what_it_stands_on_is_the_highest_top_it_is_over_and_not_above_it():
