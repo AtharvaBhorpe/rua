@@ -2531,3 +2531,49 @@ real cell; the Rerun viewer through the gate (`view_state` is not served).
 - **09:40, the lidar gone from the twin after that restart:** the harness reads its config from the colcon install
   folder, and the new `calibration_cell.json` was never installed (the pose had only been sent live). Fix: a colcon
   build, so both json files link to `src/`, and the pose sent live again. The page shows it, with the FAR band lit.
+
+## 6 Dec 2026, 10:15 (branch `zenoh-flask`): the web page got stuck
+
+- **Reported:** the web UI stuck (10:11), with the orange arm's joints and the objects stale.
+- **Measured:** the harness answers `view_state` in 0.2 s, and a plain socket client gets the state frames steadily at
+  5 to 6 a second (13 kB each). So the bridge was fine and the page was the problem.
+- **Cause:** my lidar overlay replaced the scan points' buffers on every state message. three.js does not free a
+  replaced buffer on the GPU: about 10 new buffers a second over an hour. **Fix:** `scanPoints` / `fill` keep one
+  buffer for 720 points, updated in place with a draw range, and are not culled (the bounding sphere was the first
+  scan's). After a minute: 60 fps and a JS heap of 91 MB, the same at 10 s and at 70 s.
+- **Also found (since PR 18):** the bridge sends object markers only when they change, so a page opened later shows
+  no objects. Fix: the bridge keeps the last markers and sends them when a page connects (9 markers on a fresh page).
+- **Not tested:** an hour in the operator's browser after the fix.
+
+## 6 Dec 2026, 10:40 (branch `zenoh-flask`): the arms slow down as someone comes closer, and stop in the last zone
+
+- **Asked:** "while object getting closer robots should slow down and in the last area robots should stop".
+- **What was there:** the zones' factors (FAR 0.65, NEAR 0.35, CRITICAL stop) applied only when a path was timed.
+  A person who came near during a motion met it at full speed, until the 30 cm stop.
+- **Change:** a path carries the factor it was timed at. `ros_client.execute` reads the lidar every 50 ms and, when the
+  factor falls, sends the rest of the path again, slower by the ratio, from where the arm is (`slower`). The controller
+  takes it in place of the running goal. At factor 0 the loop stops the arms too, in case of a race with the monitor's
+  one-shot stop. The result of each goal is requested once (`get_result_async` sends a new request every call).
+- **Decisions.** (1) A resent, stretched path, not a speed-scaling input on the controller: a resend needs no change
+  to the ros2_control setup, and it works the same for all three arms. (2) No speed-up again within a
+  motion when the person steps back: a motion that speeds up near a person who has just left is a surprise. The next
+  motion is planned at the factor of its own time. (3) The slowing is in `ros_client`, which every arm and the cell
+  use, not in each caller.
+- **Measured (mock cell, domain 54, orange rest to ready, default speed):** clear 4.62 s planned, 4.66 s run; NEAR
+  (40 cm) at 30 %: 10.63 s, exactly 0.3 · 4.62 + 0.7 · 4.62 / 0.35; joint speed 0.43 rad/s before, 0.28 rad/s after
+  (the end of the path is eased). CRITICAL (20 cm) at 30 %: cancelled at 1.46 s; the next move started from there.
+  `test_lidar_slowdown.py` checks `slower`.
+- **Not tested:** the real arms (no motion was asked for); a gripper move (it is not slowed); FAR, then NEAR within
+  one motion (two resends, the same code path).
+
+## 6 Dec 2026, 10:50 (branch `zenoh-flask`): the lidar slow-down and stop on the real arm
+
+- **Run (asked by the operator):** the orange arm alone, rest <-> ready at speed 0.15, 8 moves. Before the run: overhead
+  and scene pictures, nobody by the arms; the lidar's new returns (the operator) 0.9 m from the orange's base.
+- **Result:** every one of the 5 entries into CRITICAL stopped the motion. Each next move started from where the arm
+  stood once the zone was clear. One move (7) shows the slowing: a 7.66 s path was still running 15 s later, after FAR and
+  NEAR, when the stop came. The arm finished folded at rest, as found. Table in `docs/benchmarks.md`.
+- **Not measured:** joint speed through each zone change (zones were logged, not joint angles); a full move slowed
+  without a stop at its end (the operator always went on into CRITICAL).
+
+![The cell after the run, the orange back at rest](images/lidar_slowdown_real_after.jpg)

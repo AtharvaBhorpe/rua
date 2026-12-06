@@ -522,8 +522,8 @@ export class LidarZones {
   private zones = new Group();
   private bands = new Map<string, MeshBasicMaterial>();
   private key = '';
-  private pts = new Points(new BufferGeometry(), new PointsMaterial({ color: 0xffffff, size: 0.02 }));
-  private hits = new Points(new BufferGeometry(), new PointsMaterial({ color: 0xff2d55, size: 0.03 }));
+  private pts = scanPoints(0xffffff, 0.02);
+  private hits = scanPoints(0xff2d55, 0.03);
   private last: LidarView | undefined;
 
   constructor() {
@@ -564,8 +564,27 @@ export class LidarZones {
     }
     for (const [name, m] of this.bands) m.opacity = name === l.band ? 0.75 : 0.22;
 
-    const flat = (p: [number, number][]) => new Float32BufferAttribute(p.flatMap(([a, b]) => [a, b, 0]), 3);
-    this.pts.geometry.setAttribute('position', flat(l.points));
-    this.hits.geometry.setAttribute('position', flat(l.hits));
+    fill(this.pts, l.points);
+    fill(this.hits, l.hits);
   }
+}
+
+const SCAN_BINS = 720; // the C1's bins: a scan never has more returns
+
+/** Points with one buffer for a whole scan, made once: a new buffer per scan (10 a second) is never freed on the GPU. */
+function scanPoints(color: number, size: number): Points {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(new Float32Array(SCAN_BINS * 3), 3).setUsage(DynamicDrawUsage));
+  g.setDrawRange(0, 0);
+  const p = new Points(g, new PointsMaterial({ color, size }));
+  p.frustumCulled = false; // its bounding sphere would be the first scan's
+  return p;
+}
+
+function fill(p: Points, xy: [number, number][]): void {
+  const pos = p.geometry.getAttribute('position') as Float32BufferAttribute;
+  const n = Math.min(xy.length, SCAN_BINS);
+  for (let i = 0; i < n; i++) pos.setXYZ(i, xy[i][0], xy[i][1], 0);
+  pos.needsUpdate = true;
+  p.geometry.setDrawRange(0, n);
 }

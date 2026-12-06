@@ -603,6 +603,18 @@ S) reading the scan through the harness; the cameras find the target too and put
 
 ![The lidar's three zones in the twin](images/web_twin_lidar_zones.jpg)
 
+**A running motion slows too (branch `zenoh-flask`, 6 Dec).** The speed factor was read once, when a path was timed,
+so someone who walked up during a motion met it at full speed until the 30 cm stop. Now each path carries the factor
+it was timed at (`lidar_scale`), and while it runs `ros_client.execute` reads the factor every 50 ms. When the factor
+falls, the part of the path not yet run is sent to the controllers again, stretched in time by old / new factor, from
+where the arms are now (`slower`). joint_trajectory_controller takes the new goal in place of the running one, so the
+arm does not stop and start. The arm never speeds up again within a motion: the next motion gets the factor of its own
+time. At factor 0 (CRITICAL) the loop stops the arms as well, in case a slower goal went out in the same instant as the
+monitor's stop. On the mock cell, a 4.62 s move with NEAR at 30 % took 10.63 s, as 0.3 · 4.62 + 0.7 · 4.62 / 0.35
+predicts. With CRITICAL it was cancelled at 1.46 s.
+**Where the code is.** `ros_client.py` (`execute`, `_send`, `slower`), `harness.py` (`_lidar_scale`, `_time_path`'s
+`lidar_scale`), `cell.py` (`execute`), `test/test_lidar_slowdown.py`.
+
 ## The web UI (PR 18)
 
 **The problem.** Watching the cell without Rerun or a terminal, from a browser.

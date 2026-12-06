@@ -188,9 +188,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         s = self.cfg["default_speed"] if speed is None else float(speed)
         if not 0 < s <= self.cfg["max_speed"]:
             raise HarnessError(f"speed must be in (0, {self.cfg['max_speed']}]")
-        if self._lidar is not None:
-            s = min(self.cfg["max_speed"], s * self._lidar.speed_scale())
-        return s
+        self._scale_used = 1.0 if self._lidar is None else self._lidar.speed_scale()   # _time_path keeps it with the path
+        return min(self.cfg["max_speed"], s * self._scale_used)
 
     def _check_target(self, pos):
         ws = self.cfg["workspace"]
@@ -371,7 +370,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         t = np.concatenate([[0.0], np.cumsum(seg * ease)])
         vel = np.zeros_like(path)
         vel[1:-1] = (path[2:] - path[:-2]) / (t[2:] - t[:-2])[:, None]
-        return {"joint_names": joints, "points": [(float(ti), q, v) for q, v, ti in zip(path.tolist(), vel.tolist(), t)]}
+        return {"joint_names": joints, "points": [(float(ti), q, v) for q, v, ti in zip(path.tolist(), vel.tolist(), t)],
+                "lidar_scale": getattr(self, "_scale_used", 1.0)}   # the lidar's speed factor it was timed at (ros.execute slows the rest below it)
 
     def _register(self, traj, kind):
         """Check a trajectory and keep it as a plan the agent can run once (plan.py holds the rules)."""
@@ -440,7 +440,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         del self.plans[p.id]  # a plan runs at most once
         try:
             with self._motion(path), rpc.unlocked():   # the server serves the other arms meanwhile
-                code = self.ros.execute(p.traj, timeout=p.duration + 15)
+                code = self.ros.execute(p.traj, timeout=p.duration + 15, scale=self._lidar_scale)
         except RosError as e:
             raise HarnessError(str(e))
         self._perceive()  # and look after: the model is fresh for the next plan
@@ -491,6 +491,10 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             no = "no terminal to ask at"
         if no:
             raise HarnessError(f"the operator refused this motion ({no}). Ask them why before trying again.")
+
+    def _lidar_scale(self):
+        """The lidar's speed factor now (1 without a lidar or a reading): a running motion slows below the one it was timed at."""
+        return 1.0 if self._lidar is None else self._lidar.status()["speed_scale"]
 
     def _lidar_stop(self):
         if getattr(self.ros, "moving", None) is not None:

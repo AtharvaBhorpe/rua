@@ -73,6 +73,11 @@ class ArmLink:
             p.publish(JointTrajectory())   # joint_trajectory_controller treats an empty trajectory as "hold where you are"
 
 
+def slower(points, te, f):
+    """The part of a timed path after `te` (s), `f` times as fast (f < 1: slower), timed from now; [] when none is left."""
+    return [((t - te) / f, q, [x * f for x in v]) for t, q, v in points if t > te + 1e-3]
+
+
 def _dur(t):
     return Duration(sec=int(t), nanosec=int((t - int(t)) * 1e9))
 
@@ -139,11 +144,42 @@ class RosClient:
         return dict(zip(m.name, m.position)), m
 
     # ------------------------------------------------------------------ motion
-    def execute(self, traj, timeout):
+    def execute(self, traj, timeout, scale=None):
         """Run a planned trajectory {"joint_names", "points": [(t, q, v)]}: each arm's part to its own controller, all at once.
-        Returns 0 when every arm finished it (control_msgs' SUCCESSFUL), else the first error code."""
-        names = list(traj["joint_names"])
-        parts = []
+        Returns 0 when every arm finished it (control_msgs' SUCCESSFUL), else the first error code. `scale`: the lidar's
+        speed factor now (a callable). When it falls below the one the path was timed at (`traj["lidar_scale"]`), the rest
+        of the path is sent again that much slower, from where the arms are on it: the controllers take the new goal in
+        place of the running one. It never speeds up again within a motion; at factor 0 (CRITICAL) the arms stop."""
+        names, pts, s0 = list(traj["joint_names"]), traj["points"], traj.get("lidar_scale", 1.0)
+        handles, end = self._send(names, pts), time.monotonic() + timeout
+        futs, sent = [gh.get_result_async() for gh in handles], time.monotonic()   # one result request per goal
+        stopped = False
+        try:
+            while not all(f.done() for f in futs):
+                if time.monotonic() > end:
+                    raise RosError(f"executing the trajectory timed out after {timeout} s")
+                time.sleep(0.05)
+                s = scale() if scale is not None else s0
+                if s <= 0 and not stopped:   # CRITICAL: the lidar monitor stops too, but a slower goal sent just then would run on
+                    stopped = self.stop() or True
+                rest = slower(pts, time.monotonic() - sent, s / s0) if 0 < s < s0 - 1e-3 else None
+                if rest:   # ponytail: the old goals are preempted by the controller, not cancelled here
+                    old, handles, pts, s0, sent = handles, self._send(names, rest), rest, s, time.monotonic()
+                    futs, end = [gh.get_result_async() for gh in handles], sent + rest[-1][0] + 15
+                    for gh in old:
+                        self._goal_handles.remove(gh)
+            res = [f.result() for f in futs]
+        finally:
+            for gh in handles:
+                if gh in self._goal_handles:
+                    self._goal_handles.remove(gh)
+        # a cancelled goal (stop) ends with error code 0, SUCCESSFUL: only its status says it did not finish
+        codes = [r.result.error_code or (0 if r.status == GoalStatus.STATUS_SUCCEEDED else "CANCELLED (stopped)") for r in res]
+        return next((c for c in codes if c != 0), 0)
+
+    def _send(self, names, points):
+        """Each arm's part of a timed path to its own controller; the accepted goal handles."""
+        handles = []
         for a in self.arms.values():
             idx = [names.index(j) for j in a.joints if j in names]
             if not idx:
@@ -151,25 +187,15 @@ class RosClient:
             goal = FollowJointTrajectory.Goal()
             goal.trajectory.joint_names = [names[i] for i in idx]
             goal.trajectory.points = [JointTrajectoryPoint(positions=[float(q[i]) for i in idx], velocities=[float(v[i]) for i in idx],
-                                                           time_from_start=_dur(t)) for t, q, v in traj["points"]]
+                                                           time_from_start=_dur(t)) for t, q, v in points]
             if not a.arm_ac.wait_for_server(timeout_sec=2):
                 raise RosError(f"{a.name}: the arm controller is not available")
-            parts.append((a, goal))
-        handles = []
-        try:
-            for a, goal in parts:
-                gh = self._wait(a.arm_ac.send_goal_async(goal), 5, "sending the trajectory")
-                if not gh.accepted:
-                    raise RosError(f"{a.name}: the arm controller rejected the trajectory")
-                handles.append(gh)
-                self._goal_handles.append(gh)
-            res = [self._wait(gh.get_result_async(), timeout, "executing the trajectory") for gh in handles]
-        finally:
-            for gh in handles:
-                self._goal_handles.remove(gh)
-        # a cancelled goal (stop) ends with error code 0, SUCCESSFUL: only its status says it did not finish
-        codes = [r.result.error_code or (0 if r.status == GoalStatus.STATUS_SUCCEEDED else "CANCELLED (stopped)") for r in res]
-        return next((c for c in codes if c != 0), 0)
+            gh = self._wait(a.arm_ac.send_goal_async(goal), 5, "sending the trajectory")
+            if not gh.accepted:
+                raise RosError(f"{a.name}: the arm controller rejected the trajectory")
+            handles.append(gh)
+            self._goal_handles.append(gh)
+        return handles
 
     def stop(self):
         """Every arm, whichever was moving."""

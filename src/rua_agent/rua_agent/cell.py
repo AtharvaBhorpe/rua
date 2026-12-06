@@ -208,7 +208,7 @@ class Cell:
                 for h in hs:
                     st.enter_context(h._motion([{j: float(x[p.names.index(j)]) for j in h.arm.joints} for x in p.qs]))
                 st.enter_context(unlocked())
-                code = self.ros.execute(p.traj, timeout=p.duration + 15)
+                code = self.ros.execute(p.traj, timeout=p.duration + 15, scale=hs[0]._lidar_scale)
         except RosError as e:
             raise HarnessError(str(e))
         for h in hs:

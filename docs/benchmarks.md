@@ -326,3 +326,23 @@ Not measured: a success rate.
 
 Speeds 0.15 (orange) and 0.2 (SO-101). At 0.3 the orange's joint_2 fell 0.31 rad behind on its way out of the parked
 pose (limit 0.3) and the controller aborted, once.
+
+## Lidar slow-down and stop on the real cell (6 Dec 2026, branch `zenoh-flask`)
+
+The orange arm alone, rest <-> ready at speed 0.15, 8 moves, while the operator walked into the lidar's zones.
+"Took" counts planning and the look after the move, about 2 s (moves 2, 6, 8).
+
+| move | to | planned (s) | planned at | took (s) | zones seen | nearest (cm) | result |
+|---|---|---|---|---|---|---|---|
+| 1 | ready | 21.98 | 0.35 (NEAR at the start) | 22.87 | NEAR, clear, CRITICAL | 13.2 | stopped |
+| 2 | ready | 0.22 | 1.0 | 2.54 | clear | – | done |
+| 3 | rest | 7.67 | 1.0 | 4.46 | clear, CRITICAL | 15.3 | stopped |
+| 4 | rest | 14.69 | 0.35 | 9.07 | FAR, NEAR, CRITICAL | 18.8 | stopped |
+| 5 | rest | 3.34 | 1.0 | 4.36 | clear, CRITICAL | 19.1 | stopped |
+| 6 | rest | 1.20 | 1.0 | 2.42 | clear | – | done |
+| 7 | ready | 7.66 | 1.0 | 15.05 | clear, FAR, NEAR, CRITICAL | 20.6 | stopped |
+| 8 | ready | 0.27 | 1.0 | 2.33 | clear | – | done |
+
+Five stops out of five entries into CRITICAL. Each next move started from where the arm stood, once the zone was clear.
+Move 7 shows the running slow-down: a 7.66 s path at full speed was still running 15 s later, after FAR and NEAR, when
+the CRITICAL stop came. Not measured: the joint speed through each change (the run logged zones, not joint angles).

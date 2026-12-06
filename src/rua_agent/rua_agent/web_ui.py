@@ -311,7 +311,7 @@ class _BridgeState:
         self.joint_meta: list[dict] = []
         self.clients: set = set()
         self.event_id = 0
-        self.last_markers_sig = ""
+        self.last_markers_sig, self.last_markers_msg = "", None
         self.ep = None
         self.stop_event = threading.Event()
         self.tasks = TaskRunner(self)
@@ -383,7 +383,7 @@ class _BridgeState:
                         self.event_id += 1
                         markers_ev["id"] = self.event_id
                     self.last_markers_sig = sig
-                    markers_msg = ws_encode_text(json.dumps(markers_ev))
+                    markers_msg = self.last_markers_msg = ws_encode_text(json.dumps(markers_ev))
                 dead = []
                 for sock in clients:
                     try:
@@ -707,6 +707,8 @@ def _make_handler(bridge: _BridgeState):
                 if v is not None:
                     bridge_send(sock, ws_encode_text(json.dumps(view_state_to_hello(v, jmeta))))
                     bridge_send(sock, ws_encode_text(json.dumps(view_state_to_state(v, jmeta))))
+                if bridge.last_markers_msg is not None:   # sent only on a change: a page opened later would show no objects
+                    bridge_send(sock, bridge.last_markers_msg)
                 while not bridge.stop_event.is_set():
                     data = sock.recv(1024)
                     if not data:
