@@ -14,7 +14,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { URDFRobot } from 'urdf-loader';
 import type { RobotState, SecondArmState, WorldMarker } from '../api/types.ts';
 import { live, type Plan, type Sample } from '../state/app.ts';
-import { LabelLayer, Markers, PlanOverlay, Trail, ObstacleField } from './overlays.ts';
+import { LabelLayer, LidarZones, Markers, PlanOverlay, Trail, ObstacleField } from './overlays.ts';
 import {
   applyGripper,
   loadRobot,
@@ -68,6 +68,7 @@ export class RobotScene {
   private labels: LabelLayer;
   private plan: PlanOverlay;
   private obstacles = new ObstacleField();
+  private lidar = new LidarZones();
   private trail = new Trail();
   private markers: Markers;
 
@@ -119,7 +120,7 @@ export class RobotScene {
     this.labels = new LabelLayer(labelHost);
     this.plan = new PlanOverlay(this.labels);
     this.markers = new Markers(this.labels);
-    this.world.add(this.markers.group, this.trail.mesh, this.trail.tip, this.plan.group, this.obstacles.group);
+    this.world.add(this.markers.group, this.trail.mesh, this.trail.tip, this.plan.group, this.obstacles.group, this.lidar.group);
 
     const controls = new OrbitControls(this.camera, renderer.domElement);
     controls.enableDamping = true;
@@ -310,6 +311,7 @@ export class RobotScene {
     this.lastFrame = now;
 
     this.applyState(now, dt);
+    this.lidar.set(live.latest?.lidar, this.tableZ);
 
     if (this.reveal) {
       const u = Math.min(1, (now - this.reveal.t0) / 1500);

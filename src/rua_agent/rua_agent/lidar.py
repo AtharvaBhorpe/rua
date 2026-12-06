@@ -90,19 +90,23 @@ def load_background(path):
     return ref, cloud
 
 
-def detect_intrusion(ranges_m, angles_rad, baseline=None, background_cloud=None, max_range=0.60,
-                     change_tol=CHANGE_M, background_tol=BACKGROUND_TOL_M, front=None):
-    """Nearest non-background return within `max_range` (m), or None when clear. `front` (fx, fy): only the half plane
+def detect_intrusion(ranges_m, angles_rad, *a, **k):
+    """Nearest non-background return within `max_range` (m), or None when clear (see intrusion_mask)."""
+    rr, hits = np.asarray(ranges_m, dtype=float), intrusion_mask(ranges_m, angles_rad, *a, **k)
+    return float(np.min(rr[hits])) if hits.any() else None
+
+
+def intrusion_mask(ranges_m, angles_rad, baseline=None, background_cloud=None, max_range=0.60,
+                   change_tol=CHANGE_M, background_tol=BACKGROUND_TOL_M, front=None):
+    """Which returns are new (not background) within `max_range` (m). `front` (fx, fy): only the half plane
     x*fx + y*fy <= 0 of the lidar's frame counts (the table side, as in lidar_front_zone_alarm.py); the rest is ignored."""
     rr = np.asarray(ranges_m, dtype=float)
     aa = np.asarray(angles_rad, dtype=float)
     candidates = np.isfinite(rr) & (rr > 0) & (rr <= max_range)
     if front is not None:
         candidates &= np.cos(aa) * front[0] + np.sin(aa) * front[1] <= 0
-    if not candidates.any():
-        return None
-    if baseline is None and background_cloud is None:
-        return float(np.min(rr[candidates]))
+    if not candidates.any() or (baseline is None and background_cloud is None):
+        return candidates
 
     indices = np.flatnonzero(candidates)
     matched = np.zeros(len(rr), dtype=bool)
@@ -120,7 +124,7 @@ def detect_intrusion(ranges_m, angles_rad, baseline=None, background_cloud=None,
         hits = new | unk
     else:
         hits = candidates & ~matched
-    return float(np.min(rr[hits])) if hits.any() else None
+    return hits
 
 
 class MockLidarSource:
@@ -144,9 +148,19 @@ class MockLidarSource:
         pass
 
 
-class RplidarSource:
+class _ScanSource:
+    front = None   # see intrusion_mask; build_lidar_monitor sets it from `front_only`
+    scan = (np.zeros(0), np.zeros(0), np.zeros(0, bool))   # the last scan read: ranges, angles, which are new
+
+    def _hits(self, rr, aa):
+        hits = intrusion_mask(rr, aa, self.baseline, self.background_cloud, max_range=self.max_range,
+                              change_tol=self.change_tol, background_tol=self.background_tol, front=self.front)
+        self.scan = (rr, aa, hits)
+        return float(np.min(rr[hits])) if hits.any() else None
+
+
+class RplidarSource(_ScanSource):
     """SLAMTEC RPLIDAR C1 serial source (`rplidarc1`), matching lidar_three_zone_alarm.py."""
-    front = None   # see detect_intrusion; build_lidar_monitor sets it from `front_only`
 
     def __init__(self, port="COM6", baudrate=460800, background_path=None, max_range=0.60,
                  change_tol=CHANGE_M, background_tol=BACKGROUND_TOL_M, fresh_s=FRESH_S):
@@ -213,19 +227,15 @@ class RplidarSource:
         if age > self.fresh_s:
             return None, age, f"stale scan ({age:.2f} s)"
         rr[now - tt >= self.fresh_s] = np.nan
-        dist = detect_intrusion(rr, self._angles, self.baseline, self.background_cloud,
-                                max_range=self.max_range, change_tol=self.change_tol,
-                                background_tol=self.background_tol, front=self.front)
-        return dist, age, None
+        return self._hits(rr, self._angles), age, None
 
     def close(self):
         self._stop.set()
         self._thread.join(timeout=2.0)
 
 
-class RosLidarSource:
+class RosLidarSource(_ScanSource):
     """ROS 2 `sensor_msgs/msg/LaserScan` source."""
-    front = None
 
     def __init__(self, node, topic="/scan", background_path=None, max_range=0.60,
                  change_tol=CHANGE_M, background_tol=BACKGROUND_TOL_M, fresh_s=FRESH_S):
@@ -255,10 +265,7 @@ class RosLidarSource:
         rr = np.asarray(msg.ranges, dtype=float)
         rr[(rr < msg.range_min) | (rr > msg.range_max)] = np.nan
         angles = msg.angle_min + np.arange(len(rr)) * msg.angle_increment
-        dist = detect_intrusion(rr, angles, self.baseline, self.background_cloud,
-                                max_range=self.max_range, change_tol=self.change_tol,
-                                background_tol=self.background_tol, front=self.front)
-        return dist, age, None
+        return self._hits(rr, angles), age, None
 
     def close(self):
         pass
@@ -268,6 +275,7 @@ class LidarMonitor:
     """Wraps a LiDAR source: exposes status/speed_scale and optionally calls `on_stop` on CRITICAL."""
 
     def __init__(self, source, zones=DEFAULT_ZONES, stop_on_critical=True, on_stop=None, poll_s=0.05, sounds=None, muted=False):
+        self.pose = None   # {R, translation, z} in the cell, for the twin: build_lidar_monitor reads it from `pose`
         self._sounds, self.muted = sounds, bool(muted)   # sounds: load_alarm_sounds(); muted may be flipped while running
         self._player, self._active, self._last_alarm = None, None, 0.0
         self.source = source
@@ -308,8 +316,9 @@ class LidarMonitor:
         if self._player is not None and self._player.poll() is None:
             self._player.terminate()
         self._player, self._active, self._last_alarm = None, level, now
-        if level is not None and shutil.which("paplay"):
-            self._player = subprocess.Popen(["paplay", self._sounds[0][level]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        player = shutil.which("pw-play") or shutil.which("paplay")   # paplay waits forever ([init]) when PulseAudio's saved default sink is gone (6 Dec)
+        if level is not None and player:
+            self._player = subprocess.Popen([player, self._sounds[0][level]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def status(self):
         dist, age, err = self.source.reading()
@@ -323,6 +332,20 @@ class LidarMonitor:
             "error": err,
             "muted": self.muted if self._sounds else None,   # None: this monitor has no alarm sounds
         }
+
+    def view(self):
+        """status() and what the twin draws: the zones, the lidar's `pose` in the cell ({R, translation, z}: cell xy =
+        R @ lidar xy + translation, R a mirror as the C1 scans clockwise; None: not calibrated, scripts/lidar_calibrate.py),
+        its table side `front`, and the last scan in its own frame: `points` and the new ones, `hits`."""
+        st = self.status()
+        rr, aa, hits = getattr(self.source, "scan", (np.zeros(0), np.zeros(0), np.zeros(0, bool)))
+        f = getattr(self.source, "front", None)
+        keep = np.isfinite(rr) & (rr > 0) & (rr <= 2 * max(r for _, r, _ in self.zones))   # ponytail: the table out to twice the far zone
+        if f is not None:
+            keep &= np.cos(aa) * f[0] + np.sin(aa) * f[1] <= 0
+        xy = np.column_stack((rr * np.cos(aa), rr * np.sin(aa))).round(3)
+        return {**st, "zones": [[n, r] for n, r, _ in self.zones], "pose": self.pose, "front": None if f is None else list(f),
+                "points": xy[keep & ~hits].tolist(), "hits": xy[hits].tolist()}
 
     def speed_scale(self):
         st = self.status()
@@ -369,5 +392,9 @@ def build_lidar_monitor(cfg, ros_node=None, on_stop=None, cfg_dir=None):
         cal = Path(lc["front_only"])
         R = json.loads((cal if cal.is_absolute() or cfg_dir is None else Path(cfg_dir) / cal).read_text())["R"]
         src.front = (R[0][1], R[1][1])
-    return LidarMonitor(src, zones=zones, stop_on_critical=lc.get("stop_on_critical", True), on_stop=on_stop,
+    mon = LidarMonitor(src, zones=zones, stop_on_critical=lc.get("stop_on_critical", True), on_stop=on_stop,
                         sounds=load_alarm_sounds(lc.get("sounds")) if lc.get("sound", True) else None, muted=lc.get("muted", False))
+    pose = Path(lc.get("pose") or "")
+    pose = pose if pose.is_absolute() or cfg_dir is None else Path(cfg_dir) / pose
+    mon.pose = json.loads(pose.read_text()) if lc.get("pose") and pose.is_file() else None
+    return mon

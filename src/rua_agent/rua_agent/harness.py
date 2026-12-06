@@ -177,6 +177,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
                "board": None if self.T_base_board is None else self.T_base_board.tolist(), "gripper_tag": (self.cfg.get("calibration") or {}).get("gripper_marker", {}).get("id")}
         c = self.cams.get("scene")   # the visible area: what the camera that looks for objects sees of the table
         out["areas"] = {f"{self.name}'s scene camera": self._visible_area(c, self.cfg["table_z"])} if c is not None and c.T is not None else {}
+        if self._lidar is not None and not self.in_cell:   # a cell adds it once (cell.view_state)
+            out["lidar"] = self._lidar.view()
         if urdf:
             out["urdf"] = self.ros.urdf
         return out
@@ -494,11 +496,19 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         if getattr(self.ros, "moving", None) is not None:
             self.ros.stop()
 
-    def lidar(self, sound=None):
+    def lidar(self, sound=None, pose=None, scan=False):
         """Current LiDAR proximity reading, or disabled status when no LiDAR is configured. `sound` True / False turns
-        the alarm sounds on / off (`muted` in the reply); the slowing and the stop stay as they are."""
+        the alarm sounds on / off (`muted` in the reply); the slowing and the stop stay as they are. `pose` {R,
+        translation, z} places the lidar in the web twin (scripts/lidar_calibrate.py). `scan`: the last scan's `ranges`
+        (m, None: no return) and `angles` (rad, the lidar's own), all round."""
         if self._lidar is not None and sound is not None:
             self._lidar.muted = not sound
+        if self._lidar is not None and pose is not None:
+            self._lidar.pose = pose
+        if self._lidar is not None and scan:
+            st = self._lidar.status()   # reads the newest scan first
+            rr, aa, _ = getattr(self._lidar.source, "scan", (np.zeros(0), np.zeros(0), None))
+            return {**st, "ranges": [None if not np.isfinite(r) else round(float(r), 4) for r in rr], "angles": np.round(aa, 5).tolist()}
         if self._lidar is None:
             return {"ok": False, "distance_m": None, "band": None, "speed_scale": 1.0, "age_s": None, "error": "lidar not enabled"}
         return self._lidar.status()

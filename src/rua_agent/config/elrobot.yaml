@@ -55,6 +55,8 @@ lidar:                # optional proximity sensor (SLAMTEC RPLIDAR C1 via rplida
   baudrate: 460800
   background: lidar/background.npz
   front_only: lidar/calibration_center_2point.json   # only the table side of the lidar counts (about 92 to 272 deg of its own angle); behind it stands the setup, 17 cm away
+  pose: lidar/calibration_cell.json   # where it stands in the cell (R with its mirror, translation, z): scripts/lidar_calibrate.py,
+                      # the two-point fit of lidar-proximity-alert-system with the cameras giving the target's spots
   stop_on_critical: true
   sound: true         # the alarm of lidar-proximity-alert-system: a sound per zone, again after each clip; false = silent
   sounds: ~/.rua/lidar_sounds   # far_kazoo_kid.wav, near_gandalf.wav, critical_andreas.wav (not in git); without them a synthesized horn

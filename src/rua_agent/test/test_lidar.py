@@ -119,3 +119,39 @@ def test_alarm_follows_the_zone(tmp_path, monkeypatch):
         src.set_distance(d); time.sleep(0.15)
     m.close()
     assert played == ["far_kazoo_kid.wav", "near_gandalf.wav", "critical_andreas.wav", "far_kazoo_kid.wav"], played
+
+
+def test_view_gives_the_twin_the_table_half_and_what_is_new():
+    from rua_agent.lidar import _ScanSource
+    src = _ScanSource()
+    src.baseline, src.background_cloud, src.max_range, src.change_tol, src.background_tol = None, np.array([[-0.5, 0.0]]), 0.6, 0.12, 0.055
+    src.front = (1.0, 0.0)   # the table side is -x
+    aa = np.deg2rad(np.arange(720) * 0.5)
+    rr = np.full(720, np.nan)
+    rr[360], rr[400], rr[0] = 0.5, 0.25, 0.2   # 180 deg: the background; 200 deg: a hand; 0 deg: behind, ignored
+    src.reading = lambda: (src._hits(rr, aa), 0.01, None)
+    mon = LidarMonitor(src)
+    mon.pose = {"R": [[0, 1], [1, 0]], "translation": [0.1, 0.2], "z": 0.03}
+    v = mon.view()
+    assert v["band"] == "CRITICAL" and v["pose"] == mon.pose and v["front"] == [1.0, 0.0]
+    assert v["points"] == [[-0.5, 0.0]] and v["hits"] == [[-0.235, -0.086]]
+    assert [z[0] for z in v["zones"]] == ["CRITICAL", "NEAR", "FAR"]
+
+
+def test_calibration_puts_the_repo_fit_in_the_cell(monkeypatch):
+    import importlib.util
+    monkeypatch.setenv("MPLBACKEND", "Agg")
+    spec = importlib.util.spec_from_file_location("lidar_calibrate", Path(__file__).resolve().parents[3] / "scripts/lidar_calibrate.py")
+    cal = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cal)
+    rot = np.array([[0.0, 1.0], [1.0, 0.0]])           # the lidar in the table, mirrored as the repo's saved fit
+    shift = np.array([0.397, 0.705])
+    src = (cal.TARGETS - shift) @ rot.T                  # what the lidar reads at the two spots (table = lidar @ rot + shift)
+    rot2, shift2, rms = cal.fit(src, cal.TARGETS)
+    assert np.allclose(rot2, rot) and np.allclose(shift2, shift) and rms < 1e-9
+    th = np.radians(90)                                  # the table in the cell
+    Rtc, ttc = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]]), np.array([0.3, -0.4])
+    cells = cal.TARGETS @ Rtc.T + ttc
+    Rtc2, ttc2, e = cal.table_in_cell(cal.TARGETS, cells)
+    R, t = Rtc2 @ rot2.T, Rtc2 @ shift2 + ttc2           # as Calibration.click composes them
+    assert e < 1e-9 and np.allclose(src @ R.T + t, cells)

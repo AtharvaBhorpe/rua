@@ -583,6 +583,26 @@ lies in the half plane on the table's side (`detect_intrusion(front=)`). The rep
 thread that stops the arms (`LidarMonitor._alarm`): one sound per zone, again after each clip, silence when clear.
 A window with the scan and zones: `scripts/lidar_view.py`.
 
+**The lidar in the twin (branch `zenoh-flask`, 6 Dec).** The web page draws the three zones and the scan where the
+lidar stands, so the operator sees which band a hand is in next to the arms it would slow. The scan is in the lidar's
+own frame (range and angle), so the twin needs the lidar's pose in the cell: `lidar.pose` names
+`config/lidar/calibration_cell.json`, `{R, translation, z}` with cell xy = R · lidar xy + translation. R is a mirror
+(determinant -1): the C1 turns clockwise, so its picture is the table seen from below. A heading alone can never fit it.
+The page puts a group at that matrix and draws in the lidar's frame: each zone as a band of a half disc (the half that
+counts, from `front`), the band a person is in lit up, the background returns white and the new ones red.
+**The pose** is the lidar-proximity-alert-system's own two-point fit (`calibration_center_2point.json`: the lidar in
+the frame of this table, origin at the front-left corner, y away from the front edge), turned 180 deg into the cell:
+the table's front edge, where people come from, is the cell's +y, its left edge the cell's +x (a photo of the setup).
+The translation is the puck seen by the overhead camera; the fit's 39.7 cm from the left edge agrees with it to 0.3 cm.
+Then the returns lie on all three arm bases and on the desk beside the table, and the counting half faces the open table.
+To calibrate again by hand: `scripts/lidar_calibrate.py`, the repo's window (G, Space, click the target at its two spots,
+S) reading the scan through the harness; the cameras find the target too and put the table in the cell.
+**Where the code is.** `lidar.py` (`intrusion_mask`; `_ScanSource.scan`; `LidarMonitor.view`), `harness.py` / `cell.py`
+(`view_state` `"lidar"`; `lidar(pose=, scan=)`), `web_ui.py` (`lidar` in the state message), `web/src/scene/overlays.ts`
+(`LidarZones`), `scripts/lidar_calibrate.py`.
+
+![The lidar's three zones in the twin](images/web_twin_lidar_zones.jpg)
+
 ## The web UI (PR 18)
 
 **The problem.** Watching the cell without Rerun or a terminal, from a browser.

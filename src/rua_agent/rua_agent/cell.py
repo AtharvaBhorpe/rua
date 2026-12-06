@@ -52,9 +52,9 @@ class Cell:
         """The scene model, one for all arms."""
         return next(iter(self.arms.values())).objects()
 
-    def lidar(self, sound=None):
-        """Shared LiDAR proximity reading for the cell; `sound` True / False: its alarm sounds on / off."""
-        return next(iter(self.arms.values())).lidar(sound)
+    def lidar(self, sound=None, pose=None, scan=False):
+        """Shared LiDAR proximity reading for the cell; `sound` True / False: its alarm sounds on / off; `pose`, `scan`: see the arm's."""
+        return next(iter(self.arms.values())).lidar(sound, pose, scan)
 
     def _point(self, ref):
         if isinstance(ref, (list, tuple, np.ndarray)):
@@ -252,5 +252,6 @@ class Cell:
             v["arms"].append({"name": h.name, "base": h.T_wb[:2, 3].tolist(), "box": [[float(x), float(y), 0.001] for x, y, *_ in box], "tcp": h.arm.pose(q).tolist(),
                               "gripper": h._pct(q.get(h.gripper_joint, float("nan"))) / 100, "jaw_max": h.cfg["gripper"]["jaw_max_m"],
                               "held": h.scene.held and h.scene.held["id"]})
-        v["reach"] = {k[0]: m for k, m in self._maps.items() if len(k) == 3}   # the reach maps worked out so far (cell.reach_map)
+        v["reach"] = {k[0]: m for k, m in self._maps.items() if len(k) == 3}
+        v["lidar"] = hs[0]._lidar.view() if hs[0]._lidar is not None else None   # the reach maps worked out so far (cell.reach_map)
         return v

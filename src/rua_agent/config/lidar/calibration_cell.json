@@ -1,0 +1,20 @@
+{
+  "R": [
+    [
+      -0.031918,
+      -0.99949
+    ],
+    [
+      -0.99949,
+      0.031918
+    ]
+  ],
+  "translation": [
+    -0.03,
+    0.36
+  ],
+  "z": 0.035,
+  "rms_m": 0.0086,
+  "from": "the operator's two-point fit with the repo's window (09:16, 0.9 cm), turned 180 deg into the cell (the table's front edge is cell +y); translation: the puck from the overhead camera (the fit's 40.7 cm from the left edge agrees to 1 cm)",
+  "date": "2026-12-06 09:20"
+}

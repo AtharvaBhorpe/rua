@@ -221,6 +221,8 @@ def view_state_to_state(v: dict, joint_meta: list[dict]) -> dict:
     }
     if arms_out is not None:
         out["arms"] = arms_out
+    if v.get("lidar"):
+        out["lidar"] = v["lidar"]   # the zones and the scan, drawn in the twin
     return out
 
 

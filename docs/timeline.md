@@ -2435,3 +2435,99 @@ real cell; the Rerun viewer through the gate (`view_state` is not served).
   should not hang on a browser button).
 - **Measured:** tests 19 (web 12, lidar 7); the switch through the page's endpoint to a real monitor.
   **Not tested:** in the browser against a harness with the lidar (port 6021 is still the operator's other checkout).
+
+## 6 Dec 2026, 08:40–08:55 (branch `zenoh-flask`): the web UI and the lidar from `zenoh-curobo`; the lidar in the twin
+
+- **Asked:** import the web UI and the lidar from `zenoh-curobo`, with the ElevenLabs setup as it is; test the page
+  live with Playwright; then: show the lidar data in the twin with its three safety zones.
+- **Imported** `704e464` (PR 18 web UI, PR 19 lidar) and `ad702bf` (front half, this table's background, the alarm
+  sounds, `scripts/lidar_view.py`, the sound switch) by cherry-pick. Conflicts in `.gitignore`, `pixi.toml` (kept
+  without `nvidia-curobo`, `rplidarc1` added), and the two docs (both sides kept). The lidar hooks merged cleanly into
+  the reworked `harness.py` and `cell.py`. ElevenLabs is unchanged: `~/.rua/voice.json`, which both checkouts share.
+- **Live test (Playwright, visible Chromium, against the real cell's harness on 6021).** The run blocked `/api/chat`,
+  `/api/tools/*` and `/api/stop` in the browser and counted any try (none). Result: 13 of 13 pass. REAL badge; live
+  joints; the 3D view; the camera streams with pictures; the objects layer on and off; the lidar's reply through the
+  page; the sound switch off and back on, as the harness reports it; a typed task waits behind Run / Drop, and Drop
+  sends nothing; voice configured; hold-to-talk present; no console errors.
+- **The lidar in the twin.** The lidar's position in the cell was not known: the two-point calibration file is a
+  rotation into the frame of the other room's table. The overhead camera has no depth, so the puck's pixel was
+  projected onto the plane z = 3.5 cm (its scan height): (-0.03, 0.36). Heading: the scan was laid over the overhead
+  picture at 0, 90, 180 and 270 deg. At 180 the returns trace the black arm's stand and the SO-101's base. At 90 they
+  fall in the clutter off the table. Fine steps of 8 deg could not be told apart by eye.
+  Pose `[-0.03, 0.36, 0.035, 180]` in `elrobot.yaml`: good to a few cm and about 10 deg.
+- **Decisions.** The twin draws in the lidar's own frame: a group at the pose. The alternative, converting each point
+  in the server, would need the same pose there and gives nothing more. The data rides in `view_state` and the state
+  message the page already gets 10 times a second (no new call, no new socket message). `detect_intrusion` was split
+  into `intrusion_mask`, so the twin colours the same returns that slow the arms and does not compute them a second way.
+- **Went wrong.** The zones' yellow, orange and red came out white and purple on the blue table: tone mapping and the
+  blend with blue. Fix: `toneMapped: false`, an opaque edge at each zone's radius, and fill at 0.22 (0.75 for the band
+  someone is in).
+- **Measured:** offline tests 191 pass (one new: `view` splits background and new returns, drops the rear half, and
+  passes the pose). Page builds, types check. Playwright pass again 13 of 13 with the twin's lidar on.
+- **Not tested:** a person in the zones on the real lidar (the red returns and the lit band), and the pose against a
+  measured point. Put a hand at a known spot to check it. The picture shows something to look at: the half that counts
+  also covers the table edge on the far side of the lidar, outside the table.
+
+![The lidar's zones and scan in the twin, from above](images/web_twin_lidar_zones_top.jpg)
+
+## 6 Dec 2026, 09:00–09:15 (branch `zenoh-flask`): the lidar placed in the cell with the repo's calibration
+
+- **Asked:** a live feed to correct the lidar's orientation in the twin; then: calibrate it as
+  lidar-proximity-alert-system does; "it is the same table"; "let me calibrate manually as I did in that code"; then a
+  photo of the setup.
+- **Went wrong:** my first pose (camera position, heading 180 deg by eye) could never fit. The repo's saved fit has
+  determinant -1: the C1 turns clockwise, so its frame is a mirror of the table's. A rotation alone misses that.
+  Correction: the pose is now the repo's form, a 2x2 R with its mirror and a translation (`calibration_cell.json`).
+- **Went wrong too:** I tested the saved fit with the table's axes along the cell's. The returns then hit only the
+  black arm's base, so I took the saved rotation to be stale. A search for the pose against the three arm bases gave two
+  answers 26 cm apart with near equal scores, so that method was dropped. The photo showed the cause: the table's front
+  edge is the cell's +y, so the table frame is turned 180 deg in the cell.
+- **Result:** the saved fit, turned 180 deg, with the camera's puck position. The returns lie on the orange,
+  black and SO-101 bases (18, 7, 6 within 8 cm) and on the desk on the right. The front of the table is empty, as it
+  is in the photo. The half that counts faces the open table. The fit's distance from the left edge agrees with the
+  camera to 0.3 cm.
+- **Built on the way:** `lidar(pose=)` sets the twin's pose live and `lidar(scan=True)` returns the raw scan.
+  `scripts/lidar_calibrate.py` is the repo's calibration window (its keys, spots, `fit` copied unchanged, 7 cm limit,
+  its json). It reads the scan through the harness, which holds the serial port. At each click the cameras locate the
+  target, which places the table in the cell. The window was opened; the operator sent the photo instead. **Not used
+  yet**, so not tested on the real table.
+- **Decision:** the repo's script itself was not run. It needs the serial port, so the harness would have to stop, and
+  then no camera could place the result in the cell. It also imports `winsound`, which is Windows only.
+- **Measured:** offline tests 192 pass (the repo fit followed by the table to cell step on a known pose). Twin checked
+  in Playwright: zones toward the open table, no page errors.
+- **Not tested:** a hand in the zones, and the pose against a measured point (an error of 1 to 2 cm in the puck
+  position remains).
+- **Seen, not mine:** the orange arm went to `rest` at 08:52 through the harness (a `named rest` plan). My scripts
+  only read. The clients on the harness were the web page, Rerun (`rua view` from the main checkout) and my scripts.
+
+![The scan in the cell with the repo's fit turned 180 deg](images/lidar_cell_calibration_topdown.jpg)
+
+## 6 Dec 2026, 09:16–09:25 (branch `zenoh-flask`): the operator's own lidar calibration
+
+- **Done by the operator** in `scripts/lidar_calibrate.py`, the repo's steps: G, then the target at 15 and 60 cm from
+  the left edge and 20 cm from the front edge, Space and a click each time, then S.
+- **Measured:** the repo's fit error is 0.86 cm (its limit is 7 cm). The new fit is 0.27 deg and 1 cm from the saved
+  one, so the lidar has not moved since the repo's own run.
+- **Went wrong:** placing the table in the cell from the camera spots failed with 22 cm rms. The cameras took another
+  object at one or both spots, and that pose was saved and sent to the twin. Correction: the twin's pose is now the
+  operator's fit turned 180 deg (the table's front edge is cell +y), with the camera's puck position.
+  `scripts/lidar_calibrate.py` now refuses a cell pose whose two camera spots disagree by more than 3 cm and saves the
+  table fit only. The returns again lie on the three arm bases (17, 8 and 3 within 8 cm).
+- **Not tested:** the camera half of the window with the right object picked; a hand in the zones. The harness reads the
+  new `calibration_center_2point.json` (the half that counts) at its next start; the change is 0.27 deg.
+
+## 6 Dec 2026, 09:35 (branch `zenoh-flask`): the lidar alarm was silent
+
+- **Reported:** no alarm sound, although the lidar read FAR (an object 13 cm from the table's front edge).
+- **Cause:** the harness did start `paplay` with the clip, but its stream stayed in `[init]` and never played:
+  PulseAudio's saved default output is the AB13X USB audio device, which is not present. `pw-play` (PipeWire's
+  player) goes to the laptop speaker and plays.
+- **Fix:** `LidarMonitor._alarm` plays with `pw-play` when it is there, else `paplay`. After a harness restart the
+  clip's stream goes `[active]` on the speaker (ALC257) for each clip.
+- **Went wrong on the way:** I stopped my server by matching its command line with `pgrep -f` plus its working
+  directory. My own shell matched both, so the stop also killed the shell, and that is very likely what crashed the
+  restart at 08:58. From now on the server is found by the pid listening on 6021.
+- **Not tested:** that the operator hears it (asked).
+- **09:40, the lidar gone from the twin after that restart:** the harness reads its config from the colcon install
+  folder, and the new `calibration_cell.json` was never installed (the pose had only been sent live). Fix: a colcon
+  build, so both json files link to `src/`, and the pose sent live again. The page shows it, with the FAR band lit.

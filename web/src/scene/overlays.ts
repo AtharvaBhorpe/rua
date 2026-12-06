@@ -10,11 +10,15 @@ import {
   ConeGeometry,
   CylinderGeometry,
   BoxGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
   DoubleSide,
   DynamicDrawUsage,
   Group,
   InstancedMesh,
   Matrix4,
+  Points,
+  PointsMaterial,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -28,7 +32,7 @@ import {
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import type { Vec3, WorldMarker } from '../api/types.ts';
+import type { LidarView, Vec3, WorldMarker } from '../api/types.ts';
 import type { Plan } from '../state/app.ts';
 
 const CHALK = 0xffffff;
@@ -499,5 +503,69 @@ export class ObstacleField {
     this.set(null);
     this.geo.dispose();
     this.material.dispose();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Lidar: its three zones and what it sees                             */
+/* ------------------------------------------------------------------ */
+
+const ZONE_COLOR: Record<string, number> = { CRITICAL: 0xe8553a, NEAR: 0xf0a030, FAR: 0xf5d76e };
+
+/**
+ * The lidar where the config places it: each zone as a band on the table (only the half that counts), the one a
+ * person is in lit up, and the last scan at the scan's height: grey for the background, red for what is new.
+ * Built in the lidar's own frame: the group carries its pose.
+ */
+export class LidarZones {
+  readonly group = new Group();
+  private zones = new Group();
+  private bands = new Map<string, MeshBasicMaterial>();
+  private key = '';
+  private pts = new Points(new BufferGeometry(), new PointsMaterial({ color: 0xffffff, size: 0.02 }));
+  private hits = new Points(new BufferGeometry(), new PointsMaterial({ color: 0xff2d55, size: 0.03 }));
+  private last: LidarView | undefined;
+
+  constructor() {
+    const puck = new Mesh(new CylinderGeometry(0.028, 0.03, 0.04, 24), new MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.6 }));
+    puck.rotation.x = Math.PI / 2;
+    this.group.add(this.zones, this.pts, this.hits, puck);
+    this.group.visible = false;
+  }
+
+  set(l: LidarView | undefined, tableZ: number): void {
+    if (l === this.last) return;
+    this.last = l;
+    this.group.visible = Boolean(l?.pose);
+    if (!l?.pose) return;
+    const { R, translation: [x, y], z } = l.pose;
+    this.group.matrixAutoUpdate = false;
+    this.group.matrix.set(R[0][0], R[0][1], 0, x, R[1][0], R[1][1], 0, y, 0, 0, 1, z, 0, 0, 0, 1);
+    this.group.children[3].position.z = tableZ + 0.02 - z; // the puck stands on the table
+
+    const key = JSON.stringify([l.zones, l.front]);
+    if (key !== this.key) {
+      this.key = key;
+      this.zones.clear();
+      this.bands.clear();
+      const [start, len] = l.front ? [Math.atan2(-l.front[1], -l.front[0]) - Math.PI / 2, Math.PI] : [0, 2 * Math.PI];
+      let inner = 0;
+      for (const [name, r] of [...l.zones].sort((a, b) => a[1] - b[1])) {
+        const color = ZONE_COLOR[name] ?? 0xffffff;
+        const m = new MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: DoubleSide, toneMapped: false });
+        const band = new Mesh(new RingGeometry(inner, r, 64, 1, start, len), m);
+        const edge = new Mesh(new RingGeometry(r - 0.006, r, 64, 1, start, len), new MeshBasicMaterial({ color, side: DoubleSide, toneMapped: false }));
+        band.position.z = tableZ + 0.002 - z;
+        edge.position.z = tableZ + 0.003 - z;
+        this.zones.add(band, edge);
+        this.bands.set(name, m);
+        inner = r;
+      }
+    }
+    for (const [name, m] of this.bands) m.opacity = name === l.band ? 0.75 : 0.22;
+
+    const flat = (p: [number, number][]) => new Float32BufferAttribute(p.flatMap(([a, b]) => [a, b, 0]), 3);
+    this.pts.geometry.setAttribute('position', flat(l.points));
+    this.hits.geometry.setAttribute('position', flat(l.hits));
   }
 }

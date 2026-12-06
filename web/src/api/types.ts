@@ -117,6 +117,23 @@ export interface RobotState {
   extra_arms?: SecondArmState[];
   /** Absent when no second arm is configured, null while its daemon is not answering. */
   second_arm?: SecondArmState | null;
+  /** The lidar's zones and last scan; absent without a lidar. */
+  lidar?: LidarView;
+}
+
+/** What the twin draws of the lidar (harness LidarMonitor.view). Points are in the lidar's own frame. */
+export interface LidarView {
+  ok: boolean;
+  band: 'CRITICAL' | 'NEAR' | 'FAR' | null;
+  distance_m: number | null;
+  /** [name, radius m], nearest first. */
+  zones: [string, number][];
+  /** cell xy = R · lidar xy + translation (R is a mirror: the C1 scans clockwise), at height z; null: not calibrated. */
+  pose: { R: [[number, number], [number, number]]; translation: [number, number]; z: number } | null;
+  /** Only returns with x*fx + y*fy <= 0 count (the table side); null: all round. */
+  front: [number, number] | null;
+  points: [number, number][];
+  hits: [number, number][];
 }
 
 interface EventBase {
