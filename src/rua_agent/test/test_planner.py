@@ -69,6 +69,39 @@ def test_a_plan_goes_around_a_box(P):
     assert np.abs(np.diff(path, axis=0)).max() < 0.02   # dense and even: harness._time_path eases its first and last 20%
 
 
+def test_the_live_urdf_sets_the_joint_ranges():
+    import xml.etree.ElementTree as E
+    from rua_agent.planner import ROOT, Planner
+    k = yaml.safe_load((ROOT / "config" / "curobo" / "elrobot.yml").read_text())["kinematics"]
+    x = E.parse(ROOT / k["urdf_path"]).getroot()
+    next(j for j in x.findall("joint") if j.get("name") == "joint_7").find("limit").set("upper", "0.5")   # a calibrated range, narrower
+    p = Planner("elrobot", CFG["tcp_link"], CFG["touch_links"], CFG["table_links"], CFG["table_z"], live_urdf=E.tostring(x, encoding="unicode"))
+    assert p.limits["joint_7"][1] == 0.5 and p.limits["joint_6"] == Planner("elrobot", CFG["tcp_link"]).limits["joint_6"]
+
+
+def test_a_path_may_start_past_a_limit_and_come_back(P):
+    hi = P.limits["joint_7"][1]
+    P.now = lambda: dict(HOME, joint_7=hi + 0.002)   # stalled just past its stop
+    try:
+        back = [dict(HOME, joint_7=hi + 0.002 - 0.01 * i) for i in range(5)]
+        assert P.valid_path(back) and not P.valid_path([dict(HOME, joint_7=hi + 0.002), dict(HOME, joint_7=hi + 0.01)])
+    finally:
+        P.now = dict
+
+
+def test_no_path_leaves_the_workspace_box(P):
+    qa, qb = dict(REACH, joint_1=-1.0), dict(REACH, joint_1=1.0)
+    try:
+        P.box = (np.eye(4), {"x": [-1, 1], "y": [-1, 1], "z": [5, 6]})   # a box the tool is never in
+        assert P.plan(qa, qb)[0] is None   # the straight line
+        P.set_objects(changed=[("box", "box", *box_at(P.fk(dict(REACH))[:3, 3])[::-1])])
+        assert P.plan(qa, qb)[0] is None   # FLASK's seeds
+        P.box = None
+        assert P.plan(qa, qb)[0] is not None
+    finally:
+        P.box = None
+
+
 def test_the_jaws_may_touch_what_they_grasp(P):
     T, size = box_at(P.fk(REACH)[:3, 3], 0.03)   # a box right in the jaws
     P.set_objects(changed=[("cube", "box", size, T)])

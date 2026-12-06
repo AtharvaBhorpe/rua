@@ -236,6 +236,56 @@ GB of GPU memory). With another arm running a path, its reserved spheres make ea
 
 ![A FLASK plan around a 16 cm wall](images/flask_plan_around_wall.jpg)
 
+### Real cell, FLASK, two arms picking at once: first try (6 Dec, 05:40)
+
+| arm | job | result |
+|---|---|---|
+| SO-101 | pink cube (-0.04, 0.032) to (0.02, -0.08) | picked and placed, 0.4 mm from the target, 60 s |
+| orange | cyan block (-0.133, 0.008) to (-0.21, -0.08) | first motion aborted by the controller (`PATH_TOLERANCE_VIOLATED`) after about 10 s |
+
+No overlap: the SO-101's first plan was refused twice by the orange's reserved path, and it ran after the orange stopped.
+Timeline entry, 05:00–05:45.
+
+### Real cell, FLASK: the SO-101 stacks the cyan block on the pink cube (6 Dec, 09:25)
+
+Placed, standing (pictures), turned ~45 deg to the cube; pick to `ready` 57 s at speed 0.15. The try before it aborted
+(wrist roll 0.30 rad behind) until the planner took the SO-101's calibrated joint ranges (timeline, 08:50).
+
+### FLASK offline: the acceleration limit and the SO-101's wrist-roll band (6 Dec, 08:20)
+
+`Planner.plan()` on 25 random start/goal pairs the straight joint line cannot join (a 6 cm box in front of the arm):
+
+| a_max / v_max | ElRobot planned | SO-101 planned |
+|---|---|---|
+| 0.5 (in use) | 12/25 | 0/25 (fails in 105 ms) |
+| 1, 2, 5 | 12/25 each | 0/25 each (1.7 s) |
+
+The SO-101 with start and goal wrist roll in [-1, 1]: 20/20 planned. Any roll: 1/20. Its sphere model is in self-collision
+for wrist roll ~1.1–2.3 rad (camera mount against the wrist), which cuts its joint space in two. See timeline, 08:00.
+
+### Real cell, FLASK, two-arm assembly: a stack (6 Dec, 07:00)
+
+The orange lays the cyan block at (-0.14, -0.08). The SO-101 picks the pink cube at the same time, waits, and stacks it on the block.
+
+| | orange (base) | SO-101 (top) |
+|---|---|---|
+| placed | yes | yes, on the block (pictures) |
+| time moving | 38.9 s | 48.8 s |
+
+Both arms moving at once: 12.9 s. Whole run: 102.7 s, speed 0.15. The cube as seen is 10.7 mm from the base's model pose
+(the base was declared by hand, so this is not a measured offset). No refusal from the bridge, no abort.
+
+### Real cell, FLASK, two arms picking at once: second try (6 Dec, 06:20)
+
+| | orange | SO-101 |
+|---|---|---|
+| job | cyan block (-0.133, 0.008) to (-0.22, -0.09) | pink cube (0.019, -0.08) to (0.06, -0.13) |
+| placed, error | yes, 1.8 mm (marked hidden by its camera at the check) | yes, 2.2 mm |
+| time moving | 51.0 s | 39.4 s |
+
+Both arms moving at once: **29.7 s**. Whole run: 77.8 s, against about 145 s for the two jobs one after the other. Speed
+0.15 for both, after the orange's shoulder lagged at 0.3 in the first try. No plan was refused for the other arm's path.
+
 ### Real arms in the cell (5 Dec)
 
 | | |

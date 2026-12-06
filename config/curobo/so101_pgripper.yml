@@ -521,6 +521,7 @@ kinematics:
     - pgripper_gear_link
     - pgripper_left_jaw_link
     - pgripper_right_jaw_link
+    - camera_mount_link   # the spheres overlap by up to 2.9 mm at wrist roll 1.1-2.3 rad; the real parts do not meet (user, 6 Dec)
   tool_frames:
   - tool0
   urdf_path: config/curobo/so101_pgripper.urdf

@@ -2066,3 +2066,183 @@ real cell; the Rerun viewer through the gate (`view_state` is not served).
   mock cell has no practice world): the look after one arm's motion happens while the other arm moves, and may see it
   as objects if the masking lags. Assembly beyond the planner test (no real contact). The SO-101 alone in the practice
   world. FLASK on the Jetson (ARM: VAMP has NEON, FLASK unknown).
+
+## 6 Dec 2026, 05:00–05:45: two arms picking at once on the real cell (orange + SO-101), first try: no overlap yet
+
+- **What ran:** the operator gave me the cell. Its harness server (main checkout, cuRobo) had stopped a minute before, and
+  I started `zenoh-flask`'s on port 6021, behind the gate. Each arm's job was `pick_verified` then `place_verified`, on its
+  own thread (`concurrent.futures`). Each `plan_*`/`execute`/`grasps` was retried after 1 s, at most 25 times, when it was
+  refused for another arm's reserved path. The orange took the cyan block at (-0.133, 0.008) to (-0.21, -0.08); the
+  SO-101 took the pink cube at (-0.04, 0.032) to (0.02, -0.08). Camera pictures were looked at before each motion: nobody in reach.
+- **Result:** the SO-101 picked and placed the pink cube, **0.4 mm** from its target, 60 s for the whole job. The orange's
+  first motion (to hover over the cyan block) was aborted by its controller after about 10 s with
+  `PATH_TOLERANCE_VIOLATED`. It stopped in the air, tool tilted 55 degrees, nothing touched. The SO-101's first plan was
+  refused twice (`now collides`) while the orange ran: the reservation held it back as designed. It ran once the orange
+  stopped. **So the two arms did not move at the same time in this try.**
+- **What went wrong, the cause, the correction:**
+  - The SO-101 reaches neither the pink cube where it stood (0.42 m from its base) nor the cyan one (0.34 m). The
+    operator placed a cube for it. My instruction ("10 cm in front of its gripper") was ambiguous, because its gripper
+    already hung over the board centre: the cube went 30 cm from its base, which it still reached.
+  - `grasps` on an unreachable cube took minutes and held the server lock: each failed IK ran all 200 steps on each of
+    its 32 seeds (1.1 s). Correction: a seed is dropped after 15 steps without 1 % progress (0.25 s per failed IK;
+    reachable poses still 36/36 at 2.2 ms). Each cell planner's FK now covers its own arm only (0.07 ms against 0.16 ms
+    for all three arms).
+  - I forgot a hidden duplicate (obj5) of the new cube. `forget_object` also stops perception from adding anything at that
+    spot again, so the real cube vanished from the model. Corrected by defining it by hand from its last measurement.
+  - The orange's abort: not settled. Its plan for a 7 cm move between two straight-down poses swung the tool through 55
+    degrees of tilt, and from where it stopped the replanned move turns joint 2 by 91 degrees. That suggests IK chose
+    an answer far from the start (a different elbow or wrist branch), so the shoulder had a long, fast swing, and the real
+    servo fell behind. The sim and mock controllers follow any trajectory exactly, so this never showed there. Not
+    reproduced: the orange's start pose was not recorded.
+- **Not done:** an overlap of two motions on the real arms. The two jobs were 9.6 cm apart, so the reservation would have
+  serialised many steps anyway.
+- Pictures: `images/real_two_picks_before.jpg`, `images/real_two_picks_after.jpg`.
+- **Then (05:50):** on the operator's go, the orange went back to `ready`. The tool moved about 4 cm along a straight
+  joint line at speed 0.1 (7.7 s), with no abort, and ended 1.5 mm from the planned point. The pictures before the move
+  showed nobody in reach. At `ready` joint 6 is at 94 degrees; where the orange had stopped it was at 31, with joint 2
+  at -46. A straight-down grasp needs a different wrist from `ready`'s: a lead for why the hover move swung so far.
+
+## 6 Dec 2026, 06:00–06:30: the cause of the orange's abort, the IK fix, and two arms picking at once on the real cell
+
+- **The abort's cause** (05:40, from the cell launch log): the goal was accepted at ...006.43 and aborted 2.5 s later.
+  `orange_joint_2` was 0.301 rad behind its trajectory (tolerance 0.300). The bridge had been writing its commands (the
+  last written was -0.80), but the shoulder did not follow: it sagged to -0.85 while the trajectory reached -1.11.
+  After the abort the controller held -1.11, and the bridge refused that as a 0.31 rad jump (`JUMP_RAD` 0.2), 267 times
+  until the next motion. So it was the shoulder servo (load, perhaps heat after 3.5 h powered), not the planner's path.
+  Not settled: the servo's temperature (Station's page is a JavaScript app; no reading from here).
+- **IK fix:** `ik` took the first seed that solved, so when the given seed failed the answer could be anywhere in the
+  joint range. Now: the given seed's answer if it solves (continuity); else, of the 15 near seeds that solve (then of
+  the 16 anywhere), the one nearest the seed. From `ready` to the cyan block's hover it returns the seed's own answer,
+  the same in 5 of 5 tries (3–6 ms). That move still turns joint 7 by 95 degrees and joint 2 by 55: the jaws must turn
+  to the block, and `ready` is folded. Offline tests: 164 passed (the 4 `xacro` errors were an unsourced shell; 5/5 sourced).
+- **Every executed path is logged** to `<workdir>/plans.jsonl` (arm, id, kind, names, times, joints): the lost start
+  pose of the aborted motion is what made it impossible to replay.
+- **The trial again**, both arms at speed 0.15 (half the default), jobs 17.6 cm apart: the orange took the cyan block
+  from (-0.133, 0.008) to (-0.22, -0.09); the SO-101 the pink cube from (0.019, -0.08) to (0.06, -0.13). Pictures were
+  looked at before the start: nobody in reach.
+  - **Both placed:** orange 1.8 mm, SO-101 2.2 mm from target. The orange's `place_verified` said "not ok" because its
+    scene camera saw the block as hidden at the check. The overhead picture shows it on its target.
+  - **Simultaneous motion: 29.7 s with both arms moving** (from `plans.jsonl`: each path's start and duration). Motion
+    alone: orange 51.0 s, SO-101 39.4 s, so 90.4 s one after the other. The whole run took 77.8 s, against about 145 s
+    for the two jobs back to back. No plan was refused for the other arm's reserved path (the jobs were far enough apart).
+    No abort. One bridge refusal on the SO-101's elbow (a first command 0.08 rad from the joint) changed nothing. One
+    controller overrun (a 34 ms read with both arms moving).
+- Not tested: assembly on the real arms; jobs close enough for the reserved paths to make an arm wait (the first try
+  showed the wait, but the other arm aborted); the default speed again.
+- Picture: `images/real_two_picks_at_once_done.jpg`.
+
+## 6 Dec 2026, 06:30–07:05: two-arm assembly on the real cell (a stack)
+
+- **The task:** the orange lays the cyan block (51×31×22 mm) as the base at (-0.14, -0.08). At the same time the SO-101
+  picks the pink cube (4 cm), then holds it until the base is down and sets it on the block. The coordination is a plain
+  script (two threads and one event, not committed), with no new skill: `place(pos)` already takes the height
+  where the part's bottom rests, so `pos[2]` = the top of the base is a stack.
+- **Decision, which arm lays the base:** IK probes showed the orange reaches top-down only low (tool z ≤ 0.047 m
+  around (-0.14, -0.08); nothing at 0.064). The SO-101 reaches 0.069 there. So the orange places the low part and the
+  SO-101 stacks. The alternatives: the other way round (the orange cannot reach the stacking hover), or a side grasp (no
+  side grasp was feasible for either arm on either part). (-0.14, -0.08) was the one probed spot where both arms reach
+  their two heights with a 3 cm hover (the default 5 cm was out of reach for both).
+- **What went wrong first:**
+  - A `cell.handover` query ran for minutes in the server. My client timed out and was killed, but the server kept
+    computing and holding the lock, so the next calls hung. I restarted my server. Cause: a call that has no deadline in
+    the server. Not fixed.
+  - After the restart, perception did not find the cyan block, although both pictures show it. I declared it by hand
+    (`define_object`, id `cyan`) from its last-seen pose.
+  - The script chose the cube by the label "red", but perception named it "pink" on the next look. It now chooses by size.
+- **The result:** both parts placed; the cube stands on the block (pictures). Both arms moving at once: **12.9 s**
+  (the two picks). The SO-101 then waited, holding the cube, for 16 s until the orange was home. Motion: orange 38.9 s,
+  SO-101 48.8 s. The whole run took 102.7 s. No refusal from the bridge, and no abort.
+- **Measurement:** the cube as seen is at (-0.142, -0.074), 10.7 mm from the base's pose in the model. The base is the
+  hand-declared object, moved by the planner when placed, not a perceived pose, so this is not a measured base-to-cube
+  error. The scene camera sees the stack as one box, 37 mm tall.
+- Not tested: an assembly where parts touch while both are held (a peer-held part may touch, in sim only); the SO-101
+  starting its stack while the orange is still in the shared space (here it waited for the orange to be home);
+  a fix for the long server calls.
+- Pictures: `images/real_two_arm_stack_overhead.jpg`, `images/real_two_arm_stack_scene.jpg`.
+
+## 6 Dec 2026, 07:10–07:50: parts touching while both are held (not done), the cyan block onto the pink (not done), a planner fix
+
+- **The planner kept paths that leave the workspace box.** The SO-101's plan from `ready` to above the stack was
+  refused by the harness: the tool left the box at 13 of 360 points (z 0.354). The cause: the planner kept the
+  shortest of FLASK's 8 seeds without knowing the box, which only `plan.py` checked afterwards. The fix: the harness
+  gives the planner its box (`Planner.box`), and the planner skips the straight line or a seed that leaves it
+  (`Planner._inside`). The alternative, a retry with other seeds, would leave the same choice to chance. Test:
+  `test_no_path_leaves_the_workspace_box`. 169 offline tests passed.
+- **Touching parts, try 1: the stack knocked over.** The camera saw the stacked cube and block as one box, so I declared
+  the cube by hand from its 07:00 pose (yaw -47 deg). That pose was wrong: the SO-101's jaws came down on the cube,
+  pushed it off the block, and closed on nothing. Lesson: do not pick a part declared by hand when the camera has not
+  seen it alone. Both parts then lay apart on the table, each seen well.
+- **Try 2: not started.** The orange has no grasp on the block where it now lies, at (-0.156, -0.149). An IK probe of six
+  spots found no single spot where the orange grasps and holds and the SO-101 places and reaches a contact point. Nothing moved.
+- **The user's request, the SO-101 puts the cyan block on the pink cube: not done.** The first plan, from `ready`
+  to above the block, found no path, and nothing moved. Diagnosis (a planner built offline on the same model and objects):
+  - the straight joint path collides with the SO-101 itself in its middle third (with no objects, no table, no other
+    arm). The IK answer turns the wrist roll 2.34 rad, because the grasp gives the jaws one way round. The jaws turned
+    180 deg have no IK (the SO-101's tool point is off the roll axis);
+  - FLASK fails all 8 seeds: of about 12,000 edge checks, about 12,000 are "limit rejections" (its steering
+    leaves the joint limits). The start (`ready`) is 0.047 rad inside shoulder_lift's lower limit. Not fixed. A
+    likely cause, not tested: a start near a limit with FLASK's velocity and acceleration steering.
+- Not tested: any of the above on the real arms after the box fix, apart from the plans that were refused before motion.
+
+## 6 Dec 2026, 08:00–08:30: why FLASK failed for the SO-101 (offline, no arm moved)
+
+- **The question:** FLASK failed all 8 seeds from `ready` to above the cyan block, with ~12,000 "limit rejections" in ~12,000 edge checks.
+- **What a limit rejection is** (flask_re `lqmt.hh`, `within_limits`): an edge whose acceleration at either end is
+  over `a_max`, whose peak speed is over `v_max`, or whose position leaves the range. Ours: `a_max = v_max / 2`
+  (my placeholder: "2 s to full speed"; the URDF has no accelerations). flask_re's own robots: Panda 3.4–7.7 x
+  `v_max`, UR5 1.6 x, Fetch 1 x.
+- **Measured** (`plan()` on 25 random start/goal pairs the straight line cannot join, box obstacle; same pairs for each value):
+
+  | a_max / v_max | ElRobot planned | SO-101 planned | SO-101 median time |
+  |---|---|---|---|
+  | 0.5 (now) | 12/25 | 0/25 | 105 ms |
+  | 1 | 12/25 | 0/25 | 1.7 s |
+  | 2 | 12/25 | 0/25 | 1.7 s |
+  | 5 | 12/25 | 0/25 | 1.7 s |
+
+  The limit rejections go away at 2 x, but no plan more succeeds: the low `a_max` only makes FLASK give up sooner. Not changed.
+- **The real cause: a band of wrist roll the SO-101 model cannot cross.** `camera_mount_link` (turns with the
+  gripper) and `wrist_link` (does not) overlap by up to 2.9 mm in the sphere model for wrist roll ~1.1 to ~2.3 rad
+  (63–132 deg). The pair is not in `self_collision_ignore`. Whatever the other joints, every pose in that band is in
+  collision (40/40 random poses; 12/40 elsewhere). The band cuts the joint space in two:
+  - the cyan block's grasp needs roll 2.34 rad, on the far side; the other way round, roll -3.94, is past the -2.74
+    limit; the jaws turned 180 deg have no IK (the tool point is off the roll axis). So no path exists in the model;
+  - start and goal both with roll in [-1, 1]: 20/20 planned; any roll: 1/20.
+- The same spheres and ignore list were cuRobo's, so cuRobo would have refused the same moves. The real SO-101 ran
+  wrist roll -0.63 to 0.99 rad in the 32 plans logged today, never in the band.
+- **Open, for the user:** whether the camera mount really meets the wrist in that band. If it does not, the fix is the
+  pair in `config/curobo/so101_pgripper.yml` `self_collision_ignore` and `pixi run flask-build` (the pairs are
+  compiled in). If it does, the band is real: the planner then needs to say so ("the goal is past a wrist roll the arm
+  cannot turn through") in place of "no collision-free path found".
+
+## 6 Dec 2026, 08:40: the SO-101's wrist-roll band removed
+
+- **Decision (user):** the camera mount does not meet the wrist at any roll on the real arm. So the pair
+  `wrist_link`–`camera_mount_link` is now in `self_collision_ignore` (`config/curobo/so101_pgripper.yml`), and FLASK is
+  rebuilt (`pixi run flask-build`: the pairs are compiled in). The alternative, smaller spheres for the mount, would need a
+  new sphere fit for a contact that does not happen.
+- **Measured** (offline, the 08:00 tests): poses in self-collision vs wrist roll, flat at 12/40 at every roll (it was
+  40/40 for roll 1.1–2.3). SO-101 random pairs with any roll: 20/20 planned (was 1/20). The 07:45 move, `ready` to above
+  the cyan block, is now the straight joint line. On the real cell's server: planned in 7.3 s, not run. 169 offline tests passed.
+- Not tested: the SO-101 running wrist roll above 1 rad on the real arm.
+
+## 6 Dec 2026, 08:50–09:30: the SO-101's real joint ranges; the cyan block on the pink cube
+
+- **What went wrong first:** with the band gone, the SO-101's move to above the cyan block ran on the real arm and
+  aborted: the wrist roll fell 0.30 rad behind (the controller's tolerance) and stopped at 56.2 deg. The cause: the
+  planner took joint ranges from the sphere model's URDF (`config/curobo/so101_pgripper.urdf`: wrist roll up to
+  2.84 rad), not from the robot's live URDF, which is built with the calibrated `config/so101/so101.joint_limits.yaml`
+  (wrist roll up to 0.979 rad, elbow ±1.601 where the model said ±1.69). The plan asked for 2.36 rad. The band had
+  hidden this: it lay wholly past the real limit, so it kept plans in range by accident. The ElRobots' ranges match.
+- **Fix:** `Planner(live_urdf=...)` takes position limits from the live URDF (the harness passes `ros.urdf`, for one arm
+  and in a cell; speeds stay from the model). Test `test_the_live_urdf_sets_the_joint_ranges` found a bug of mine in it
+  at once: an ElementTree element without children is false, so `live.get(j) or model[j]` always took the model.
+- **Second fix:** the stalled wrist stood 0.002 rad past its new limit, and `valid_path` refused every plan from there
+  (with the message "now collides", which was wrong). Now a path may start past a limit, but no point goes further out
+  than its start. Test `test_a_path_may_start_past_a_limit_and_come_back`. 171 offline tests passed.
+- **The job (user's request):** the SO-101 picked the cyan block (jaws at yaw -162 deg, inside the real wrist range)
+  and set it on the pink cube, with a 3 cm approach, speed 0.15. It stands on the cube (pictures), turned about 45 deg to
+  it. The camera sees the stack as one box, 44 mm tall. Pick to `ready`: 57 s. No refusal from the bridge, no abort.
+- Not tested: plans to other SO-101 poses that the old ranges allowed (the elbow past ±1.601 rad); the single-arm
+  harness on the real SO-101 with the live ranges.
+- Pictures: `images/real_so101_cyan_on_pink_overhead.jpg`, `images/real_so101_cyan_on_pink_scene.jpg`.

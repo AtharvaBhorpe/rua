@@ -174,7 +174,7 @@ class World:
 
 
 class Planner:
-    def __init__(self, robot, tcp, touch_links=(), table_links=(), table_z=0.0, ik_tol=(0.002, 1.15), urdf=None, root=None, prefix="", world=None):
+    def __init__(self, robot, tcp, touch_links=(), table_links=(), table_z=0.0, ik_tol=(0.002, 1.15), urdf=None, root=None, prefix="", world=None, live_urdf=None):
         """One arm. `robot`: config/curobo/<robot>.yml, and flask_repro._core.<robot> (its compiled sphere model). `tcp`:
         the tool link. ik_tol: (m, deg) an IK answer may miss by (the 5-joint SO-101 cannot reach every orientation).
         An arm of a cell: `urdf` the cell's (bases as calibrated), `root` its link the arm hangs from (the arm model's own
@@ -189,6 +189,14 @@ class Planner:
         P = lambda l: prefix + l  # noqa: E731
         self.m, self.core = getattr(_core, robot), _core
         self.chain = Chain(principal_axes(urdf) if urdf else ROOT / k["urdf_path"])
+        if root:   # in a cell, this arm's part of the tree only: FK of all three arms in each IK step made one grasps() take minutes (6 Dec)
+            mine = {root}
+            for _, parent, child, *_ in self.chain.joints:   # tree order: a parent comes before its children
+                if parent in mine:
+                    mine.add(child)
+            mine |= set(self.chain.path(root))
+            self.chain.joints = [j for j in self.chain.joints if j[2] in mine]
+            self.chain.links = [self.chain.root] + [j[2] for j in self.chain.joints]
         self.T_wb = self.chain.fk({})[root] if root else np.eye(4)
         self.T_bw = np.linalg.inv(self.T_wb)
         self.tcp, self.ik_tol = tcp, ik_tol
@@ -196,13 +204,18 @@ class Planner:
         self.joints = [j for j in self.chain.joints_to(tcp) if j not in self.lock]
         assert len(self.joints) == self.m.dimension, f"{robot}: {self.joints} vs a compiled model of {self.m.dimension} joints"
         lim = {P(j.get("name")): j.find("limit") for j in E.parse(ROOT / k["urdf_path"]).getroot().findall("joint") if j.find("limit") is not None}
-        self.limits = {j: (float(lim[j].get("lower")), float(lim[j].get("upper"))) for j in self.joints}
+        # the range from the robot's live URDF when given (its calibrated limits): the sphere model's own said 2.84 rad for
+        # the SO-101's wrist roll, which stops at 0.98; a plan past it stalled the wrist and aborted (6 Dec)
+        live = {j.get("name"): j.find("limit") for j in E.fromstring(live_urdf).findall("joint") if j.find("limit") is not None} if live_urdf else {}
+        src = {j: live[j] if j in live else lim[j] for j in self.joints}   # not `or`: an Element without children is false
+        self.limits = {j: (float(src[j].get("lower")), float(src[j].get("upper"))) for j in self.joints}
         self.vel_limits = {j: float(lim[j].get("velocity")) for j in self.joints}
         self.links = self.chain.path(tcp)   # the arm's links in order (what MoveIt's arm group listed): previews draw them
         self.spheres = {P(l): np.array([[*s["center"], s["radius"]] for s in ss if s["radius"] > 0]) for l, ss in k["collision_spheres"].items()}
         self.spheres = {l: S for l, S in self.spheres.items() if len(S)}
         self.axes = {n: (c, i, sgn) for n, _, c, _, kind, i, sgn, _ in self.chain.joints if n in self.joints}
         self.world = world or World()
+        self.box = None   # (T, workspace): the harness's box the tool must stay in, T from this chain's root to the box's frame
         self.peers, self.now, self.margin, self.moving = [], dict, 0.0, None   # the other arms of a cell; where every joint is now (the harness's)
         # The table: its top just under the lowest sphere of the links that stand on it (MoveIt let them touch it)
         F = self.chain.fk({j: 0.0 for j in self.joints}, self.lock)
@@ -239,12 +252,16 @@ class Planner:
         base = {**self.now(), **seed}                  # and refused after were all it found (a top-down grasp, 6 Dec)
 
         def solve(x):
+            best, stall = np.inf, 0
             for _ in range(200):
                 F = self.chain.fk({**base, **dict(zip(self.joints, x))}, self.lock)
                 T = F[self.tcp]
                 r = np.concatenate([T[:3, 3] - p_goal, w * Rotation.from_matrix(T[:3, :3] @ R_goal.T).as_rotvec()])
                 if np.linalg.norm(r[:3]) < self.ik_tol[0] / 2 and np.linalg.norm(r[3:]) < self.ik_tol[0] / 2:
                     return x
+                best, stall = (np.linalg.norm(r), 0) if np.linalg.norm(r) < 0.99 * best else (best, stall + 1)
+                if stall >= 15:   # no headway in 15 steps (out of reach, a limit, a local minimum): the next seed. Failing seeds
+                    return None   # ran all 200 steps, and a grasps() out of reach held the server for minutes (6 Dec)
                 J = []   # geometric Jacobian: a revolute joint turns the tool about its axis a, through its origin o
                 for j in self.joints:
                     c, i, sgn = self.axes[j]
@@ -258,12 +275,13 @@ class Planner:
         rng = np.random.default_rng()
         envs = self._envs({}) if collisions else []   # once: the same scene for every seed (85 ms with another arm running)
         x0 = np.clip([base.get(j, 0.0) for j in self.joints], lo, hi)
-        for s in [x0] + [np.clip(x0 + rng.normal(0, 0.1, len(x0)), lo, hi) for _ in range(15)] + [rng.uniform(lo, hi) for _ in range(16)]:
-            x = solve(s)
-            if x is None:
-                continue
-            if all(self.m.validate(e, x.tolist()) for e in envs):   # inside the limits already (solve clips to them)
-                return dict(zip(self.joints, map(float, x)))
+        # the seed itself, then 15 near it, then 16 anywhere: of the first group that solves, the answer nearest the seed.
+        # The first answer of any seed was taken before: from `ready` a hover 7 cm away came back with joint 2 turned
+        # 91 deg, and the real orange's controller aborted the swing (PATH_TOLERANCE_VIOLATED, 6 Dec)
+        for seeds in ([x0], [np.clip(x0 + rng.normal(0, 0.1, len(x0)), lo, hi) for _ in range(15)], [rng.uniform(lo, hi) for _ in range(16)]):
+            found = [x for x in map(solve, seeds) if x is not None and all(self.m.validate(e, x.tolist()) for e in envs)]   # inside the limits already
+            if found:
+                return dict(zip(self.joints, map(float, min(found, key=lambda x: np.abs(x - x0).max()))))
         return None
 
     # ------------------------------------------------------------------ the scene, as VAMP sees it
@@ -325,7 +343,7 @@ class Planner:
         if not free(np.array([b])):
             return None, "the goal is in collision (with the scene, itself, or another arm)"
         Q = np.linspace(a, b, max(2, int(np.ceil(np.abs(np.subtract(b, a)).max() / 0.01)) + 1))
-        if free(Q):   # the straight joint line when it is free: FLASK's sampled paths wander (a free 25 deg pan swung
+        if free(Q) and self._inside(Q):   # the straight joint line when it is free: FLASK's sampled paths wander (a free 25 deg pan swung
             return Q, ""   # the other joints by 39 deg)
         from flask_repro.reference import Trajectory
         best = None
@@ -338,14 +356,23 @@ class Planner:
             arc = np.concatenate([[0.0], np.cumsum(np.abs(np.diff(Q, axis=0)).max(axis=1))])
             Q = Q[np.unique(np.searchsorted(arc, np.linspace(0.0, arc[-1], max(2, int(np.ceil(arc[-1] / 0.01)) + 1))).clip(0, len(Q) - 1))]
             Q[0], Q[-1] = a, b
-            if (best is None or arc[-1] < best[0]) and free(Q):   # every point we hand out, checked (FLASK's own check is per edge)
+            if (best is None or arc[-1] < best[0]) and free(Q) and self._inside(Q):   # every point we hand out, checked (FLASK's own check is per edge)
                 best = arc[-1], Q
         return (best[1], "") if best else (None, "no collision-free path found")
+
+    def _inside(self, Q):
+        """The tool in the workspace box at every point of Q: the harness refuses a plan that leaves it, so a seed that
+        does is no answer (6 Dec: the shortest of the 8 went over the top, to z 0.354, and the plan was refused)."""
+        if self.box is None:
+            return True
+        T, ws = self.box
+        return all(G.in_box(T[:3, :3] @ self.fk(dict(zip(self.joints, x)))[:3, 3] + T[:3, 3], ws) for x in Q)
 
     def valid_path(self, path):
         """valid() for every point of a path [{joint: rad}] of this arm, the other arms where they stand or run now."""
         Q = np.array([[float({**self.now(), **q}[j]) for j in self.joints] for q in path])
         lo, hi = (np.array(x) for x in zip(*(self.limits[j] for j in self.joints)))
+        lo, hi = np.minimum(lo, Q[0]), np.maximum(hi, Q[0])   # a start past a limit (a servo stalled at its stop, 6 Dec): back in, never further out
         return bool(np.all((Q >= lo - 1e-6) & (Q <= hi + 1e-6))) and all(self.m.count_collisions(e, Q.tolist())[0] == 0 for e in self._envs({}))
 
     def reserve(self, path=None):

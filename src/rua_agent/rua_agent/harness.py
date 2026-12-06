@@ -14,6 +14,7 @@ Errors the agent should react to are raised as HarnessError with a message that 
 
 import contextlib
 import itertools
+import json
 import math
 import os
 import sys
@@ -79,7 +80,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         # its collisions in its own frame under `<arm>_root`, and the objects (World) shared with the other arms
         cell = dict(urdf=self.ros.urdf, root=f"{arm_name}_root", prefix=prefix, world=shared.planner.world if shared else None) if self.in_cell else {}
         self.planner = Planner(c.get("curobo", self.cfg_name), self.tcp, c["touch_links"], c.get("table_links") or [c["base_link"]], c["table_z"],
-                               (c.get("ik_tol_m", 0.003), c.get("ik_tol_deg", 3.0)), **cell)
+                               (c.get("ik_tol_m", 0.003), c.get("ik_tol_deg", 3.0)), live_urdf=self.ros.urdf, **cell)
         self.planner.now = self.q_now
         self.arm = Arm(PlannerArm(self.planner, None if self.in_cell else self.cfg.get("frame")), self.cfg["named_poses"].values())  # where the tool is: arm.py
         self.link.joints = self.arm.joints
@@ -91,6 +92,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             T_world_base = self.planner.T_wb
         self.T_wb = np.eye(4) if T_world_base is None else np.asarray(T_world_base, float)
         self.T_bw = np.linalg.inv(self.T_wb)
+        self.planner.box = (self.T_bw, self.cfg["workspace"])   # the box plan.py checks, so the planner picks a path inside it
         self.plans = {}
         self._ids = itertools.count(1)
         self.log = []
@@ -421,6 +423,9 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
             raise HarnessError(f"plan {p.id} now collides: with the scene, or with another arm (where it stands, or the path it runs now). Plan again.")
         self._ask(f"execute {p.id}: {p.kind}, {p.duration} s, tool ends at {p.end_tcp}")
         self._record("execute", p.id, p.kind)
+        with open(Path(self.workdir) / "plans.jsonl", "a") as f:   # every path run, to replay a failure (6 Dec: one that aborted was lost)
+            f.write(json.dumps({"t": round(time.time(), 2), "arm": self.name, "id": p.id, "kind": p.kind, "names": p.names,
+                                "ts": np.round(p.ts, 3).tolist(), "qs": np.round(p.qs, 4).tolist()}) + "\n")
         del self.plans[p.id]  # a plan runs at most once
         try:
             with self._motion(path), rpc.unlocked():   # the server serves the other arms meanwhile
