@@ -535,6 +535,7 @@ kinematics:
     - Gripper_Gear_v1_1
     - camera_link
     - ST3215_3_v1_1
+    - Joint_01_1
     Gripper_Gear_v1_1:
     - ST3215_8_v1_1
     - Gripper_Jaw_02_v1_1
@@ -561,11 +562,21 @@ kinematics:
     - Joint_03_v1_1
     - ST3215_4_v1_1
     - base_link
+    - Joint_05_v1_1
+    - Joint_06_v1_1
+    - ST3215_6_v1_1
+    - ST3215_7_v1_1
+    - ST3215_8_v1_1
     Joint_02_1:
     - ST3215_2_v1_1
     - ST3215_3_v1_1
     - Joint_03_v1_1
     - ST3215_4_v1_1
+    - Joint_04_v1_1
+    - Joint_05_v1_1
+    - Joint_06_v1_1
+    - ST3215_5_v1_1
+    - ST3215_6_v1_1
     Joint_03_v1_1:
     - ST3215_3_v1_1
     - ST3215_4_v1_1
@@ -596,6 +607,7 @@ kinematics:
     - ST3215_7_v1_1
     - camera_link
     - camera_mount_link
+    - ST3215_3_v1_1
     Joint_05_v1_1:
     - ST3215_5_v1_1
     - ST3215_6_v1_1
@@ -609,6 +621,7 @@ kinematics:
     - camera_link
     - ST3215_3_v1_1
     - ST3215_7_v1_1
+    - ST3215_2_v1_1
     Joint_06_v1_1:
     - ST3215_6_v1_1
     - ST3215_7_v1_1
@@ -621,6 +634,7 @@ kinematics:
     - camera_link
     - ST3215_3_v1_1
     - ST3215_5_v1_1
+    - ST3215_2_v1_1
     ST3215_1_v1_1:
     - base_link
     - Joint_01_1
@@ -635,6 +649,8 @@ kinematics:
     - ST3215_3_v1_1
     - Joint_03_v1_1
     - ST3215_4_v1_1
+    - ST3215_6_v1_1
+    - ST3215_7_v1_1
     ST3215_3_v1_1:
     - Joint_02_1
     - Joint_03_v1_1
@@ -645,6 +661,7 @@ kinematics:
     - Gripper_Jaw_01_v1_1
     - ST3215_4_v1_1
     - ST3215_8_v1_1
+    - ST3215_5_v1_1
     ST3215_4_v1_1:
     - Joint_03_v1_1
     - Joint_04_v1_1

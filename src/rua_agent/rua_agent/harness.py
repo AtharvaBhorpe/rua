@@ -97,7 +97,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         self.allow_truth = bool(allow_truth)
         self.confirm = bool(confirm)
         self._init_scene(world or os.environ.get("RUA_WORLD"))
-        self._perceive()
+        if not self.in_cell:   # in a cell the first look waits for the other arms (cell.py): it masks them out of the picture
+            self._perceive()
 
     @staticmethod
     def _resolve_cfg(name):

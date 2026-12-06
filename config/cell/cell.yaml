@@ -1,16 +1,13 @@
 # The cell: three arms in one robot model (src/rua_cell), one harness. The cell frame is the centre of the board taped to
 # the table, z up. An arm's own settings stay in its single-arm harness config; its base pose comes from its calibration
 # (scripts/cell_bases.py writes bases.yaml from these).
-# The table between the arms, in the cell frame: perception looks for objects only here (the bag pile from x = 0.26, the laptop
-# and the mice at x < -0.4 and the people around the table are outside it). Measured off the UGREEN picture, 5 Dec.
-area: {x: [-0.38, 0.24], y: [-0.45, 0.45]}
 arms:
   # config: rua_agent/config/<name>.yaml   calib: ~/.rua/calib/<name>   serial: its servo bus as Station names it
   orange: {config: elrobot,        prefix: orange_, calib: elrobot,        serial: 5B8E113741, joint_file: config/elrobot/elrobot.control.yaml, overrides: {perception: {wrist: null}}}
   black:  {config: elrobot_black,  prefix: black_,  calib: elrobot_black,  serial: 5B79018826, joint_file: config/elrobot_black/elrobot.control.yaml, overrides: {perception: {wrist: null}}}
   so101:  {config: so101_pgripper, prefix: so101_,  calib: so101_pgripper, serial: 5B91029197, joint_file: config/so101/so101.control.yaml,
-           overrides: {perception: {wrist: null, overhead: null, scene: {rgb_topic: /d435f/camera/color/image_raw, info_topic: /d435f/camera/color/camera_info, depth_topic: /d435f/camera/aligned_depth_to_color/image_raw}}}}
+           overrides: {perception: {wrist: null, scene: {rgb_topic: /d435f/camera/color/image_raw, info_topic: /d435f/camera/color/camera_info, depth_topic: /d435f/camera/aligned_depth_to_color/image_raw}}}}
 
 # What the cell changes in an arm's own harness config. All arms are on one ROS domain here, and both RealSenses publish as
-# /camera/camera on their own: in the cell the D435f runs as /d435f (pixi run cell-camera-d435f). The wrist cameras and the
-# SO-101's own overhead camera are left out: picks in the cell use the scene cameras, and the UGREEN gives the overview.
+# /camera/camera on their own: in the cell the D435f runs as /d435f (pixi run cell-camera-d435f). The wrist cameras are left
+# out. Every arm also looks through every other arm's fixed cameras (D435, D435f, UGREEN, the KD overhead: cell.py), each once.

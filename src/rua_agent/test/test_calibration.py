@@ -168,7 +168,7 @@ def test_a_second_fixed_camera_is_placed_from_the_board_in_one_picture():
     img = cv2.warpPerspective(tex, cv2.getPerspectiveTransform(np.float32([[0, 0], [1800, 0], [1800, 1200], [0, 1200]]), uv.astype(np.float32)), w.model.size, borderValue=200)
     saved, scene_cam = {}, SimpleNamespace(model=w.model, T="the scene camera's pose")
     over = SimpleNamespace(model=w.model, T=None)
-    h = SimpleNamespace(T_base_board=T_wb, _board=lambda: board, cams={"scene": scene_cam, "overhead": over}, _own_stack=lambda what: None,
+    h = SimpleNamespace(T_wb=np.eye(4), T_base_board=T_wb, _board=lambda: board, cams={"scene": scene_cam, "overhead": over}, _own_stack=lambda what: None,
                         _cam=lambda name, posed=True: {"scene": scene_cam, "overhead": over}[name], rgb=lambda cam="scene": img,
                         calib=SimpleNamespace(save=lambda name, d: saved.update({name: d})))
     r = CalibMixin.relocalize_camera(h, "overhead")

@@ -1,14 +1,14 @@
-# Every camera on the cell's table, as the operator identified them on 5 Dec 2026.
-# USB port: the stable name (/dev/v4l/by-path/pci-0000:67:00.4-usb-0:<port>:1.0-video-index0); /dev/videoN changes on every replug,
+# Every camera on the cell's table, as the operator identified them on 5 Dec 2026 (ports again after the 22:00 move to the short side).
+# USB port: the stable name (/dev/v4l/by-path/pci-0000:67:00.0-usb-0:<port>:1.0-video-index0); /dev/videoN changes on every replug,
 # and the two KD-USB cameras report the same serial, so only the port tells them apart. RealSenses: by serial.
 # lens: the intrinsics file; pose: how its place in the cell is found.
-orange_wrist:  {model: FHD C3,           usb_port: 1.3.2.3.1,   lens: config/elrobot/wrist_camera_calibration.yaml,    pose: calibrate_wrist (on the orange ElRobot)}
-black_wrist:   {model: KD-USB,           usb_port: 1.3.2.3.4.2, topic: /black_wrist_kd,   lens: config/elrobot/kd_wrist_camera_calibration.yaml, pose: calibrate_wrist (on the black ElRobot)}
-so101_wrist:   {model: Innomaker U20CAM, usb_port: 1.3.2.1,     topic: /gripper_camera,   lens: so_arm101_pgripper_cameras gripper_camera_calibration.yaml, pose: calibrate_wrist (on the SO-101)}
-ugreen_high:   {model: UGREEN,           usb_port: 1.3.2.3.4.4, where: above and between the orange and black ElRobots, looking towards the SO-101,
+orange_wrist:  {model: FHD C3,           usb_port: 2.1.1,       lens: config/elrobot/wrist_camera_calibration.yaml,    pose: calibrate_wrist (on the orange ElRobot)}
+black_wrist:   {model: KD-USB,           usb_port: 2.1.2.4.4,   topic: /black_wrist_kd,   lens: config/elrobot/kd_wrist_camera_calibration.yaml, pose: calibrate_wrist (on the black ElRobot)}
+so101_wrist:   {model: Innomaker U20CAM, usb_port: 2.1.2.4.2,   topic: /gripper_camera,   lens: so_arm101_pgripper_cameras gripper_camera_calibration.yaml, pose: calibrate_wrist (on the SO-101)}
+ugreen_high:   {model: UGREEN,           usb_port: 2.1.4,       where: 0.6 m up over the orange's half, looking down at the board,
                 lens: config/elrobot/scene_camera_calibration.yaml, pose: relocalize from the centre board}
-kd_overhead:   {model: KD-USB wide angle, usb_port: 1.3.1.2,    topic: /so101_overhead_kd, where: overhead, immediately right of the SO-101, looking towards the orange ElRobot,
+kd_overhead:   {model: KD-USB wide angle, usb_port: 2.1.2.4.1,  topic: /so101_overhead_kd, where: 0.37 m up behind the black, looking across the table towards the SO-101 and the orange,
                 lens: config/so101/kd_overhead_camera_calibration.yaml, pose: relocalize from the centre board}
-d435f:         {model: RealSense D435F,  serial: "327122077416", topic: /camera/camera, where: above the board and the SO-101, pose: calibrate_scene / relocalize from the centre board}
-d435:          {model: RealSense D435,   serial: "233522073120", usb_port: "1.1", where: above and between the black and orange ElRobots, pose: relocalize from the centre board}
+d435f:         {model: RealSense D435F,  serial: "327122077416", usb_port: "2.2", topic: /camera/camera, where: 0.64 m up over the board, looking straight down, pose: calibrate_scene / relocalize from the centre board}
+d435:          {model: RealSense D435,   serial: "233522073120", usb_port: "1", where: 0.45 m up at the far short edge, opposite the SO-101, looking down the table, pose: relocalize from the centre board}
 # Open a RealSense through its driver (realsense2_camera), not /dev/videoN: read raw, its colour frames come back cut off, the rest green.

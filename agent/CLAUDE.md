@@ -131,6 +131,8 @@ the way it faces), its workspace box and what it holds.
   description through every arm's camera. `cell.stop()` stops every arm.
 - Calibration is not done in the cell. If an arm's jaws drawn in `annotate` are off its real jaws,
   tell the operator: that arm is recalibrated on its own stack.
+  A fixed camera that moved (the objects and every arm's jaws drawn off by the same amount) is placed
+  again from the board in the cell: `cell.<arm>.relocalize_camera("scene")`, one picture, no motion.
 
 ## Work out the steps
 A request names a result, not a recipe. Before anything moves, write down, for this task:

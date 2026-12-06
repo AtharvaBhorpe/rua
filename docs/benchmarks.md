@@ -227,3 +227,20 @@ and cuRobo does not. Picture of a plan: `docs/images/curobo_plan_over_box.jpg`.
 | SO-101 to black | the cube set down at `handover`'s spot (2.8 cm inside both reaches); the black's pick not done |
 
 Not measured: a repeated handover (a success rate), anything with the cameras as they stand now.
+
+## Real cell, cuRobo: two arms pick at once (6 Dec 2026, 02:00)
+
+Orange on the pink cube (4x3x5 cm), SO-101 on the cyan one (5x3x2 cm), 16 cm apart, speed 0.3. Hover, descent and
+lift are each one `plan_together` motion; the jaws closed one arm after the other. One trial.
+
+| Step | Result |
+|---|---|
+| Both to hover (from parked) | 9.7 s; tool 3 to 4 mm from the hover point |
+| Both down | 2.7 s; tool 0.4 to 1.6 mm from the grasp point (in xy) |
+| Close | both stalled at 23 to 24 mm: both held |
+| Both up | 2.7 s; both cubes in the jaws (picture) |
+
+| Both down again (place) | 3.1 s; tool within 0.4 to 1.6 mm (xy) of where it grasped, 3 mm higher |
+| Open, detach, both up | 2.7 s; both cubes on the board where they were picked (pictures), measured again within 3 mm |
+
+Not measured: a success rate.

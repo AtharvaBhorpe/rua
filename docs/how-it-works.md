@@ -449,7 +449,10 @@ and everything MoveIt did with exact meshes and an allowed-collision matrix (ACM
    child turned back. Every link stays where it was (checked on random poses: 7e-9 m).
 2. The joint speeds MoveIt planned with (its `joint_limits.yaml`, 2 rad/s) go into the URDF.
 3. Spheres fitted per link; a link the stochastic fit leaves under 80 % covered is fitted again, denser.
-4. Self-collision ignore pairs: sampled by cuRobo, plus the SRDF's.
+4. Self-collision ignore pairs: sampled by cuRobo, plus the SRDF's, plus the pairs that overlap with the arm parked
+   (`named_poses.rest`, 8 deg either way on every joint). The arm sits there at start-up, so that overlap is the
+   spheres bulging past the meshes; kept, no plan could start from a parked arm, and in a cell one parked arm blocks
+   every arm (6 Dec). The cost: those pairs (e.g. the gripper against the arm's own turntable bracket) go unchecked.
 
 **At run time** one `Planner` per robot model (the arms of a cell will share one). The harness keeps ROS only for
 transport: joint states in, and the timed trajectory straight to the arm's joint_trajectory_controller.

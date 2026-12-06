@@ -1739,3 +1739,141 @@ tool could go that far into the table before a plan is refused.
 - In one of three runs a straight line was blocked at 58 % (the margin-aware IK pick may no longer be the nearest answer: not checked).
 
 **Not tested:** the cell's planner on the real arms; GPU memory with the cell plus SAM 3.
+
+## 6 Dec 2026, 01:00–01:40: a grasp-proposal model, tried on the practice world
+
+**Why.** The user asked for a learned grasp model (and FoundationPose; dropped, as the objects are unknown and it needs a
+mesh or reference views of each).
+
+**Decisions.**
+- *GraspGen dropped:* checkpoints only for a 10.5 cm Franka, a 13.6 cm Robotiq and a suction cup (our jaws open 5 cm).
+  Retraining per gripper is the documented route. torch 2.1 pins, Blackwell unsupported by its default backbone,
+  non-commercial licence.
+- *graspnet-baseline not chosen:* it needs two old CUDA extensions rebuilt and a Google Drive download.
+- *Chosen: Contact-GraspNet (PyTorch port, elchun/contact_graspnet_pytorch, cloned outside the repo).* It is plain
+  PyTorch, its weights are in the repo (26 MB), and it predicts an opening for each grasp. Trained for an 8 cm
+  Panda gripper.
+
+**Read before it ran.**
+- Nothing on the inference path runs commands, uses the network or writes files.
+- Both pickles were disassembled first: the gripper geometry holds numpy arrays only; `model.pt` holds tensors, numpy
+  scalars and an OrderedDict. It is loaded with `weights_only=True` and those types allowed.
+- `pyrender` (their training renderer) is stubbed. No installs: the project's own torch 2.11/CUDA 13.
+
+**Measured** (practice world, D435-like noisy depth, 3 layouts of 3 boxes; each box's points cut out with its true
+box as a stand-in for the SAM 3 mask; 2.4 s per scene of 0.9 M points, 2.4 GB of GPU at peak):
+- Grasps found on every box (3 to 44 each). Grasp centres 3 to 13 mm from the box centre. Nearly all approach from
+  above.
+- **The predicted opening is not a usable width filter.** It comes in coarse steps (33 or 41 mm here). For the closing
+  direction the model picks, the box's real width was 34 to 63 mm; the median error was 4 to 22 mm. The worst case:
+  a 5 x 2.5 cm box gripped along its long side, needing 63 mm against our 50 mm jaws, while the model said 41 mm.
+- So a grasp from this model must be checked against the object's own points along the closing axis (the measured
+  width), not its predicted opening.
+
+**Not tested:** real RealSense depth; irregular objects (where a learned model would add the most over the box
+grasp
+planner); any grasp actually executed.
+
+## 6 Dec 2026, 01:00–01:10: the real cell up on cuRobo (no motion)
+
+**Brought up.**
+- Running: Station, `pixi run cell` (all three arms on Station, torque on), the D435, the D435f, the UGREEN, the KD
+  wide-angle overhead, `rua serve --cell --world ros` from `zenoh-curobo` (the cell's cuRobo planner, built from the live
+  URDF) and `rua view`.
+- Nothing moved.
+- The harness reads all three arms at their rest poses, the bases as calibrated (orange (-0.218, -0.372),
+  black (0.152, -0.376), SO-101 (0.008, 0.384)), and 6 objects.
+
+**What went wrong.**
+1. *The bridge exited at start:* Station was not running (nothing on 127.0.0.1:8888). Start `pixi run station` before
+   `pixi run cell`.
+2. *The KD overhead camera's task failed:* it opens the camera by USB port, and the camera is on another port now
+   (`/dev/video18`). The two KD-USB cameras report the same serial; the other one (`/dev/video22`) is the black
+   arm's wrist camera, told apart by looking at a frame from each.
+3. *Depth unreliable:* both RealSenses enumerate as USB 2.1 and log stream-watchdog errors (the D435 also
+   "Right MIPI error"). The D435's aligned depth arrives only now and then; the D435f's at about 1 Hz.
+
+**Not done:** any motion; the safety picture before motion (a person sat next to the black arm in both KD frames).
+
+## 6 Dec 2026, 01:15–01:30: the new layout's data from main; the cell restarted on it
+
+- The cell had moved to the short side of the table (main, d598eb0 onwards). This branch still had the old
+  `config/cell/bases.yaml`, so the cell's URDF, and with it the harness and its cuRobo model, put every arm at its old
+  base (the orange at (-0.22, -0.37) in place of (-0.41, 0.00)).
+- Taken from main: `config/calib/*`, `config/cell/{bases,cameras,cell}.yaml` (no table `area` any more; the SO-101's
+  KD overhead used again) and the KD camera's new USB port in `pixi.toml`. The live calibration in `~/.rua/calib/`
+  already matched main: both checkouts share it.
+- Not taken (code, not data): every arm through every fixed camera (`cell.py`), the ElRobot joint_2 lower limit -1.65,
+  joint_6/7 trajectory tolerance 0.6, `rua gate`, the viewer's tag drawing.
+- Restarted the cell launch and the harness; the operator confirmed the arms could go limp safely first. The bridge's
+  torque-off write timed out on the way down (`station_bridge.stop`), so the servos may have kept holding. All three
+  came back fresh with torque on.
+- New bases read back: orange (-0.408, 0.005), black (0.377, 0.010), SO-101 (0.004, -0.267).
+- **Found:** the SO-101 at rest is seen as two objects, "orange 15x7x12 cm" and "black 19x7x12 cm", on its own base
+  (picture: `images/cell_curobo_new_layout_so101_scene.jpg`). Its outline covers only the jaws: the folded arm's
+  link origins sit close together and the 28 mm capsules miss its body. Not checked whether main sees the same.
+
+![The SO-101 seen as two objects at its own base](images/cell_curobo_new_layout_so101_scene.jpg)
+
+## 6 Dec 2026, 01:20–01:40: a USB hub dropped out; the cell's first look; the D435f placed again inside the cell
+
+- **The hub.** Mid-session a USB hub lost power: the black's servo bus (the bridge showed it stale, torque off), both
+  KD cameras, the Innomaker and the RealSenses went. Replugged and powered by the operator; the cell launch, Station and
+  every camera were restarted by process group, and all three arms came back fresh with torque on.
+- **The phantom SO-101 (cause found, fixed).** Not its outline: a 40 mm `arm_radius` changed nothing and was reverted.
+  In a cell each arm took its first look inside `Harness.__init__`, before the other arms existed to be masked out, so
+  the orange's first look through the D435 kept the folded SO-101 as two "hidden" objects for good. main does the same
+  (its harness, run read-only on port 6031, saw both). Forgetting them, no camera made them again. Fix: in a cell the
+  first looks run in `Cell.__init__` once every arm is registered (`harness.py`, `cell.py`). After it: only the cubes.
+- **The D435f's cable.** On USB 2.1 its depth stopped coming (the harness would not start: "no picture on
+  /d435f/.../aligned_depth_to_color"); at 6 fps it came back. The operator changed the cable: 14.5 fps colour, 13.2 fps
+  depth of 15, longest gap 0.2 s, no watchdog errors (measured over 10 s). Still a 480 Mb/s link: the cable or its plug
+  is USB 2. The D435: 14.4 / 10.7 fps.
+- **The D435f placed again, in the cell.** `relocalize_camera` refused inside the cell (stop all three arms, start the
+  single-arm stack). It needs no motion and the board is already in the cell frame there, so it now runs in the cell and
+  saves `inv(T_wb) @ T`, the arm's own frame, as the single-arm stack writes it (`calibration.py`). Alternative
+  considered: the documented stop/start (5 min, three arms limp). Result: the camera had moved 1.7 mm; the boxes drawn
+  off the cubes before were from the depth stream stalling at startup, not the pose. KD overhead check for the SO-101:
+  4.0 mm. Not tested: the in-cell relocalize on another arm.
+
+![The D435f after relocalizing in the cell](images/cell_d435f_relocalized.jpg)
+
+## 6 Dec 2026, 01:40–02:00: no arm could move from its parked pose (cuRobo); the hand phantom
+
+- **What went wrong.** Preparing a two-arm pick, every plan in the cell failed, for every arm, even a 5 deg turn of one
+  joint ("no collision-free path"; "no collision-free IK" for any tool pose). Cause: all three arms sat parked folded
+  (joint_2 -90 deg, joint_4 +92 to +98 deg), and in the sphere model that pose collides with itself: the ElRobot's forearm
+  22 mm into its upper arm, the SO-101's lower arm 5 mm into its shoulder. A plan cannot start in collision, and the cell
+  checks all arms together, so one parked arm blocks all of them. Not seen before: the practice world and the mock start
+  every arm at home (all zeros), never folded. MoveIt did not have it either: it checked meshes, not spheres.
+- **Fix.** `build_curobo.py` now ignores the sphere pairs that overlap in the parked pose (`named_poses.rest`) or within
+  8 deg of it on every joint: the "Default" pairs of MoveIt's setup assistant, for the pose the arms really start in.
+  Applied to the committed models without fitting the spheres again: 17 pairs for the ElRobot (the upper arm and the
+  turntable bracket against the forearm, wrist and gripper servos), 2 for the SO-101. The parked cell is valid now;
+  test_planner 6/6.
+- **Trade-off.** Those pairs are no longer checked anywhere: the planner will not stop the gripper going into the
+  arm's own turntable bracket or the forearm folding into the upper arm. Alternative considered: let a plan start in
+  collision and only require it to get out (MoveIt's "fix start state"): safer but more code, and cuRobo v2 has no
+  option for it. Untested: a pose that brings the gripper back near the arm's own base.
+- **The phantom by the pink cube** was the operator's hand (skin reads as orange: "orange 8x5x9 cm, hidden"). It goes
+  after three looks without it (MISS_LOOKS), and looks happen around motions; three orange looks removed it.
+- After the fix: grasps found for the orange on the pink cube and the SO-101 on the cyan one; `plan_together` to both
+  hover poses: ok. Not run: a person sat right behind the orange arm.
+
+## 6 Dec 2026, 02:00: the first two-arm pick on the real cell
+
+- The operator said go after the safety picture (the person at the next desk is behind the orange's base; the orange
+  moves away from it). Orange took the pink cube, the SO-101 the cyan one, at speed 0.3: hover, descent and lift each
+  one `plan_together` motion (joint space, checked arm against arm), the jaws closed one after the other. Both stalled
+  at 23 to 24 mm and both cubes came up (`benchmarks.md`). No new code: `grasps`, `plan_together`, `gripper`, `attach`.
+- Decision: descent together in joint space, though agent/CLAUDE.md says plan_together is "not for contact". Over 5 cm
+  the joint path stays within a few mm of the straight line, and both descents ended 0.4 to 1.6 mm from the grasp point.
+  Alternative: each arm's own straight line, one after the other (slower, the safe default for the agent).
+- Then both put back together: down to where each tool grasped, 3 mm higher (one `plan_together`, 3.1 s), open,
+  `detach`, up together (2.7 s). The cubes' boxes measured again: pink (-0.122, 0.052), cyan (0.018, -0.008), within
+  3 mm of where they were picked. The pink was in view only through the D435f (the orange's gripper hides it from the
+  KD overhead).
+- Not tested: a second trial.
+
+![Both cubes held](images/cell_two_arm_pick_held.jpg)
+![Both put back](images/cell_two_arm_place.jpg)

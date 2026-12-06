@@ -27,6 +27,9 @@ ROBOTS = {   # xacro, the folder `package://` paths start in, joints locked (the
 }
 
 
+REST = {r: yaml.safe_load((ROOT / "src" / "rua_agent" / "config" / f"{r}.yaml").read_text())["named_poses"]["rest"] for r in ROBOTS}
+
+
 def srdf_pairs(path):
     """MoveIt's disabled pairs (Adjacent, Never): the same pairs are skipped by both planners. The sphere fit alone would keep
     some of them, e.g. the turntable bracket Joint_01_1 overlapping base_link by 0.3 to 1.2 mm at some joint_1 angles."""
@@ -44,6 +47,38 @@ def velocities(xml, path):
         if j.get("name") in lim and j.find("limit") is not None and lim[j.get("name")].get("has_velocity_limits"):
             j.find("limit").set("velocity", str(lim[j.get("name")]["max_velocity"]))
     return E.tostring(r, encoding="unicode")
+
+
+def rest_pairs(d, rest, spread_deg=8.0):
+    """Sphere pairs that overlap with the arm folded as it sits at start-up (`rest`, rad), or a few degrees either way on every
+    joint (the real arms park up to 7 deg past it): the "Default" pairs of MoveIt's setup assistant. The arm is there, so
+    the overlap is the spheres bulging past the meshes; kept, no plan could start from a parked arm (6 Dec: every arm of
+    the cell refused even a 5 deg move, the ElRobot's forearm 22 mm into its upper arm). Returns [(link, link)]."""
+    import itertools
+    from curobo.kinematics import Kinematics, KinematicsCfg
+    from curobo.types import JointState
+    import copy
+    k = dict(copy.deepcopy(d["kinematics"]), urdf_path=str(ROOT / d["kinematics"]["urdf_path"]), asset_root_path=str(ROOT / d["kinematics"]["asset_root_path"]))
+    kin = Kinematics(KinematicsCfg.from_data_dict(k))
+    names = kin.joint_names
+    assert len(rest) == len(names), (rest, names)
+    Q = np.array(rest) + np.radians(spread_deg) * np.array(list(itertools.product((-1, 0, 1), repeat=len(names))))
+    sp = kin.compute_kinematics(JointState.from_position(torch.tensor(Q, device="cuda", dtype=torch.float32), joint_names=list(names))).robot_spheres
+    sp = sp.view(len(Q), -1, 4).cpu().numpy()
+    kc = kin.config.kinematics_config
+    pairs, link = kin.config.self_collision_config.collision_pairs.cpu().numpy().astype(int), kc.link_sphere_idx_map.cpu().numpy()
+    name = {v: n for n, v in kc.link_name_to_idx_map.items()}
+    a, b = sp[:, pairs[:, 0]], sp[:, pairs[:, 1]]
+    hit = ((a[..., 3] + b[..., 3] - np.linalg.norm(a[..., :3] - b[..., :3], axis=-1) > 0) & (a[..., 3] > 0) & (b[..., 3] > 0)).any(0)
+    return sorted({tuple(sorted((name[link[i]], name[link[j]]))) for i, j in pairs[hit]})
+
+
+def ignore(k, pairs):
+    """Add (link, link) pairs to the yml's self_collision_ignore."""
+    ign = k["self_collision_ignore"]
+    for l1, l2 in pairs:
+        if l2 not in ign.get(l1, []) and l1 not in ign.get(l2, []):
+            ign.setdefault(l1, []).append(l2)
 
 
 def check_same(xml_a, xml_b, n=20):
@@ -109,11 +144,9 @@ def main():
     k = d["kinematics"]
     k["urdf_path"], k["asset_root_path"] = str(urdf.relative_to(ROOT)), assets
     k["lock_joints"] = lock
-    ign = k["self_collision_ignore"]
     links = set(k["collision_link_names"])
-    for l1, l2 in srdf_pairs(srdf):
-        if {l1, l2} <= links and l2 not in ign.get(l1, []) and l1 not in ign.get(l2, []):
-            ign.setdefault(l1, []).append(l2)
+    ignore(k, [(l1, l2) for l1, l2 in srdf_pairs(srdf) if {l1, l2} <= links])
+    ignore(k, rest_pairs(d, REST[a.robot]))
     yml.write_text(yaml.safe_dump(d, sort_keys=False))
     print(f"{yml.relative_to(ROOT)}: {b.num_spheres} spheres on {len(b.collision_link_names)} links")
     if a.visualize:

@@ -99,7 +99,7 @@ def test_one_arm_alone_loads_its_calibration_as_before():
     assert h.cfg["table_z"] == 0.0088 and h.cfg["workspace"]["z"] == pytest.approx([0.0088, 0.3088])
 
 
-@pytest.mark.parametrize("call", ["calibrate_scene", "calibrate_wrist", "relocalize_camera", "calibrate_depth"])
+@pytest.mark.parametrize("call", ["calibrate_scene", "calibrate_wrist", "calibrate_depth"])   # not relocalize_camera: it runs in the cell (no motion)
 def test_calibration_is_refused_inside_the_cell(call):
     if not hasattr(CalibMixin, call):
         pytest.skip(f"no {call}")

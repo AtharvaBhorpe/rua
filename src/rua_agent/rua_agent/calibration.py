@@ -244,8 +244,8 @@ class CalibMixin:
 
     def relocalize_camera(self, cam_name="scene"):
         """Find a fixed camera from the table board alone: the scene camera after its tripod moved, or another camera
-        ("overhead") placed for the first time. One picture, no motion."""
-        self._own_stack("relocalize_camera")
+        ("overhead") placed for the first time. One picture, no motion. Also inside the cell: the board is in the cell frame
+        there, and the file keeps the arm's own frame."""
         board = self._board()
         cam = self._cam(cam_name, posed=False)
         if self.T_base_board is None or board is None:
@@ -260,7 +260,7 @@ class CalibMixin:
         T = solve.average_T(Ts)
         moved = None if cam.T is None else round(float(np.linalg.norm(T[:3, 3] - cam.T[:3, 3])) * 1000, 1)
         cam.T = T
-        self.calib.save(f"{cam_name}_camera", {"T_base_cam": T, "relocalized": True})
+        self.calib.save(f"{cam_name}_camera", {"T_base_cam": np.linalg.inv(self.T_wb) @ T, "relocalized": True})   # T_wb: the identity for one arm alone
         if cam_name != "scene":  # it does not perceive: nothing else changes
             return {"moved_mm": moved, "camera_pos": T[:3, 3].round(4).tolist()}
         self.scene.clear()

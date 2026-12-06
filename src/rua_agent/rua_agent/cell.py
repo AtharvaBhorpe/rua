@@ -43,6 +43,8 @@ class Cell:
                                       planner=lambda ros: cell_planner(cfg, ros.urdf, workdir))
         for h in self.arms.values():
             h.peers = list(self.arms.values())
+        for h in self.arms.values():   # the first looks, once every arm is there to be masked out: before, the SO-101 folded
+            h._perceive()              # at rest was seen by the D435 as two objects on its own base, kept "hidden" for good (6 Dec)
         first = next(iter(self.arms.values()))
         self.ros, self.workdir = first.ros, first.workdir
         self.plans, self._ids = {}, itertools.count(1)   # plans that move several arms

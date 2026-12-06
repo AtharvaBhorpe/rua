@@ -446,6 +446,7 @@ kinematics:
   self_collision_ignore:
     base_link:
     - shoulder_link
+    - upper_arm_link
     camera_link:
     - camera_mount_link
     - camera_optical_frame
@@ -478,6 +479,7 @@ kinematics:
     - pgripper_gear_link
     - pgripper_left_jaw_link
     - pgripper_right_jaw_link
+    - shoulder_link
     pgripper_base_link:
     - gripper_link
     - camera_mount_link
