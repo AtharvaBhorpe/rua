@@ -80,6 +80,7 @@ rerun-sdk = ">=0.44.0, <0.45"
 transformers = ">=5"
 # cuRobo v2 (0.8.0): the planner (planner.py). Pinned: its API still moves. Kernels compile at run time (NVRTC), so the RTX 5060 (sm_120) needs no source build.
 nvidia-curobo = { git = "https://github.com/NVlabs/curobo", rev = "163e335cbfc559b6cec48dbcb9d82e4375ea2f70", extras = ["cu13"] }
+rplidarc1 = "==0.1.3"
 
 [activation.env]
 ROS_DISTRO = "jazzy"

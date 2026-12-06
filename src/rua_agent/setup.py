@@ -1,3 +1,4 @@
+import os
 from glob import glob
 from setuptools import setup
 
@@ -9,7 +10,8 @@ setup(
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/rua_agent"]),
         ("share/rua_agent", ["package.xml"]),
-        ("share/rua_agent/config", glob("config/*")),
+        ("share/rua_agent/config", [f for f in glob("config/*") if os.path.isfile(f)]),
+        ("share/rua_agent/config/lidar", glob("config/lidar/*")),   # lidar.py reads its background next to the harness config
         ("share/rua_agent/launch", glob("launch/*.py")),
     ],
     install_requires=["setuptools"],
