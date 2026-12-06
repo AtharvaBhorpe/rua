@@ -52,6 +52,10 @@ class Cell:
         """The scene model, one for all arms."""
         return next(iter(self.arms.values())).objects()
 
+    def lidar(self):
+        """Shared LiDAR proximity reading for the cell."""
+        return next(iter(self.arms.values())).lidar()
+
     def _point(self, ref):
         if isinstance(ref, (list, tuple, np.ndarray)):
             p = np.asarray(ref, float)
@@ -186,6 +190,8 @@ class Cell:
         hs = [self.arms[n] for n in p.arms]
         for h in hs:
             h._fresh()
+        if hs[0]._lidar is not None:
+            hs[0]._lidar.speed_scale()   # refuses while the lidar reads CRITICAL, as an arm's own execute does
         q = hs[0].q_now()
         why = p.refusal(q, hs[0].scene_version, time.time(), min(h.cfg["plan_ttl_s"] for h in hs), min(h.cfg["start_tolerance_rad"] for h in hs))
         if why:

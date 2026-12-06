@@ -10,3 +10,5 @@ recordings/
 bin/station
 .superpowers/
 third_party/
+web/node_modules/
+web/dist/

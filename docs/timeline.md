@@ -2246,3 +2246,129 @@ real cell; the Rerun viewer through the gate (`view_state` is not served).
 - Not tested: plans to other SO-101 poses that the old ranges allowed (the elbow past ±1.601 rad); the single-arm
   harness on the real SO-101 with the live ranges.
 - Pictures: `images/real_so101_cyan_on_pink_overhead.jpg`, `images/real_so101_cyan_on_pink_scene.jpg`.
+
+real cell; the Rerun viewer through the gate (`view_state` is not served).
+
+## 6 Dec 2026, 05:00–06:00: the teammates' web UI (PR 18) and lidar proximity sensor (PR 19), on by default
+
+- **What changed:** both pull requests (by a teammate, against main) applied to this branch's working tree.
+  PR 19: `lidar.py`, the hooks in `harness.py` (`_speed` scales by the lidar's band, `execute` refuses in CRITICAL,
+  `lidar()`), `cell.lidar()`, `config/lidar/`. PR 18: `web_ui.py` (`rua web`), the React/Three.js page in `web/`.
+  Read before they ran: the Python opens no shell and no outside address except ElevenLabs for the voice session (only
+  when configured); the page loads the ElevenLabs client from esm.sh when voice is used; `npm ci --ignore-scripts`.
+- **On by default:** `lidar.backend: rplidar` on `/dev/ttyUSB0` in `elrobot.yaml`; `rua serve` starts the web UI on
+  127.0.0.1:8765 (`--no-web`, `RUA_WEB_PORT`). The live cell harness was restarted with both (process group, no motion).
+- **What went wrong, and the corrections:**
+  - The restart failed: `config/lidar/background.npz` was not installed with the package (`setup.py` listed
+    `config/*` only, and a folder there breaks the list). The cell was down about 3 minutes. `setup.py` now installs
+    the files and the lidar folder; rebuilt.
+  - No browser could open the page's websocket: the handshake constant in `web_ui.py` had `95CE` for `95CA`
+    (RFC 6455). A hand-written socket test passed it, Node and Chrome closed with 1006.
+  - No arm was drawn: the page started on a single-arm URDF whose meshes `rua web` does not serve (the answer was the
+    page's own HTML, parsed as an STL), and the served cell URDF's mesh paths got `/assets/` twice. The page now starts
+    on `/assets/robot.urdf` (`SceneView.tsx`), the paths are relative (`rewrite_urdf_packages`).
+  - The camera panel crashed: `/api/camera/<cam>/vision` answered without the `layers` the page reads. Fixed.
+  - The lidar hooks conflicted with the deferred first look in the cell (`harness.py`): both kept. `Cell.execute`
+    (plan_together) now also refuses in CRITICAL, as an arm's own `execute` does.
+- **Measured (Playwright, the skill the operator asked for, against the live cell):** link up (about 10 frames/s),
+  the three arms named and drawn, the scene camera streaming, 3 objects, no page error. `cell.lidar()` answers; tests
+  `test_lidar` 5, `test_web_ui` 4 (26 with gate, skills, scene model).
+- **Not working / not tested:**
+  - **No lidar is plugged into this machine and its driver (`rplidarc1`) is not installed**: the monitor reports that
+    error and slows nothing (speed 1.0). It fails open by design of the PR: a dead or missing lidar does not block.
+    Its background was recorded on the teammate's Windows machine (COM6), for the lidar's place there.
+  - The page's Manual tools (home, gripper, jog) call names the cell's RPC does not have: they answer an error. STOP
+    works. The page shows "SIM" and made-up servo temperatures (fixed values in `web_ui.py`). Voice: not configured.
+  - The page has no password: 127.0.0.1 only. Not for `--host 0.0.0.0` as it is.
+
+![The web UI on the live cell](images/web_ui_cell_live.jpg)
+
+## 6 Dec 2026, 06:00–07:10: the lidar plugged in; voice and typed tasks that run, behind a confirm step
+
+- **Lidar.** On `/dev/ttyUSB0` (CP2102N). Driver `rplidarc1` 0.1.3 read (serial only) and added to `pixi.toml`. 553 of 720
+  bins return a range. **With the background shipped in the PR the monitor reads 0.14 m, the stop band: every motion
+  would be refused.** `scripts/lidar_background.py` (new) records this table's background; its logic is checked on
+  made-up scans, it has not run on the real lidar (the operator has to clear the area first). Until then
+  `lidar.backend: none` in `elrobot.yaml`: the "on by default" of the entry above is taken back for now.
+- **Voice (ElevenLabs).** The operator made an agent and `~/.rua/voice.json` (public agent, no key). A test browser with a
+  fake microphone opened a session to api.elevenlabs.io (12 frames), no page error. A spoken conversation: not tested
+  by me.
+- **Tasks that run (new, `web_ui.py` `TaskRunner`).** The PR's voice tool only wrote the task into the page. Now the
+  page asks the operator ("Run this on the REAL arms?", a browser confirm) for every task, typed or spoken; the bridge
+  refuses a task without `confirmed: true`; one task at a time; a headless Claude Code agent in `agent/` runs it with
+  `./rua py` (allowed: `./rua py`, `./rua stop`, `./rua reset`, Read) and its words go to the page's chat. STOP and
+  interrupt kill the agent's process group first, then stop the arms. Its rules: a camera picture before any motion,
+  only the orange and the SO-101 (the black is 12 mm off), speed at most 0.2.
+  - Decision: a browser `confirm()` in place of a new button component (no UI code; it blocks the page while open).
+    Alternatives: run straight from speech (misheard words move arms: no); a pending-task panel (more page code).
+  - Decision: a headless agent in place of a fixed list of voice commands: it is the agent the cell already has.
+- **What went wrong, and the corrections:**
+  - My kernel check opened a bare socket: the kernel's handshake failed and its accept loop ended (`cli.py`
+    `cmd_kernel` does not catch it). The check now signs in. The kernel's own loop is not fixed.
+  - Two tasks could start at once (the busy flag was set only once the agent's process existed). Fixed, tested.
+  - Chat events reached a Node client but not the browser: the poll loop and the task runner wrote to one socket at
+    the same time. One send lock; event ids from one counter.
+  - After a harness restart the kernel's link is stale: the agent may now run `./rua reset`.
+- **Measured:** `test_web_ui` 8 (confirmation gate, STOP order, one task). Through the page (Playwright): Cancel sends
+  nothing; OK runs the task; a look-only task ("how many objects") answered in the chat in about 15 s. No arm moved.
+- **Not tested: a task that moves an arm through this path**; the spoken path end to end (speech, tool call, confirm).
+
+![A typed task answered in the page](images/web_ui_task_chat.jpg)
+
+## 6 Dec 2026, 07:15–08:10: the task path made better: Run/Drop panel, spoken results, manual buttons, a warm agent, the D435 placed again
+
+- **First real pick through the page (the operator, typed):** "make orange pick the blue cube": picked on the first
+  try (jaws stopped at 28 mm, the cube gone from its spot), then put down and parked by a second task.
+- **The operator's report: "the voice chat doesn't follow itself"** (it heard speech, nothing followed). Cause: a task
+  came only from the ElevenLabs agent calling its `propose_task` tool, and nothing told the voice agent a result.
+  - What is heard (three words or more) is itself offered as a task; the tool still works and replaces it.
+  - Each finished answer of the robot's agent is sent to the voice agent (`sendUserMessage`, marked `[robot]` so its
+    echo is not taken for a task) to be said aloud.
+  - The browser `confirm()` (it froze the page and the voice session) is now a Run/Drop panel over the text box
+    (`state/confirm.ts`, `ConfirmBar`); a newer proposal replaces the older one.
+- **The page:** Manual buttons (Home, Rest, Open, Close, jog) on the cell's own calls for the chosen arm, speed 0.2
+  (`web_ui.manual_tool`); "REAL" in place of "SIM" (`rua serve` passes the world); no made-up servo readings (a dash).
+  Not done: the torque button, gestures (no such calls on the cell).
+- **Speed:** the next task resumes the agent's conversation (`claude --resume`), so it does not learn the cell again;
+  a stop or a failure starts clean. Not measured as a before/after (the two timed runs had different tasks: 15 s and
+  about 40 s, the second with a kernel restart in it).
+- **Pick reliability:** `check_calibration`: orange 0.9 mm, black 12.0 mm (as before), SO-101 tag not in view. **The
+  D435's boxes sat 3 to 4 cm off their objects** while the D435f's sat on them: the D435 had moved (after the last
+  placement; when is not known). `relocalize_camera("scene")` for the orange and the black (5 mm and a turn, no
+  motion): boxes and drawn jaws on the real ones again. The objects themselves were placed right all along (through
+  the D435f), so the pick had worked; what was off is what the agent sees when it checks through the D435.
+- **Measured:** tests 33 (web 11: confirmation gate, STOP order, one task, manual tools). Playwright on the page: Drop
+  sends nothing, Run runs the task and the answer appears; no SIM, no 34 °C. The spoken path (speech, panel, Run,
+  spoken result) is **not tested by me**: it needs a voice.
+- **Went wrong:** my first Playwright runs opened browser windows on the operator's screen; one was closed mid-test.
+  Headless since. The harness was restarted once more (no arm held anything; checked first).
+
+![The D435's boxes after placing it again](images/cell_d435_relocalized_boxes.jpg)
+
+## 6 Dec 2026, 08:25: hold-to-talk through the ElevenLabs session
+
+- **The operator's report:** holding space: "Could not send that to the robot (Unknown endpoint)". Cause: the page's
+  own recorder posts the audio to `/api/voice/utterance`, which `web_ui.py` never had (the PR's bridge has no
+  speech-to-text); only the hands-free switch went to ElevenLabs.
+- **Fix (`voice/elevenlabs.ts` `pttElevenLabs`, `controller.ts`):** with ElevenLabs configured, a press opens the session
+  (once) and the microphone, a release shuts the microphone half a second later (`setMicMuted`); the session stays open,
+  so the answer and the robot's results are still spoken. Alternative: a speech-to-text endpoint on the bridge (needs
+  an API key; the operator's agent is public, no key).
+- **Measured (headless, fake microphone):** holding the button opens the ElevenLabs socket (14 frames), no failed
+  request, no error text; the SDK has `setMicMuted` and `sendUserMessage`. Not tested: a real voice; the space key in
+  the automated test (the press did not reach the page there; it calls the same function as the button).
+
+## 6 Dec 2026, 08:40: the voice agent no longer asks "are you still there?", and is told what the cell is
+
+- **The operator's report:** the voice agent "doesn't understand any context" and keeps asking "are you still there?".
+- **Cause:** (1) the ElevenLabs agent has a silence timer; with the microphone shut between presses, or during a task, it
+  speaks by itself. (2) Its prompt (the dashboard's default) knows nothing of the arms.
+- **Fix (`voice/elevenlabs.ts`):** a `user_activity` signal every 4 s while nobody speaks and no answer is due (it also
+  mutes the agent for 2 s, so it pauses for 10 s after the operator's words or a robot report); a `contextual_update` at
+  the start of the session (`CONTEXT`: the three arms, tasks go through `propose_task`, `[robot]` messages are reports,
+  never ask if the operator is there). Alternative: the agent's prompt and turn timeout in the dashboard (the
+  operator's account; this way a teammate's agent works too).
+- **Measured (headless, 50 s of silence after one press):** before: the greeting and 3 prompts ("I'm still here…",
+  "Are you still there?…") 11 to 15 s apart; after: the greeting only (9 `user_activity` sent).
+- **Not tested:** that the agent follows the context in a real spoken exchange. The greeting ("Hi, I'm an AI assistant")
+  is the dashboard's first message: not changed.

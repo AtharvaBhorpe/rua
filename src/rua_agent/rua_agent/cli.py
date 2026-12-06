@@ -8,6 +8,7 @@
   rua stop             cancel the running motion (works while a cell is moving the arm)
   rua status           print observe() as JSON
   rua view             the Rerun window: the arm's twin, the cameras, depth points and the scene model (waits for `rua serve`)
+  rua web              the 3D blueprint web UI (serves the React/Three.js interface against `rua serve`)
   rua gate             let teammates drive the cell over the LAN, one at a time (gate.py; next to `rua serve`)
   rua remote <op> [s]  the gate's lease, from a teammate's machine: status | take | release; admins: extend <+/-s> | limit <s> | revoke
   rua markers          write the calibration targets of a robot's config as PDFs to print (A4, true size)
@@ -39,6 +40,14 @@ def cmd_serve(a):
         h = Harness(cfg_path=a.config, workdir=_workdir(), world=a.world, allow_truth=a.truth, confirm=a.confirm)
     listener, _ = rpc.serve(h)
     print(f"rua harness serving on {rpc.SERVER_ADDR[0]}:{rpc.SERVER_ADDR[1]}  (workdir {h.workdir})", flush=True)
+    if not a.no_web:   # the web UI next to the server, on by default (web_ui.py); a second server on this machine: --no-web or RUA_WEB_PORT
+        def web():
+            try:
+                from .web_ui import run
+                run(port=int(os.environ.get("RUA_WEB_PORT", "8765")), mode="sim" if a.world == "sim" else "real")
+            except OSError as e:
+                print(f"rua web UI not started: {e}", flush=True)
+        threading.Thread(target=web, daemon=True).start()
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     try:
@@ -111,6 +120,11 @@ def cmd_status(a):
     print(json.dumps(rpc.Remote().observe(), indent=1))
 
 
+def cmd_web(a):
+    from .web_ui import run
+    run(host=a.host, port=a.port, hz=a.hz, perceive=a.perceive)
+
+
 def cmd_gate(a):
     from .gate import Gate, load_users
     g = Gate(load_users(), a.limit)
@@ -150,7 +164,7 @@ def cmd_markers(a):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="rua", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("serve"); s.add_argument("--robot", "--config", dest="config", help="so101_pgripper (default), elrobot, or a path to a harness yaml")
+    s = sub.add_parser("serve"); s.add_argument("--no-web", action="store_true", help="do not start the web UI (http://127.0.0.1:8765) with the server"); s.add_argument("--robot", "--config", dest="config", help="so101_pgripper (default), elrobot, or a path to a harness yaml")
     s.add_argument("--cell", nargs="?", const="config/cell/cell.yaml", help="serve the cell (all its arms) instead of one robot: the cell's yaml, default config/cell/cell.yaml")
     s.add_argument("--world", choices=["sim", "ros", "none"], help="where pictures come from: sim = the practice world (boxes, a camera, jaws that hold)")
     s.add_argument("--truth", action="store_true", help="practice world only: serve its ground truth (for tests and scoring, not for the agent)")
@@ -162,6 +176,7 @@ def main(argv=None):
     s = sub.add_parser("stop"); s.set_defaults(f=cmd_stop)
     s = sub.add_parser("status"); s.set_defaults(f=cmd_status)
     s = sub.add_parser("view"); s.add_argument("--hz", type=float, default=8.0); s.add_argument("--no-perceive", action="store_true", help="do not look at the scene again twice a second while the arm is idle"); s.set_defaults(f=cmd_view)
+    s = sub.add_parser("web"); s.add_argument("--host", default="127.0.0.1"); s.add_argument("--port", type=int, default=8765); s.add_argument("--hz", type=float, default=10.0); s.add_argument("--perceive", action="store_true"); s.set_defaults(f=cmd_web)
     s = sub.add_parser("gate"); s.add_argument("--host", default="0.0.0.0", help="the address to listen on, e.g. the wifi one only"); s.add_argument("--port", type=int, default=int(os.environ.get("RUA_GATE_PORT", "6030"))); s.add_argument("--limit", type=float, default=300, help="seconds a turn (admins change it live)"); s.set_defaults(f=cmd_gate)
     s = sub.add_parser("remote"); s.add_argument("op", choices=["status", "take", "release", "extend", "limit", "revoke"]); s.add_argument("seconds", nargs="?", type=float); s.set_defaults(f=cmd_remote)
     s = sub.add_parser("markers"); s.add_argument("--robot", "--config", dest="config"); s.add_argument("--out", default="markers"); s.set_defaults(f=cmd_markers)

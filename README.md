@@ -157,6 +157,9 @@ their own coding agents, one at a time, 5 minutes a turn (admins change it live)
 `rua kernel` and `rua py` as usual. The guide: [docs/remote.md](docs/remote.md); how it works:
 `docs/how-it-works.md` section 14.
 
+The web page (live arms, cameras, typed and spoken tasks behind a Run button) and the lidar:
+[docs/web-ui.md](docs/web-ui.md).
+
 ## The record
 
 [docs/timeline.md](docs/timeline.md) is the development history: what was built, what broke and

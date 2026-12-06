@@ -81,6 +81,7 @@ lerobot = { version = "==0.6.1", extras = ["feetech"] }   # servo calibration (b
 scipy = ">=1.11,<2"
 rerun-sdk = ">=0.44.0, <0.45"
 transformers = ">=5"
+rplidarc1 = "==0.1.3"   # the lidar (lidar.py), from zenoh-curobo
 
 # cricket (github.com/CoMMALab/cricket) turns a spherized URDF into the C++ robot FLASK checks collisions with; only
 # scripts/build_flask.py runs it, so its deps live in their own environment, out of the ROS solve

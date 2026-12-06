@@ -565,3 +565,24 @@ since the check at execute sees every arm as it is.
 (`execute`), `rpc.py` (`LOCK`, `unlocked`, `Remote`). For the agent: "The arms work at the same time" in
 `agent/CLAUDE.md`. Tests: `test_cell_rules.py`, `test_cell_mock.py` (`test_arms_work_at_once_on_their_own_plans`,
 `test_a_running_arm_reserves_its_path`, `test_held_parts_may_meet_when_allowed`).
+
+
+## The lidar proximity sensor (PR 19)
+
+**The problem.** A person's hand near a moving arm. The cameras look at the table, not at who comes close.
+**The idea.** A 2D lidar (RPLIDAR C1) sweeps a plane around the cell. A scan of the empty surroundings is the
+background; the nearest return that is not background is the distance. Three bands: under 60 cm the next motion is
+planned at 0.65 of its speed, under 48 cm at 0.35, under 30 cm (CRITICAL) a running motion is stopped and new ones are
+refused. It is a demonstration, not a rated safety function: with no scan (unplugged, stale) nothing is slowed.
+**Where the code is.** `lidar.py` (`LidarMonitor`, the sources, `detect_intrusion`), `harness.py` (`_speed`, `execute`,
+`lidar()`), `cell.py` (`lidar`, `execute`), `config/elrobot.yaml` (`lidar:`), `config/lidar/`. `cell.lidar()` reads it.
+
+## The web UI (PR 18)
+
+**The problem.** Watching the cell without Rerun or a terminal, from a browser.
+**The idea.** `rua serve` starts a small HTTP server (stdlib only) next to the harness. It polls `view_state` 10 times
+a second and pushes joints, objects and camera pictures to the page over a websocket; the page draws the cell's own
+URDF with Three.js, the cameras with their boxes, and a STOP button (`cell.stop`).
+**Where the code is.** `web_ui.py`, `cli.py` (`rua web`, started by `rua serve` unless `--no-web`), `web/` (React; build
+once with `cd web && npm ci && npm run build`, the build is not in git). http://127.0.0.1:8765.
+
