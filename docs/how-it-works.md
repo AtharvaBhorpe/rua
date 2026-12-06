@@ -422,6 +422,28 @@ the other); the black and the SO-101 share about 3 cm once the black's box goes 
 (`T_wb`, `_tool_quat`, `_others_moved`, `_motion`), `scene_model.py` (`ArmScene`), `sdk.py`
 (`Cell`, `pass_object`, `twist`). Tests: `test_cell_*.py`; the live ones need `pixi run cell-mock`.
 
+## 14. Teammates on the wifi: the gate
+
+**Problem.** The team wants to drive the cell from their own laptops and their own coding agents, without sharing the
+operator's screen, and the arms must have one driver at a time. The harness server only listens on 127.0.0.1, under
+a key shared by every program of the operator's account, and its messages are pickles (which run code when read).
+
+**The idea.** Put one process between the LAN and the server that adds exactly the three missing things: who you
+are, whose turn it is, and what may come in. *Who:* each teammate has a name and a token; the connection starts with
+the name in the clear, then the stdlib's HMAC challenge with that name's token, both ways, so the token never crosses
+the air and a wrong one fails like an unknown name. *Whose turn:* a lease, one holder, a deadline; when it passes (or
+an admin revokes it) the gate calls the harness's own `stop` on a connection of its own, which never waits behind the
+holder's running motion, and refuses the holder from then on. After a turn the same member waits one turn length, so
+"5 minutes each" means each. *What comes in:* requests are read with an unpickler that knows only plain data and
+numpy arrays; only the agent's calls of `rpc.CALLS`/`CELL_CALLS` pass, calibration only for admins, and `path=`
+(which would write files on the cell's machine) is refused; pictures come back as bytes and land on the teammate's
+disk. Everything else, the kernel, `rua py`, the SDK, is the operator's own code running on the teammate's laptop:
+`rpc.Remote` goes to the gate when `RUA_HOST` is set.
+
+**Where the code is.** `rua_agent/gate.py` (`Leases`, `Gate`), `rpc._gate_client` and the picture unpacking in
+`rpc.Remote.call`, `rua gate` and `rua remote` in `cli.py`. The guide for teammates: `docs/remote.md`. Test:
+`test_gate.py` (offline: a fake harness behind the real server, three clients over TCP).
+
 ## Planning with cuRobo (branch `zenoh-curobo`)
 
 **The problem.** MoveIt's move_group did the planning, the IK, the validity checks, the collision scene and the

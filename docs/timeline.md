@@ -1935,3 +1935,82 @@ planner); any grasp actually executed.
 - Not done: the black's recalibration; the pass to the black.
 
 ![The cube knocked over by the black](images/cell_black_missed_cube.jpg)
+
+## 6 Dec 2026, 04:00: where a pass spends its time, and one move saved
+
+- **Measured on the live cell, nothing moved** (plans made, not run): `observe` under 0.05 s, `plan_pose` and
+  `plan_named` 0.1 s, `grasps` 0.6 s (SO-101) to 3.0 s (orange), `reperceive` 0.7 to 1.2 s, `who_reaches` 0.09 s.
+  One move of the SO-101 from parked to a hover point lasts 17.0 s at speed 0.15, 8.7 s at 0.3, 5.3 s at 0.5 (the cap).
+  A pass is about ten moves: the arms' motion is nearly all of it, computing is a few seconds.
+- **Change (`sdk.py` `Cell.pass_object`):** after the put-down the giver went home, then the taker came. Now both go in
+  one `plan_together` motion (the giver to `ready`, the taker to its grasp's hover point), one move's time less; if the
+  taker has no grasp yet or there is no path for both, one after the other as before. Alternatives: a higher default
+  speed (the larger gain, halves the time from 0.15 to 0.3, but the orange's joint_2 fell behind at 0.3 out of the
+  parked pose, and it needs real-arm runs); a shorter ease in `_time_path` (first and last 20 % at up to 3 times the
+  segment time, about +40 %: the servos' tracking would have to be measured first).
+- Not tested: on the mock cell or the real one (the live harness holds the 8 GB GPU; no run was asked). The fake-arm
+  test covers the order of the calls only.
+
+## 6 Dec 2026, 04:30: `rua gate` brought into this branch, for the teammates
+
+- **What changed:** the three `remote-gate` commits of main (d67fed8, 06c2b6a, 0dbd308) applied here as one change:
+  `gate.py`, `rua gate` and `rua remote` in `cli.py`, the gate sign-in and picture transfer in `rpc.py`, `test_gate.py`,
+  `docs/remote.md`, the README lines, the section in `how-it-works.md`. The teammates use the same SDK and `rua` CLI
+  against this branch's harness server (cuRobo), over the wifi, one at a time. The entry written with it on main follows.
+- **Decision:** the gate commits only, not a merge of main (main also carries calibration and watchdog changes that
+  would need the real cell to check). Not the HTTP gateway in `gateway/`: that is the operator's own work in progress.
+- **Measured:** `test_gate.py` 2/2. A gate on 127.0.0.1:6031 in front of the live cell harness (cuRobo), a member
+  without a turn: `gate.status`, `describe` and `orange.observe` answered, `orange.plan_named` refused ("you do not
+  hold the cell"). Nothing moved.
+- **Went wrong:** my first test gate was started with `source ... && setsid ... &`, which put the whole line in the
+  background; the recorded PID was not the gate's and it kept the port. Found by its listening port, stopped by PID.
+- Not tested: a turn taken and a motion through the gate on this branch; from a second machine.
+
+### From main, 5 December, 22:30: the gate, for teammates on the wifi
+
+**What changed.** `rua gate` (new, `gate.py`): teammates drive the cell from their own laptops and agents, one at a
+time, 5 minutes a turn; admins lengthen, shorten or end the current turn and change the length of the next ones
+(`rua remote extend|limit|revoke`). A teammate's `rua kernel`, `rua py`, `rua stop`, `rua status` and the SDK reach it
+with `RUA_HOST` and `RUA_TOKEN`; `rpc.Remote` is the only client code that changed. Guide: `docs/remote.md`.
+
+**Decisions.** *A gate in front of the server, not the server on 0.0.0.0:* the server's one shared key and its
+unpickling would hand the operator's account to anyone on the wifi; the gate adds names, turns and a filter without
+touching the server. *The stdlib's challenge with a per-user key* (name sent first as raw bytes) over TLS or a web
+API: no new dependency, the token never crosses the air; the traffic is still not encrypted (ponytail note in
+`Gate.serve`: an ssh tunnel off the LAN). *Teammates run their own kernel* rather than sharing the operator's: their
+variables, their agent; the operator's kernel and Claude session stay as they were, and are not gated. *A wait of one
+turn after a turn*, not a queue: enough for "5 minutes each" with a handful of people; a queue when there is
+contention. *Stop on every end of a turn*, release included: the next driver never inherits a moving arm.
+
+**Measured.** `test_gate.py`, 2 tests, pass: wrong token refused; observe without a turn, execute refused without
+one; numpy arguments pass and other classes are refused; a picture comes back as a file; `path=` refused; busy
+refusal; extend refused to a member and calibration to a member; an admin's extension, then expiry stops the arm
+once and refuses the holder; revoke stops it again. `test_calls.py` still passes. The CLI against a gate with no
+server: take, extend -100, limit 120, revoke print the right lease (the smoke run also caught the stop message
+claiming success when the server was down, fixed).
+
+**End to end (22:40), the mock ElRobot on its own ROS domain (41), the gate on the wifi address.** Two teammates
+in separate shells, each with their own kernel (`RUA_HOST`, `RUA_TOKEN`, `RUA_KERNEL_PORT`), and an admin. Alice:
+observe without a turn passes, a plan without one is refused; after `rua remote take`, `plan_named("ready")` and
+`execute` moved the arm, and `annotate()` came back as a PNG in her own workdir (below). Bob meanwhile: "busy: held by
+alice, 262 s left", his plan refused, `extend` refused ("for admins"). A wrong token and an unknown name: both
+"refused ... wrong name or token". Over Alice's kernel: an `OrderedDict` and an `object()` refused ("cannot cross the
+gate"), `annotate(path=...)` refused, `calibrate_scene` refused to a member. **Expiry during a motion:** Alice ran a
+slow move to `rest`; the admin extended her by 60 s, then shortened the turn to 1 s left. Her `execute` ended
+PREEMPTED, the gate logged "lease ran out; arm stopped", and the joints, read from the local server every 0.2 s,
+changed until 6.3 s and then not once in the next 7.7 s (joint 2 at -32.1 degrees of the -7.5 to rest move). Her next
+call: refused; Bob then took the turn. **The teammate install:** a fresh venv on the system Python (3.14, the gate
+runs 3.12), `pip install numpy pyyaml` and `pip install -e src/rua_agent`: `rua remote status|take`, `rua kernel` and
+`rua py` all worked through the gate. **The suite** with the stack up: 166 passed, 8 failed, 13 skipped, 2 errors;
+main's tests against the same stack: 164 passed and the same 8 failures and 2 errors (sim grasp and IK refusals,
+`test_cell_bases` on today's calibrations, two cell-model xacro errors), none from the gate.
+
+**Fixed from the run.** `rua gate --host` (bind the wifi address only; 0.0.0.0 also reached the docker and tailscale
+networks); the gate's listen backlog 1 to 16 (two teammates connecting at once); `rua remote` prints a refusal as one
+line, not a traceback; `docs/remote.md`: a venv (Ubuntu's pip refuses installs outside one), `--host`, a second
+kernel's port.
+
+![A teammate's annotate, fetched through the gate](images/gate_teammate_annotate.jpg)
+
+**Not tested.** From a second machine (the teammates were shells on the cell's machine, over its wifi address); the
+real cell; the Rerun viewer through the gate (`view_state` is not served).

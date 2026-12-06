@@ -149,6 +149,14 @@ Each arm's calibration (joint offsets, its board pose, its cameras) is made on i
 `python scripts/cell_bases.py` turns the board poses into the arms' places in the cell. How it works, with
 diagrams: `docs/how-it-works.md` section 13. What happened, day by day: `docs/timeline.md`.
 
+## Teammates on the wifi
+
+`pixi run rua gate --host <wifi ip>` next to `rua serve` lets teammates drive the cell from their own laptops and
+their own coding agents, one at a time, 5 minutes a turn (admins change it live). On a laptop:
+`pip install -e src/rua_agent` in a venv, `RUA_HOST=<ip>:6030 RUA_TOKEN=<name>:<token>`, `rua remote take`, then
+`rua kernel` and `rua py` as usual. The guide: [docs/remote.md](docs/remote.md); how it works:
+`docs/how-it-works.md` section 14.
+
 ## The record
 
 [docs/timeline.md](docs/timeline.md) is the development history: what was built, what broke and

@@ -199,7 +199,13 @@ class Cell:
         if not r["ok"]:   # pick_verified's answer ("holding" is pick's): it raised KeyError here on the real cell (6 Dec)
             raise HarnessError(f"{src} could not pick {ref}: {r['tries'][-1].get('why', r) if r.get('tries') else r}")
         a.place(spot["pos"])
-        a.home()          # out of the other arm's way
+        try:   # one motion: the giver leaves while the taker comes over the object (a move's time saved; motion is the slow part)
+            g = b.grasps(ref)["best"]
+            over = {"pos": g["hover"], "pitch_deg": g["pitch"], "yaw_deg": g["yaw_deg"]}   # TypeError: no grasp
+            p = self.plan_together({src: "ready", to: over})
+            self.execute(p["id"])
+        except (HarnessError, TypeError):   # no grasp yet, or no path for both at once: one after the other
+            a.home()      # out of the other arm's way
         b.reperceive()    # the other arm finds it where it stands now, through its own camera
         return {"holding": bool(pick and b.pick_verified(ref, **kw)["ok"]), "by": to, "from": src, "at": spot["pos"]}
 

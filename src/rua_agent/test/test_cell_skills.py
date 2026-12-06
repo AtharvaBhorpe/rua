@@ -71,13 +71,20 @@ def test_pass_object_puts_down_between_and_the_other_picks_up():
     def arm(name):
         return SimpleNamespace(pick_verified=lambda ref, **k: log.append((name, "pick", ref)) or {"ok": True, "id": ref, "tries": []},   # what pick_verified returns
                                place=lambda pos, **k: log.append((name, "place", [round(float(v), 3) for v in pos])) or {"id": "cube"},
-                               home=lambda **k: log.append((name, "home")), reperceive=lambda: log.append((name, "look")) or [])
+                               home=lambda **k: log.append((name, "home")), grasps=lambda ref: {"best": None}, reperceive=lambda: log.append((name, "look")) or [])
     cell = SimpleNamespace(orange=arm("orange"), so101=arm("so101"), who_reaches=lambda ref: ["orange"],
                            handover=lambda a, b: {"pos": [-0.11, 0.01, 0.0], "yaw_deg": 74.0})
     out = sdk.Cell.pass_object(cell, "cube", "so101")
     assert log == [("orange", "pick", "cube"), ("orange", "place", [-0.11, 0.01, 0.0]), ("orange", "home"),
                    ("so101", "look"), ("so101", "pick", "cube")]
     assert out == {"holding": True, "by": "so101", "from": "orange", "at": [-0.11, 0.01, 0.0]}
+    # with a grasp known and a path for both, the giver leaves and the taker comes in one motion
+    log.clear()
+    cell.so101.grasps = lambda ref: {"best": {"hover": [0, 0, 0.1], "pitch": 90, "yaw_deg": 0.0}}
+    cell.plan_together = lambda goals: log.append(("together", sorted(goals))) or {"id": "t1"}
+    cell.execute = lambda pid: log.append(("run", pid))
+    sdk.Cell.pass_object(cell, "cube", "so101")
+    assert log[2:5] == [("together", ["orange", "so101"]), ("run", "t1"), ("so101", "look")] and ("orange", "home") not in log
 
 
 def test_pass_object_says_when_nobody_reaches_it():
