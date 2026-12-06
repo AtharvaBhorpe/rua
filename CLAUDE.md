@@ -28,7 +28,7 @@ as part of the work, not afterwards.
 
 ## With the real arm powered
 
-- Take a camera picture and look at it before any motion: no person within reach.
+- No camera check for people before a motion: the lidar slows and stops the arms (the operator's decision, 6 Dec 2026).
 - Run test stacks on their own ROS domain and port, in their own process group, and stop them by
   group or PID. Never `pkill -f` a pattern: the real launch can match it.
 - A joint goal, a calibration or a benchmark on the real arm only when the user asked for that run.

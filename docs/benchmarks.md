@@ -346,3 +346,17 @@ The orange arm alone, rest <-> ready at speed 0.15, 8 moves, while the operator 
 Five stops out of five entries into CRITICAL. Each next move started from where the arm stood, once the zone was clear.
 Move 7 shows the running slow-down: a 7.66 s path at full speed was still running 15 s later, after FAR and NEAR, when
 the CRITICAL stop came. Not measured: the joint speed through each change (the run logged zones, not joint angles).
+
+## Where the time goes in one task (6 Dec 2026, 09:33, real cell, from the agent's session log and plans.jsonl)
+
+The task: "pick the pink cube and put it on the cyan cube" (three commands, the SO-101).
+
+| command | answered after | agent thinking | tool calls | of which arm motion | tool steps |
+|---|---|---|---|---|---|
+| 1 "pick the pink cube ... on the blue cube" | 20.8 s | 19.1 s | 1.8 s | 0 | 5 (it saw a person by the SO-101 and asked) |
+| 2 "it's the cyan cube" | 190.5 s | 96.9 s | 88.9 s | 16.4 s | 19 |
+| 3 "table is clear" | 88.8 s | 31.7 s | 55.3 s | 13.5 s | 7 |
+
+The arm moved for about 10 % of the time from a command to its answer. Half of the time is the agent thinking between
+steps (2 to 25 s each). The rest of the tool time: `grasps` 9.3 s, a plan with its picture 9.2 s, camera looks 0.7 to
+1.5 s each (one before a big move, one after every move), pictures read by the agent.

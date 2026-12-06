@@ -2577,3 +2577,21 @@ real cell; the Rerun viewer through the gate (`view_state` is not served).
   without a stop at its end (the operator always went on into CRITICAL).
 
 ![The cell after the run, the orange back at rest](images/lidar_slowdown_real_after.jpg)
+
+## 6 Dec 2026, 11:10 (branch `zenoh-flask`): faster tasks: no person check by camera, and moves without a look
+
+- **Measured first** (the 09:33 pick and place, from the agent's session log and plans.jsonl, `docs/benchmarks.md`): the
+  arm moved for about 10 % of the time from a command to its answer. About half was the agent thinking between steps.
+  The rest of the tool time was the grasp search (9 s), plans drawn on pictures (9 s) and camera looks (0.7 to 1.5 s,
+  two per move). The lidar and collision checks take milliseconds.
+- **Operator's decision:** "remove the human checks using vision for everything". The web agent's rules and
+  CLAUDE.md no longer ask for a camera picture for people before a motion: the lidar is the person guard. Its limit:
+  it sees only the table half in front of it, so someone beside the arms, behind the lidar, is not seen.
+- **`execute(plan, look=False)`:** no camera look before and after a move (1.5 to 3 s saved). For moves that grasp or
+  place nothing; the collision check uses the last look. In the agent's guide.
+- **Kept:** the collision, workspace, speed and lidar checks, and the plan and grasp pictures (they check the plan).
+- **Not tested:** both on the real cell. The server must be restarted to take them (a restart was refused by the
+  permission check at 11:00).
+- **11:20:** the server restarted in a herdr workspace (`rua-cell`). Checked live: the agent rules have no person check;
+  `execute(plan, look=False)` ran in 1.5 s with no look. The check was meant to move nothing, but the orange was 0.5 deg
+  off rest and made a 0.04 s correction. Lesson: check that a plan says "already there" before running it as a no-op.

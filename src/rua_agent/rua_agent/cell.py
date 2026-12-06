@@ -181,8 +181,8 @@ class Cell:
         self.plans[pid] = p
         return {**p.json(), "arms": p.arms, "end_tcp": {h.name: part.end_tcp for h, part in zip(hs, parts)}}
 
-    def execute(self, plan_id):
-        """Run a plan made by plan_together. (An arm's own plan runs with that arm's execute.)"""
+    def execute(self, plan_id, look=True):
+        """Run a plan made by plan_together. (An arm's own plan runs with that arm's execute.) `look=False`: no look after."""
         pid = plan_id["id"] if isinstance(plan_id, dict) else plan_id
         if pid not in self.plans:
             raise HarnessError(f"no plan '{pid}' for several arms (known: {sorted(self.plans)}); an arm's own plan runs with cell.<arm>.execute")
@@ -213,7 +213,8 @@ class Cell:
             raise HarnessError(str(e))
         for h in hs:
             h._record("execute", p.id, p.kind)
-            h._perceive()
+            if look:
+                h._perceive()
         if code != 0:
             raise HarnessError(f"execution ended with {_err(code)} (stopped, or a controller fell behind: then every arm in the plan stops). Call observe() on each.")
         return {"done": True, "tcp": {h.name: h.arm.pose(h.q_now())[:3, 3].round(4).tolist() for h in hs}}

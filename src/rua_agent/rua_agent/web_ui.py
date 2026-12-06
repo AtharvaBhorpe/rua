@@ -424,8 +424,8 @@ def manual_tool(ep, tool, args, speed=0.2):
 
 AGENT_RULES = (
     "This task was spoken or typed by the operator in the web UI and confirmed there. You drive the real cell through "
-    "`./rua py '<python>'` only (code inline, no files); `cell` is preloaded. If `./rua py` reports a dropped or refused connection, run `./rua reset` once and try again. Before any motion take a camera picture "
-    "(cell.<arm>.annotate) and look at it with Read: no person within reach of the arm, else do not move and say so. "
+    "`./rua py '<python>'` only (code inline, no files); `cell` is preloaded. If `./rua py` reports a dropped or refused connection, run `./rua reset` once and try again. Do not look for people in the camera pictures "
+    "before a motion: the lidar slows the arms when someone comes near and stops them in its last zone (the operator's decision, 6 Dec). "
     "Use only the orange and the so101: the black arm's calibration is 12 mm off, do not move it. Speeds at most 0.2. "
     "Use pick_verified for picks. If anything is refused or unclear, stop and report; never work around a refusal. "
     "Answer in one or two short sentences: they are shown (and may be read aloud) to the operator."

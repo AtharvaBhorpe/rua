@@ -416,7 +416,9 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         if age is not None and age > 1.0:
             raise HarnessError(f"the servo readings are {age:.1f} s old: Station or the bridge has stopped. Nothing was moved. Tell the operator.")
 
-    def execute(self, plan_id):
+    def execute(self, plan_id, look=True):
+        """`look=False`: no camera look before or after (0.7-1.5 s each), for a sequence of moves that grasps nothing.
+        The collision check (against the last look) and the lidar stay."""
         self._fresh()
         if self._lidar is not None:
             self._lidar.speed_scale()
@@ -427,7 +429,7 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         why = p.refusal(self.q_now(), self.scene_version, time.time(), self.cfg["plan_ttl_s"], self.cfg["start_tolerance_rad"])
         if why:
             raise HarnessError(why)
-        if self.cams.get("scene") is not None and self.cams["scene"].T is not None and not p.kind.startswith("line") and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
+        if look and self.cams.get("scene") is not None and self.cams["scene"].T is not None and not p.kind.startswith("line") and time.time() - self._looked_t > self.cfg.get("perception", {}).get("fresh_s", 1.5):
             self._perceive()  # look before a big move (not a short line: the arm hides the target then anyway); the check below catches what moved
         path = [dict(zip(p.names, map(float, q))) for q in p.qs]
         if not self.planner.valid_path(path):   # every point, against the scene now and the other arms as they stand or run now
@@ -443,7 +445,8 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
                 code = self.ros.execute(p.traj, timeout=p.duration + 15, scale=self._lidar_scale)
         except RosError as e:
             raise HarnessError(str(e))
-        self._perceive()  # and look after: the model is fresh for the next plan
+        if look:
+            self._perceive()  # and look after: the model is fresh for the next plan
         if code != 0:
             raise HarnessError(f"execution ended with {_err(code)} (stopped, or the controller fell behind). Call observe().")
         return {"done": True, "tcp": self.arm.pose(self.q_now())[:3, 3].round(4).tolist()}

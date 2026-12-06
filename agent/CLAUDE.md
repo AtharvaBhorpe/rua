@@ -71,7 +71,7 @@ Robot and scene (`ep`):
 | `ep.plan_swivel(joint, deg)` | ElRobot only: turn one joint while the others hold the tool still (the elbow swings) |
 | `ep.plan_joints([deg] or {name: deg})`, `ep.plan_named("ready"/"home"/"rest")` | joint-space motions |
 | `ep.preview(plan)` | PNG path: top and side views of the plan with the objects and the workspace |
-| `ep.execute(plan)` | **moves the arm** |
+| `ep.execute(plan)` | **moves the arm**. `look=False`: no camera look before and after (saves 1.5-3 s a move); only for moves that grasp or place nothing |
 | `ep.gripper("open"/"close" or % open)` | **moves the gripper**; returns `stalled`: the jaws stopped short, so something is between them |
 | `ep.allow_touch(id)` | let the jaws touch `id` (needed before closing around it) |
 | `ep.allow_contact(a, b, allowed=True)` | let two things touch: a held object and `"table"`, or two objects (a nut on a bolt). Without it every plan in which they meet is refused. Take it back when the work is done |
