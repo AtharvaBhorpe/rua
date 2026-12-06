@@ -2372,3 +2372,66 @@ real cell; the Rerun viewer through the gate (`view_state` is not served).
   "Are you still there?…") 11 to 15 s apart; after: the greeting only (9 `user_activity` sent).
 - **Not tested:** that the agent follows the context in a real spoken exchange. The greeting ("Hi, I'm an AI assistant")
   is the dashboard's first message: not changed.
+
+## 6 Dec 2026, 09:15: the lidar on: only its front half counts, and this table's background
+
+- **Asked:** reuse the calibration and sounds of github.com/ramazanpidesi1416/lidar-proximity-alert-system (the lidar has
+  not moved since), and use only the front 180 degrees.
+- **Found:** that repo's `background.npz` and `calibration_center_2point.json` are byte for byte the files PR 19 shipped.
+  Against that background the lidar read 0.17 m (CRITICAL): something stands 17 to 19 cm behind it over 60 degrees
+  (300 to 360 deg of its own angle), where the recording had 2 m of free space.
+- **Front half (`lidar.detect_intrusion(front=)`, config `lidar.front_only`):** as in the repo's
+  `lidar_front_zone_alarm.py`: the calibration's rotation says which half plane is the table side (about 88 to 268 deg);
+  the rest is ignored. So the calibration file is now used. With it and the repo's background: FAR (0.52 m), from a
+  few returns at 88 to 130 deg, 15 to 30 cm nearer than the recording.
+- **New background** (`scripts/lidar_background.py`, 8 s, nothing moved; the operator says the front is clear): 661 of
+  720 bins steady. After it: clear in 40 of 40 readings over 20 s; `lidar()` through the harness reads clear, scale 1.0.
+  The repo's background is kept beside it (`background.npz.bak-…`, not in git).
+- **Went wrong:** my edit of `elrobot.yaml` matched the perception block's `backend: none` and cut that block out;
+  seen at once (no lidar block left), the file restored from git and edited again.
+- **Not tested:** a hand or a person entering the zones (NEAR, CRITICAL stop) on the real arm; whether an arm at work
+  crosses the lidar's plane (the returns at 0.5 to 0.6 m may have been arm parts: then the lidar slows the arm for itself).
+  The sounds are not wired in.
+
+## 6 Dec 2026, 09:25: a window with the lidar's scan and zones
+
+- `scripts/lidar_view.py`: the scan, the recorded background, the three zones over the front half and the nearest new
+  return, judged by the same code and config as the harness. Only one program can read the lidar: not while a
+  harness with `backend: rplidar` runs.
+- **Went wrong:** the first start read `ValueError()` and no scan (the start after an unclean stop of the reader); in the
+  harness that would have left the lidar failing open until a restart. `RplidarSource` now tries again every second and
+  clears the error when data comes.
+- My harness could not start: another one (the operator's `rua-flask` checkout) holds port 6021. Left alone.
+
+![The lidar's scan, the background and the zones](images/lidar_view_zones.jpg)
+
+## 6 Dec 2026, 09:45: the lidar repo's alarm in the harness: the three sounds
+
+- **Asked:** integrate github.com/ramazanpidesi1416/lidar-proximity-alert-system exactly.
+- **Compared** its `lidar_front_zone_alarm.py` with `lidar.py` (PR 19): detection the same (720 bins, fresh 0.5 s,
+  change 0.12 m, background match 0.055 m, the front half plane added today). Missing: the alarm.
+- **Added (`lidar.py`):** `load_alarm_sounds` (the clip per zone; a clip repeats after its length + 0.5 s; without the
+  clips the repo's synthesized horn, `make_alarm`), `LidarMonitor._alarm` (a sound on a zone change and after each
+  interval, silence when clear, muted or on a read error), played with `paplay` in place of `winsound`. Config
+  `lidar.sound`, `sounds`, `muted`; M in `scripts/lidar_view.py` mutes.
+- **Decisions.** The clips (film and video excerpts) stay out of git: `~/.rua/lidar_sounds/`. The outer zone stays
+  0.60 m (the repo's README and PR 19) although its scripts have `OUTER_RADIUS = .75`. Unmuted at start (the repo
+  starts muted) because the harness has no M key: `muted: true` in the config for the repo's behaviour. Background
+  learning stays `scripts/lidar_background.py` (8 s, 10th percentile), not the repo's 25 s in its window; the
+  two-point geometry fit (G) is not ported: its saved result is used.
+- **Measured:** tests 7 (the alarm follows FAR, NEAR, CRITICAL, clear, FAR with a fake player).
+  **Not tested:** the sounds heard, a hand in the zones, the stop on the real arm, and all of it inside a running
+  harness (port 6021 is held by the operator's other checkout).
+- **Went wrong (09:55):** `scripts/lidar_view.py` died at start with a segmentation fault under matplotlib's Qt backend
+  (so the window I had reported open was not). With TkAgg it runs; the script now uses it unless `MPLBACKEND` is set.
+
+## 6 Dec 2026, 10:10: a switch for the lidar's sounds in the web page
+
+- **Asked:** a toggle for the lidar safety sounds in the web UI.
+- `lidar(sound=True|False)` on the harness and the cell sets the monitor's `muted` (no new call name; `lidar()` alone
+  still only reads, and its reply has `muted`); the page's `/api/lidar`; a "Lidar sound on/off" chip in the top bar
+  (`App.tsx` `LidarSound`), which also shows the zone and hides itself when the harness has no lidar alarm.
+  It silences only: the slowing and the stop are not switched off from the page (decision: a safety function
+  should not hang on a browser button).
+- **Measured:** tests 19 (web 12, lidar 7); the switch through the page's endpoint to a real monitor.
+  **Not tested:** in the browser against a harness with the lidar (port 6021 is still the operator's other checkout).

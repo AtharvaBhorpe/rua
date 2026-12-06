@@ -63,17 +63,30 @@ was tested with a fake microphone only.
 
 ## The lidar (RPLIDAR C1)
 
-It slows the arms when something comes near (0.60 m: ×0.65, 0.48 m: ×0.35) and stops them at 0.30 m. It is **off**
-in `src/rua_agent/config/elrobot.yaml` (`lidar: backend: none`) until this table's background is recorded:
+The harness carries github.com/ramazanpidesi1416/lidar-proximity-alert-system: the same detection (new returns against
+a recorded background), the same three zones, the same sounds, and only the front half of the lidar counts (the
+table side, from `calibration_center_2point.json`). On top of the alarm it acts on the arms:
+
+| Zone | From the lidar | Arms | Sound |
+| --- | --- | --- | --- |
+| FAR | 48 to 60 cm | speed ×0.65 | Kazoo Kid |
+| NEAR | 30 to 48 cm | speed ×0.35 | Gandalf |
+| CRITICAL | up to 30 cm | stop, new motions refused | Andreas |
+
+A sound plays when the zone changes and again after each clip; it stops when the zone is clear. The clips are not in
+git: copy the repo's `sounds/*.wav` to `~/.rua/lidar_sounds/` (without them a synthesized horn plays). Settings in
+`src/rua_agent/config/elrobot.yaml` under `lidar:` (`backend`, `sound`, `muted`, `front_only`).
+The page has a "Lidar sound on/off" switch in its top bar; it silences only, the slowing and the stop stay.
 
 ```bash
-# nobody and nothing extra near the table, arms parked
+pixi run python scripts/lidar_view.py              # the scan, the background and the zones in a window; M mutes
+# after the lidar or the furniture moved: nobody near, then
 pixi run python scripts/lidar_background.py        # 8 s of scans -> config/lidar/background.npz (keeps a backup)
-# then: backend: rplidar in elrobot.yaml, rebuild rua_agent, restart rua serve
-pixi run rua py 'print(cell.lidar())'              # zone "clear" with nobody there
+pixi run rua py 'print(cell.lidar())'              # what the harness reads
 ```
 
-If the lidar fails it does not block the arms (it reports the error in `lidar()`): it is a help, not a safety system.
+Only one program reads the lidar: close the window before starting `rua serve`. If the lidar fails it does not
+block the arms (the error is in `lidar()`): it is a help, not a safety system.
 
 ## When something is wrong
 

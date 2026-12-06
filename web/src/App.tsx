@@ -194,6 +194,7 @@ export function App() {
             <GhostIcon />
             Goal ghost {ghost ? 'on' : 'off'}
           </button>
+          <LidarSound />
           <button type="button" className="chip-btn" onClick={() => sceneRef.current?.resetView()}>
             <ViewIcon />
             Reset view
@@ -223,5 +224,34 @@ export function App() {
 
       <LinkNotices />
     </>
+  );
+}
+
+
+/** The lidar's alarm sounds on / off (the slowing and the stop are not touched). Hidden when the harness has no lidar alarm. */
+function LidarSound() {
+  const [st, setSt] = useState<{ muted?: boolean | null; band?: string | null } | null>(null);
+  const ask = (sound?: boolean) =>
+    fetch('/api/lidar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sound }) })
+      .then((r) => r.json())
+      .then(setSt)
+      .catch(() => setSt(null));
+  useEffect(() => {
+    void ask();
+    const t = window.setInterval(() => void ask(), 2000);
+    return () => window.clearInterval(t);
+  }, []);
+  if (typeof st?.muted !== 'boolean') return null;
+  return (
+    <button
+      type="button"
+      className="chip-btn"
+      aria-pressed={!st.muted}
+      onClick={() => void ask(st.muted === true)}
+      title="The lidar's alarm sounds. Off only silences them: the arms still slow down and stop when someone is near."
+    >
+      Lidar sound {st.muted ? 'off' : 'on'}
+      {st.band ? ` · ${st.band}` : ''}
+    </button>
   );
 }

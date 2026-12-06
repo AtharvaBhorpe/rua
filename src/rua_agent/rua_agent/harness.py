@@ -494,8 +494,11 @@ class Harness(SceneMixin, CalibMixin, AssistMixin):
         if getattr(self.ros, "moving", None) is not None:
             self.ros.stop()
 
-    def lidar(self):
-        """Current LiDAR proximity reading, or disabled status when no LiDAR is configured."""
+    def lidar(self, sound=None):
+        """Current LiDAR proximity reading, or disabled status when no LiDAR is configured. `sound` True / False turns
+        the alarm sounds on / off (`muted` in the reply); the slowing and the stop stay as they are."""
+        if self._lidar is not None and sound is not None:
+            self._lidar.muted = not sound
         if self._lidar is None:
             return {"ok": False, "distance_m": None, "band": None, "speed_scale": 1.0, "age_s": None, "error": "lidar not enabled"}
         return self._lidar.status()

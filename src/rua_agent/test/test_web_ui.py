@@ -107,6 +107,19 @@ class TaskGateTest(unittest.TestCase):
         r = c.getresponse()
         return r.status, json.loads(r.read())
 
+    def test_lidar_sound_switch_reaches_the_harness(self):
+        """The page's switch: the real monitor behind a fake harness; only a true / false changes it."""
+        from rua_agent import lidar as L
+        mon = L.LidarMonitor(L.MockLidarSource(), sounds=L.load_alarm_sounds())
+        self.bridge.ep.call = lambda name, sound=None: (setattr(mon, "muted", not sound) if sound is not None else None, mon.status())[1]
+        try:
+            self.assertIs(self.post("/api/lidar", {})[1]["muted"], False)
+            self.assertIs(self.post("/api/lidar", {"sound": False})[1]["muted"], True)
+            self.assertIs(self.post("/api/lidar", {"sound": "yes"})[1]["muted"], True)   # not a bool: read only
+            self.assertIs(self.post("/api/lidar", {"sound": True})[1]["muted"], False)
+        finally:
+            mon.close()
+
     def test_unconfirmed_task_is_refused(self):
         for body in ({"text": "pick the cube"}, {"text": "pick the cube", "confirmed": "yes"}, {"confirmed": True}):
             self.assertEqual(self.post("/api/chat", body)[0], 400)

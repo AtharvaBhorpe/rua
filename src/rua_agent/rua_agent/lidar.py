@@ -7,9 +7,14 @@ distance reading: `RplidarSource` (rplidarc1 serial), `RosLidarSource` (LaserSca
 """
 
 import asyncio
+import json
 import math
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +30,40 @@ N_BINS = 720
 FRESH_S = 0.5
 CHANGE_M = 0.12
 BACKGROUND_TOL_M = 0.055
+
+
+# The alarm of lidar_three_zone_alarm.py: a clip per zone, or its synthesized horn when the clip is not there.
+SOUND_FILES = {"FAR": "far_kazoo_kid.wav", "NEAR": "near_gandalf.wav", "CRITICAL": "critical_andreas.wav"}
+HORNS = {"FAR": (.22, .45, 130, 280, 1.4, 8), "NEAR": (.42, .62, 210, 470, .75, 13), "CRITICAL": (.65, .49, 260, 680, .55, 19)}   # amplitude, s, Hz low, Hz high, repeat s, tremolo Hz
+
+
+def make_alarm(level, path):
+    """The repo's industrial horn for `level`, written to `path` (wav)."""
+    amplitude, duration, low, high, _, trem = HORNS[level]
+    rate = 22050
+    t = np.arange(int(rate * duration)) / rate
+    f = low + (high - low) * (0.5 + 0.5 * np.cos(2 * np.pi * t / duration))
+    phase = 2 * np.pi * np.cumsum(f) / rate
+    tone = np.sin(phase) + .42 * np.sin(2 * phase) + .23 * np.sin(3 * phase) + .32 * np.sin(1.43 * phase) + .18 * np.sin(.5 * phase)
+    envelope = np.minimum(1, t / .035) * np.minimum(1, (duration - t) / .045)
+    signal = amplitude * np.tanh(1.4 * tone) * (.68 + .32 * np.sin(2 * np.pi * trem * t)) * envelope
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+        w.writeframes((signal * 32767).astype("<i2").tobytes())
+    return str(path)
+
+
+def load_alarm_sounds(sounds_dir=None):
+    """({level: wav path}, {level: seconds between repeats}): a clip waits for its own length plus 0.5 s."""
+    paths, intervals = {}, {}
+    for level, h in HORNS.items():
+        clip = Path(sounds_dir).expanduser() / SOUND_FILES[level] if sounds_dir else None
+        if clip is not None and clip.exists():
+            with wave.open(str(clip), "rb") as w:
+                paths[level], intervals[level] = str(clip), max(w.getnframes() / float(w.getframerate()) + 0.5, h[4])
+        else:
+            paths[level], intervals[level] = make_alarm(level, Path(tempfile.gettempdir()) / f"rua_lidar_{level}.wav"), h[4]
+    return paths, intervals
 
 
 def classify_distance(distance_m, zones=DEFAULT_ZONES):
@@ -52,11 +91,14 @@ def load_background(path):
 
 
 def detect_intrusion(ranges_m, angles_rad, baseline=None, background_cloud=None, max_range=0.60,
-                     change_tol=CHANGE_M, background_tol=BACKGROUND_TOL_M):
-    """Nearest non-background return within `max_range` (m), or None when clear."""
+                     change_tol=CHANGE_M, background_tol=BACKGROUND_TOL_M, front=None):
+    """Nearest non-background return within `max_range` (m), or None when clear. `front` (fx, fy): only the half plane
+    x*fx + y*fy <= 0 of the lidar's frame counts (the table side, as in lidar_front_zone_alarm.py); the rest is ignored."""
     rr = np.asarray(ranges_m, dtype=float)
     aa = np.asarray(angles_rad, dtype=float)
     candidates = np.isfinite(rr) & (rr > 0) & (rr <= max_range)
+    if front is not None:
+        candidates &= np.cos(aa) * front[0] + np.sin(aa) * front[1] <= 0
     if not candidates.any():
         return None
     if baseline is None and background_cloud is None:
@@ -104,6 +146,7 @@ class MockLidarSource:
 
 class RplidarSource:
     """SLAMTEC RPLIDAR C1 serial source (`rplidarc1`), matching lidar_three_zone_alarm.py."""
+    front = None   # see detect_intrusion; build_lidar_monitor sets it from `front_only`
 
     def __init__(self, port="COM6", baudrate=460800, background_path=None, max_range=0.60,
                  change_tol=CHANGE_M, background_tol=BACKGROUND_TOL_M, fresh_s=FRESH_S):
@@ -122,11 +165,13 @@ class RplidarSource:
         self._thread.start()
 
     def _worker(self):
-        try:
-            asyncio.run(self._scan())
-        except Exception as exc:
-            with self._lock:
-                self._error = repr(exc)
+        while not self._stop.is_set():   # a start right after an unclean stop can fail once (ValueError, 6 Dec): try again
+            try:
+                asyncio.run(self._scan())
+            except Exception as exc:
+                with self._lock:
+                    self._error = repr(exc)
+                self._stop.wait(1.0)
 
     async def _scan(self):
         from rplidarc1 import RPLidar  # optional hardware dependency
@@ -145,7 +190,7 @@ class RplidarSource:
                 now = time.monotonic()
                 valid = r is not None and np.isfinite(r) and r > 0
                 with self._lock:
-                    self._last = now
+                    self._last, self._error = now, None
                     self._timestamps[idx] = now
                     self._ranges[idx] = r / 1000.0 if valid else np.nan
             lidar.stop_event.set()
@@ -170,7 +215,7 @@ class RplidarSource:
         rr[now - tt >= self.fresh_s] = np.nan
         dist = detect_intrusion(rr, self._angles, self.baseline, self.background_cloud,
                                 max_range=self.max_range, change_tol=self.change_tol,
-                                background_tol=self.background_tol)
+                                background_tol=self.background_tol, front=self.front)
         return dist, age, None
 
     def close(self):
@@ -180,6 +225,7 @@ class RplidarSource:
 
 class RosLidarSource:
     """ROS 2 `sensor_msgs/msg/LaserScan` source."""
+    front = None
 
     def __init__(self, node, topic="/scan", background_path=None, max_range=0.60,
                  change_tol=CHANGE_M, background_tol=BACKGROUND_TOL_M, fresh_s=FRESH_S):
@@ -211,7 +257,7 @@ class RosLidarSource:
         angles = msg.angle_min + np.arange(len(rr)) * msg.angle_increment
         dist = detect_intrusion(rr, angles, self.baseline, self.background_cloud,
                                 max_range=self.max_range, change_tol=self.change_tol,
-                                background_tol=self.background_tol)
+                                background_tol=self.background_tol, front=self.front)
         return dist, age, None
 
     def close(self):
@@ -221,7 +267,9 @@ class RosLidarSource:
 class LidarMonitor:
     """Wraps a LiDAR source: exposes status/speed_scale and optionally calls `on_stop` on CRITICAL."""
 
-    def __init__(self, source, zones=DEFAULT_ZONES, stop_on_critical=True, on_stop=None, poll_s=0.05):
+    def __init__(self, source, zones=DEFAULT_ZONES, stop_on_critical=True, on_stop=None, poll_s=0.05, sounds=None, muted=False):
+        self._sounds, self.muted = sounds, bool(muted)   # sounds: load_alarm_sounds(); muted may be flipped while running
+        self._player, self._active, self._last_alarm = None, None, 0.0
         self.source = source
         self.zones = tuple((str(n), float(r), float(s)) for n, r, s in zones)
         self.stop_on_critical = bool(stop_on_critical)
@@ -230,14 +278,15 @@ class LidarMonitor:
         self._stop_triggered = False
         self._stop_ev = threading.Event()
         self._watch_thread = None
-        if self.stop_on_critical and self._on_stop is not None:
+        if (self.stop_on_critical and self._on_stop is not None) or sounds:
             self._watch_thread = threading.Thread(target=self._watch, daemon=True)
             self._watch_thread.start()
 
     def _watch(self):
         while not self._stop_ev.wait(self._poll_s):
             st = self.status()
-            if st["band"] == "CRITICAL":
+            self._alarm(None if self.muted or not st["ok"] else st["band"])
+            if st["band"] == "CRITICAL" and self.stop_on_critical and self._on_stop is not None:
                 if not self._stop_triggered:
                     self._stop_triggered = True
                     try:
@@ -246,6 +295,21 @@ class LidarMonitor:
                         pass
             else:
                 self._stop_triggered = False
+
+    def _alarm(self, level):
+        """As the repo: the zone's sound when the zone changes and again every interval; silence when clear or muted."""
+        if not self._sounds:
+            return
+        now = time.monotonic()
+        if level is not None and self._active == level and now - self._last_alarm < self._sounds[1][level]:
+            return
+        if level is None and self._active is None:
+            return
+        if self._player is not None and self._player.poll() is None:
+            self._player.terminate()
+        self._player, self._active, self._last_alarm = None, level, now
+        if level is not None and shutil.which("paplay"):
+            self._player = subprocess.Popen(["paplay", self._sounds[0][level]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def status(self):
         dist, age, err = self.source.reading()
@@ -257,6 +321,7 @@ class LidarMonitor:
             "speed_scale": scale,
             "age_s": None if age is None else round(float(age), 3),
             "error": err,
+            "muted": self.muted if self._sounds else None,   # None: this monitor has no alarm sounds
         }
 
     def speed_scale(self):
@@ -269,6 +334,7 @@ class LidarMonitor:
         self._stop_ev.set()
         if self._watch_thread is not None:
             self._watch_thread.join(timeout=1.0)
+        self._alarm(None)
         self.source.close()
 
 
@@ -299,4 +365,9 @@ def build_lidar_monitor(cfg, ros_node=None, on_stop=None, cfg_dir=None):
         src = MockLidarSource(distance_m=lc.get("distance_m"))
     else:
         raise HarnessError(f"lidar backend must be rplidar, ros, mock or none, not {backend!r}")
-    return LidarMonitor(src, zones=zones, stop_on_critical=lc.get("stop_on_critical", True), on_stop=on_stop)
+    if lc.get("front_only"):   # the two-point calibration's rotation says which half is the table side
+        cal = Path(lc["front_only"])
+        R = json.loads((cal if cal.is_absolute() or cfg_dir is None else Path(cfg_dir) / cal).read_text())["R"]
+        src.front = (R[0][1], R[1][1])
+    return LidarMonitor(src, zones=zones, stop_on_critical=lc.get("stop_on_critical", True), on_stop=on_stop,
+                        sounds=load_alarm_sounds(lc.get("sounds")) if lc.get("sound", True) else None, muted=lc.get("muted", False))
