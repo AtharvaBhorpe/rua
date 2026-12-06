@@ -50,12 +50,15 @@ perception:
   wrist: {rgb_topic: /elrobot/wrist_camera/image_raw, info_topic: /elrobot/wrist_camera/camera_info}   # must be running (pixi run elrobot-camera-wrist) before serve with --world ros; comment out to go without
 
 lidar:                # optional proximity sensor (SLAMTEC RPLIDAR C1 via rplidarc1, ROS LaserScan, or mock)
-  backend: none       # none | rplidar | ros | mock. Set to rplidar once scripts/lidar_background.py has recorded this table's background:
-                      # with the background shipped here (another room) the lidar reads 14 cm, and every motion is refused (6 Dec)
+  backend: rplidar    # none | rplidar | ros | mock
   port: /dev/ttyUSB0  # serial port for rplidarc1 (COM6 on the Windows machine it was calibrated on)
   baudrate: 460800
   background: lidar/background.npz
+  front_only: lidar/calibration_center_2point.json   # only the table side of the lidar counts (about 92 to 272 deg of its own angle); behind it stands the setup, 17 cm away
   stop_on_critical: true
+  sound: true         # the alarm of lidar-proximity-alert-system: a sound per zone, again after each clip; false = silent
+  sounds: ~/.rua/lidar_sounds   # far_kazoo_kid.wav, near_gandalf.wav, critical_andreas.wav (not in git); without them a synthesized horn
+  muted: false
 
 calibration:          # the targets, measured with a ruler (see README "Calibration"). Ids: ArUco 4x4 = id, AprilTag 25h9 = 100 + id
   gripper_marker: {id: 103, size: 0.0191, normal_tcp: [-0.08, -0.31, -0.95]}     # the tag on the back of the wrist camera mount; size = side of its black square.

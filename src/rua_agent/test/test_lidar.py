@@ -90,3 +90,32 @@ def test_build_lidar_monitor():
     assert mon is not None
     assert mon.status()["band"] == "NEAR"
     mon.close()
+
+
+def test_front_only_ignores_the_rear_half():
+    import numpy as np
+    from rua_agent.lidar import detect_intrusion
+    aa = np.deg2rad(np.arange(720) * 0.5)
+    rear, front = np.full(720, np.nan), np.full(720, np.nan)
+    rear[660] = 0.17    # 330 deg: behind the lidar
+    front[360] = 0.25   # 180 deg: the table side
+    f = (0.9996, -0.0273)
+    assert detect_intrusion(rear, aa) == 0.17 and detect_intrusion(rear, aa, front=f) is None
+    assert detect_intrusion(front, aa, front=f) == 0.25
+
+
+def test_alarm_follows_the_zone(tmp_path, monkeypatch):
+    """The repo's alarm: a sound when the zone changes, none while it lasts (until the interval), silence when clear."""
+    import time
+    from rua_agent import lidar as L
+    played = []
+    monkeypatch.setattr(L.shutil, "which", lambda _: "/usr/bin/paplay")
+    monkeypatch.setattr(L.subprocess, "Popen", lambda cmd, **k: played.append(Path(cmd[1]).name) or type("P", (), {"poll": lambda s: 0, "terminate": lambda s: None})())
+    for n in L.SOUND_FILES.values():
+        L.make_alarm("FAR", tmp_path / n)
+    src = L.MockLidarSource(distance_m=None)
+    m = L.LidarMonitor(src, sounds=L.load_alarm_sounds(tmp_path), poll_s=0.01)
+    for d in (0.55, 0.40, 0.20, None, 0.55):
+        src.set_distance(d); time.sleep(0.15)
+    m.close()
+    assert played == ["far_kazoo_kid.wav", "near_gandalf.wav", "critical_andreas.wav", "far_kazoo_kid.wav"], played

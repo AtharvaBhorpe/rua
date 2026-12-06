@@ -507,6 +507,12 @@ refused. It is a demonstration, not a rated safety function: with no scan (unplu
 **Where the code is.** `lidar.py` (`LidarMonitor`, the sources, `detect_intrusion`), `harness.py` (`_speed`, `execute`,
 `lidar()`), `cell.py` (`lidar`, `execute`), `config/elrobot.yaml` (`lidar:`), `config/lidar/`. `cell.lidar()` reads it.
 
+**Front half and the alarm (6 Dec).** Behind the lidar stands the setup, 17 cm away, so only the table side counts:
+the saved two-point calibration gives the rotation from the lidar's frame to the table's, and a return counts when it
+lies in the half plane on the table's side (`detect_intrusion(front=)`). The repo's alarm runs in the same monitor
+thread that stops the arms (`LidarMonitor._alarm`): one sound per zone, again after each clip, silence when clear.
+A window with the scan and zones: `scripts/lidar_view.py`.
+
 ## The web UI (PR 18)
 
 **The problem.** Watching the cell without Rerun or a terminal, from a browser.

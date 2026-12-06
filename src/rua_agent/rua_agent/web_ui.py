@@ -627,6 +627,12 @@ def _make_handler(bridge: _BridgeState):
                 except Exception as e:
                     self._send_json(500, {"ok": False, "error": str(e)})
                 return
+            if path == "/api/lidar":   # {"sound": true | false} sets the alarm sounds; {} only reads
+                try:
+                    self._send_json(200, ep.call("lidar", body.get("sound") if isinstance(body.get("sound"), bool) else None))
+                except Exception as e:
+                    self._send_json(200, {"ok": False, "error": str(e)})
+                return
             if path.startswith("/api/tools/"):
                 tool = urllib.parse.unquote(path[len("/api/tools/"):])
                 try:

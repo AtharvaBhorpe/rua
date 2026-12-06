@@ -63,9 +63,9 @@ class Cell:
         """The scene model, one for all arms."""
         return next(iter(self.arms.values())).objects()
 
-    def lidar(self):
-        """Shared LiDAR proximity reading for the cell."""
-        return next(iter(self.arms.values())).lidar()
+    def lidar(self, sound=None):
+        """Shared LiDAR proximity reading for the cell; `sound` True / False: its alarm sounds on / off."""
+        return next(iter(self.arms.values())).lidar(sound)
 
     def _point(self, ref):
         if isinstance(ref, (list, tuple, np.ndarray)):
