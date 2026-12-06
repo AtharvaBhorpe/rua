@@ -2,6 +2,7 @@
 authenticated with a per-user key). Requests are (name, args, kwargs); replies are
 (True, value) or (False, message). Only names in CALLS are served."""
 
+import contextlib
 import os
 import secrets
 import threading
@@ -36,6 +37,24 @@ CALLS = {
 # What the cell itself answers (cell.py). In a cell an arm's call carries its arm: "orange.plan_pose" is CALLS["plan_pose"] on the orange.
 CELL_CALLS = {"describe": "agent free", "objects": "agent free", "who_reaches": "agent lock", "handover": "agent lock", "reach_map": "agent lock", "stop": "agent free",
               "plan_together": "agent lock", "execute": "agent lock", "view_state": "server idle"}
+
+
+LOCK = threading.RLock()   # serve()'s: one call computes at a time (the scene, the planners and the arms' state are shared)
+
+
+@contextlib.contextmanager
+def unlocked():
+    """While an arm waits on its controller or gripper, the server serves the other calls (the other arms plan and run
+    around the path this one has reserved). Nothing to give back when this thread does not hold the lock (tests, nested)."""
+    try:
+        LOCK.release()
+    except RuntimeError:
+        yield
+        return
+    try:
+        yield
+    finally:
+        LOCK.acquire()
 
 
 class HarnessError(Exception):
@@ -80,9 +99,10 @@ def resolve(target, name):
 
 
 def serve(harness, address=SERVER_ADDR):
-    """Serve the harness methods in CALLS. Motions are serialised by a lock; the "free" calls
-    (`stop`, `observe`, ...) never wait for it, so the agent (or you) can always stop a running motion."""
-    lock = threading.Lock()
+    """Serve the harness methods in CALLS. Calls are serialised by a lock, given back while an arm waits on its motion
+    (unlocked), so the arms of a cell move at once; the "free" calls (`stop`, `observe`, ...) never wait for it, so the
+    agent (or you) can always stop a running motion."""
+    lock = LOCK
     listener = Listener(address, authkey=authkey())
 
     def handle(conn):
@@ -160,22 +180,24 @@ class Remote:
             host, _, port = gate.rpartition(":")
             address = (host, int(port))
         address = address or SERVER_ADDR
+        self._open = lambda: _gate_client(address) if gate else Client(address, authkey=authkey())  # noqa: E731
+        self._local = threading.local()   # a connection per thread: one arm's motion does not hold up another thread's calls
         last = None
         for _ in range(retries):
             try:
-                self._c = _gate_client(address) if gate else Client(address, authkey=authkey())
+                self._local.c = self._open()
                 break
             except ConnectionRefusedError as e:
                 last = e
                 time.sleep(1)
         else:
             raise ConnectionRefusedError(f"no harness server on {address[0]}:{address[1]}. Start it with `rua serve`.") from last
-        self._lock = threading.Lock()
 
     def call(self, name, *args, **kwargs):
-        with self._lock:
-            self._c.send((name, args, kwargs))
-            ok, val = self._c.recv()
+        c = getattr(self._local, "c", None) or self._open()
+        self._local.c = c
+        c.send((name, args, kwargs))
+        ok, val = c.recv()
         if ok:
             if isinstance(val, tuple) and len(val) == 3 and val[0] == "__file__":   # a picture from the gate: kept here, its path returned
                 f = Path(os.environ.get("RUA_WORKDIR", Path.home() / ".rua")) / "images" / Path(val[1]).name

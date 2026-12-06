@@ -216,6 +216,26 @@ The time per trial is the motions and the looks, not the planning. The failures:
 the reach edge at (0.228, -0.127) (both), and the far corner (0.23, 0.117), which MoveIt reaches straight down
 and cuRobo does not. Picture of a plan: `docs/images/curobo_plan_over_box.jpg`.
 
+### FLASK in place of cuRobo, on the CPU (6 Dec, 04:51, branch `zenoh-flask`)
+
+| run | found all | picked | placed | seen err | place err | s/trial |
+|---|---|---|---|---|---|---|
+| cuRobo, IK seeds near the current pose (5 Dec, 21:56) | 9 | 10 | 7 | 5.3 mm | 1.1 mm | 39.0 |
+| FLASK + our DLS IK, the shortest of 8 seeds | 8 | 10 | 7 | 10.2 mm | 1.2 mm | 33.3 |
+
+Same seed, same 10 layouts. The FLASK run had the GPU hidden (`CUDA_VISIBLE_DEVICES=`), so perception fell back
+to colour masks: that is the 10.2 mm "seen" error and the extra missed look, not the planner. The one planner
+failure is the far corner (0.23, 0.117) again, the pose cuRobo also missed ("straight line blocked after 90 %").
+The `commit` field in `results.jsonl` says a48a50f: the run was on the uncommitted `zenoh-flask` tree.
+
+Planner alone, 36 random collision-free poses of the ElRobot (seed 0): IK 36/36, median 2.3 ms, p90 6.9 ms
+(the first, least-squares IK: 8.9 ms); plans 36/36, median 0.1 ms (an empty table: the straight joint line is
+free; the first spike, with boxes in the way: 27/27, median 0.6 ms). Planner start-up: 0.01 s (cuRobo: about 30 s, and 2.4
+GB of GPU memory). With another arm running a path, its reserved spheres make each scene about 85 ms to build
+(1793 spheres for a 1.25 rad turn): IK and plan build it once per call.
+
+![A FLASK plan around a 16 cm wall](images/flask_plan_around_wall.jpg)
+
 ### Real arms in the cell (5 Dec)
 
 | | |

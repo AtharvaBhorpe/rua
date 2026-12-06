@@ -5,7 +5,7 @@ port github.com/elchun/contact_graspnet_pytorch. It is kept outside this repo (R
 It was read before it ran (docs/timeline.md, 6 Dec): nothing on the inference path runs commands, uses the network or
 writes files; its two pickles hold data only, and the weights load with weights_only=True. Trained for a Panda gripper
 (8 cm): its predicted opening is not used (off by 4 to 22 mm in the practice world); grasps() measures the width from
-the object's own points. Loaded per call and freed: the 8 GB GPU is shared with SAM 3 and cuRobo (about 2.4 GB, 3 s).
+the object's own points. Loaded per call and freed: the 8 GB GPU is shared with SAM 3 (planning is on the CPU).
 """
 
 import codecs

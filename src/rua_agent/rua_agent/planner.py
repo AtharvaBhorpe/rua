@@ -1,25 +1,27 @@
-"""cuRobo v2 in place of MoveIt: FK, IK, collision-free joint-space plans, the collision scene, the held object.
+"""FLASK in place of cuRobo: collision-free joint-space plans, the collision scene and the held object, checked by VAMP's
+sphere models (github.com/pairs-lab/flask_re; scripts/build_flask.py compiles our robots into it). FK and IK are here,
+in float64 on the CPU (Chain): FLASK has no IK.
 
 Plain data in and out: joint angles as {name: rad}, poses as 4x4 matrices or (pos, quat xyzw), objects as
-(id, shape, size, 4x4 pose of the centre). The robot model is config/curobo/<robot>.yml (scripts/build_curobo.py).
+(id, shape, size, 4x4 pose of the centre). One planner per arm: config/curobo/<robot>.yml has its spheres (fitted once by
+cuRobo, data only now). The arms of a cell share one `World` (the objects); each sees the others as spheres where they are.
 
-What MoveIt's allowed-collision matrix did, done here without one (cuRobo has no per-link, per-object matrix):
+What MoveIt's allowed-collision matrix did, done here without one (VAMP has no per-link, per-object matrix):
   - the links that stand on the table (`table_links`) may touch it: the table's top is put just under their spheres;
   - the jaws may touch the object being grasped (`allow_touch`): that object is switched off as an obstacle entirely;
-  - a held object may touch the gripper (`touch_links`): those pairs are in the self-collision ignore list.
+  - a held object may touch the gripper: VAMP checks what a tool carries against the scene only, never against its arm.
 """
 
-import threading
+import sys
 from pathlib import Path
 
 import numpy as np
-import torch
 import yaml
 
 from . import geometry as G
 
 ROOT = Path(__file__).resolve().parents[3]   # the repo (src/rua_agent/rua_agent/planner.py)
-HELD = "_held"   # suffix of the link a tool carries its object on: <tcp>_held
+sys.path.insert(0, str(ROOT / "third_party" / "flask_re"))   # ponytail: flask_re is built in place (pixi run flask-build), not installed
 
 
 def _T(el):
@@ -43,7 +45,7 @@ def _set_T(el, T):
 
 
 def principal_axes(xml):
-    """cuRobo takes only joint axes along +-x, y or z; the ElRobot's CAD export tilts them by up to 1 deg. Each tilted joint
+    """Chain takes only joint axes along +-x, y or z (as cuRobo did); the ElRobot's CAD export tilts them by up to 1 deg. Each tilted joint
     is rewritten exactly: its origin turned by R (z onto the axis), the axis z, and everything placed in its child link
     (visuals, collisions, inertia, the joints below) turned back by R^T. Only that link's frame turns, about the joint;
     every other frame, the tool and the cameras included, stays where it was."""
@@ -71,52 +73,16 @@ def principal_axes(xml):
     return E.tostring(r, encoding="unicode")
 
 
-def cell_model(urdf_xml, arms, out):
-    """cuRobo's model of a cell from its URDF (as the cell publishes it, with the bases as calibrated) and each arm's own
-    model: `arms` {prefix: robot}. The spheres, ignore pairs, joint speeds and locked joints of config/curobo/<robot>.yml,
-    renamed with the prefix: nothing is fitted again, so a new base calibration needs no rebuild. Writes the URDF to `out`."""
-    import xml.etree.ElementTree as E
-    r = E.fromstring(principal_axes(urdf_xml))
-    kids = {j.find("child").get("link") for j in r.findall("joint")}
-    k = {"base_link": next(l.get("name") for l in r.findall("link") if l.get("name") not in kids), "collision_link_names": [], "collision_spheres": {}, "self_collision_ignore": {},
-         "self_collision_buffer": {}, "mesh_link_names": [], "lock_joints": {}, "cspace": {}, "load_meshes": False, "tool_frames": []}
-    speed = {}
-    for prefix, robot in arms.items():
-        a = yaml.safe_load((ROOT / "config" / "curobo" / f"{robot}.yml").read_text())["kinematics"]
-        P = lambda l: prefix + l
-        for j in E.parse(ROOT / a["urdf_path"]).getroot().findall("joint"):
-            if j.find("limit") is not None:
-                speed[P(j.get("name"))] = j.find("limit").get("velocity")
-        k["collision_link_names"] += map(P, a["collision_link_names"])
-        k["mesh_link_names"] += map(P, a.get("mesh_link_names") or [])
-        k["collision_spheres"].update({P(l): v for l, v in a["collision_spheres"].items()})
-        k["self_collision_ignore"].update({P(l): list(map(P, v)) for l, v in a["self_collision_ignore"].items()})
-        k["self_collision_buffer"].update({P(l): v for l, v in a["self_collision_buffer"].items()})
-        k["lock_joints"].update({P(j): v for j, v in (a.get("lock_joints") or {}).items()})
-        for key, v in a["cspace"].items():
-            if isinstance(v, list):
-                k["cspace"].setdefault(key, []).extend(map(P, v) if key == "joint_names" else v)
-            else:
-                k["cspace"][key] = v
-        k.setdefault("tool_frames", []).extend(map(P, a["tool_frames"]))
-    for j in r.findall("joint"):
-        if j.get("name") in speed and j.find("limit") is not None:
-            j.find("limit").set("velocity", speed[j.get("name")])
-    Path(out).parent.mkdir(parents=True, exist_ok=True)
-    Path(out).write_text(E.tostring(r, encoding="unicode"))
-    k["urdf_path"], k["asset_root_path"] = str(out), str(ROOT)
-    return {"kinematics": k}
 
 
 class Chain:
-    """Forward kinematics in float64 on the CPU, from the cuRobo URDF (every joint axis along x, y or z: build_curobo.py).
-    cuRobo's own FK is float32 on the GPU: least_squares differentiates the FK by steps of about 1e-8 (calibration solves
-    the joint offsets that way), which float32 cannot resolve; and one pose at a time is faster here than a GPU round trip."""
+    """Forward kinematics in float64 on the CPU, from a URDF whose joint axes all lie along x, y or z (principal_axes):
+    the IK and calibration's least_squares differentiate it by steps of about 1e-8. `urdf`: a path, or the URDF's text."""
 
-    def __init__(self, urdf_path):
+    def __init__(self, urdf):
         import xml.etree.ElementTree as E
         from scipy.spatial.transform import Rotation
-        r = E.parse(urdf_path).getroot()
+        r = E.fromstring(urdf) if isinstance(urdf, str) and urdf.lstrip().startswith("<") else E.parse(urdf).getroot()
         self.joints = []   # in tree order: (name, parent, child, origin 4x4, type, axis index, sign, mimic (joint, mult, off))
         kids = {}
         for j in r.findall("joint"):
@@ -158,7 +124,7 @@ class Chain:
         q = {**(lock or {}), **q}
         F = {self.root: np.eye(4)}
         for name, parent, child, T, kind, i, sgn, mim in self.joints:
-            x = q[mim[0]] * mim[1] + mim[2] if mim else q.get(name, 0.0)
+            x = q.get(mim[0], 0.0) * mim[1] + mim[2] if mim else q.get(name, 0.0)   # a joint not given (another arm's gripper): 0
             M = np.eye(4)
             if kind in ("revolute", "continuous"):
                 c, s_ = np.cos(sgn * x), np.sin(sgn * x)
@@ -170,268 +136,280 @@ class Chain:
         return F
 
 
-def _pose7(T):
-    """4x4 -> cuRobo's [x, y, z, qw, qx, qy, qz]."""
-    x, y, z, w = G.quat_from_matrix(T[:3, :3])
-    return [*map(float, T[:3, 3]), float(w), float(x), float(y), float(z)]
+
+
+def _euler(T):
+    """4x4 -> (centre, euler xyz) as VAMP's factories take them (R = Rz Ry Rx: scipy's extrinsic "xyz")."""
+    from scipy.spatial.transform import Rotation
+    return [float(v) for v in T[:3, 3]], [float(v) for v in Rotation.from_matrix(T[:3, :3]).as_euler("xyz")]
+
+
+def fit_spheres(shape, size, T_rel):
+    """Spheres (n, 4: x, y, z, r) inside a held object, in the tool frame: `shape` box | cylinder | sphere, `size` its
+    full extents (a cylinder: [diameter, diameter, height] along its z), `T_rel` its centre in the tool frame.
+    Each sphere 1 mm smaller than the object allows: an object resting on the table touches it exactly, and an exact
+    touch reads as a collision (every lift after a grasp was refused once for that, with cuRobo)."""
+    s = np.asarray(size, float)
+    if shape == "sphere":
+        c, r = np.zeros((1, 3)), s[0] / 2 - 0.001
+    else:   # spheres as fat as the thinnest side allows, a grid at most one radius apart over the rest
+        # ponytail: inscribed only, so a cube's corners go unchecked (a 3 cm cube: one 14 mm sphere). Upgrade: smaller spheres in the corners.
+        r = s.min() / 2 - 0.001
+        half = s / 2 - 0.001 - r   # how far a centre may go along each axis
+        axes = [np.linspace(-h, h, int(np.ceil(2 * h / r)) + 1) if h > 1e-9 else [0.0] for h in half]
+        c = np.array(np.meshgrid(*axes, indexing="ij")).reshape(3, -1).T
+        if shape == "cylinder":
+            c = c[np.hypot(c[:, 0], c[:, 1]) <= half[0] + 1e-9]
+    return np.c_[(T_rel[:3, :3] @ c.T).T + T_rel[:3, 3], np.full(len(c), max(r, 0.001))]
+
+
+class World:
+    """What every arm of a cell plans against: the objects and what may touch what."""
+
+    def __init__(self):
+        self.objects = {}   # id -> (shape, size, T_centre in the world frame)
+        self.off = set()    # ids switched off (allow_touch)
+        self.pairs = set()  # {a, b} that may touch (allow_contact): only matters while one of them is held
+        self.held = {}      # tcp -> (id, spheres (n, 4) in the tcp frame)
 
 
 class Planner:
-    def __init__(self, robot, tcp, touch_links=(), table_links=(), table_z=0.0, ik_tol=(0.002, 1.15)):
-        """`robot`: a name (config/curobo/<robot>.yml) or a model (cell_model). `tcp`: the tool link, or {tcp: its touch links}
-        for a model with several arms (then `touch_links` is not used; `view(tcp, now)` is one arm). ik_tol: (m, deg) an IK
-        answer may miss by (the harness's ik_tol_*: the 5-joint SO-101 cannot reach every orientation exactly)."""
-        from curobo.inverse_kinematics import InverseKinematics, InverseKinematicsCfg
-        from curobo.kinematics import Kinematics, KinematicsCfg
-        from curobo.motion_planner import MotionPlanner, MotionPlannerCfg
-        d = robot if isinstance(robot, dict) else yaml.safe_load((ROOT / "config" / "curobo" / f"{robot}.yml").read_text())
-        k = d["kinematics"]
-        k["urdf_path"], k["asset_root_path"] = str(ROOT / k["urdf_path"]), str(ROOT / k["asset_root_path"])
-        tools = tcp if isinstance(tcp, dict) else {tcp: touch_links}
-        self.tcps = list(tools)
-        k["tool_frames"] = self.tcps
-        k["extra_links"], k["extra_collision_spheres"] = {}, {}
-        for t, touch in tools.items():   # a link at each tool for what it carries (attach)
-            k["extra_links"][t + HELD] = {"parent_link_name": t, "link_name": t + HELD, "joint_name": t + "_attach_joint", "joint_type": "FIXED",
-                                          "fixed_transform": [0, 0, 0, 1, 0, 0, 0]}
-            k["extra_collision_spheres"][t + HELD] = 16
-            k["self_collision_ignore"][t + HELD] = [l for l in touch if l in k["collision_link_names"]]
-            k["self_collision_buffer"][t + HELD] = 0.0
-        k["collision_link_names"] = list(k["collision_link_names"]) + [t + HELD for t in tools]
-        self.tcp, self.lock = self.tcps[0], dict(k.get("lock_joints") or {})
-        self._lock = threading.Lock()   # one GPU solver: one call at a time
-        # FK of every link (previews, the cell's arm roots): a kinematics model whose tool frames are all the links
-        kfk = dict(k, tool_frames=[l for l in k["collision_link_names"] if not l.endswith(HELD)] + self.tcps)
-        self.kin = Kinematics(KinematicsCfg.from_data_dict(kfk))   # joint names, limits
-        self.chain = Chain(k["urdf_path"])
-        self.joints = [j for j in self.kin.joint_names if j not in self.lock]
-        lim = self.kin.get_joint_limits()
-        lo, hi = lim.position[0].tolist(), lim.position[1].tolist()
-        self.limits = {j: (lo[i], hi[i]) for i, j in enumerate(self.kin.joint_names) if j in self.joints}
-        self.vel_limits = {j: float(lim.velocity[1][i]) for i, j in enumerate(self.kin.joint_names) if j in self.joints}
-        self.links = self.chain.path(self.tcp)   # the arm's links in order (what MoveIt's arm group listed): previews draw them
+    def __init__(self, robot, tcp, touch_links=(), table_links=(), table_z=0.0, ik_tol=(0.002, 1.15), urdf=None, root=None, prefix="", world=None):
+        """One arm. `robot`: config/curobo/<robot>.yml, and flask_repro._core.<robot> (its compiled sphere model). `tcp`:
+        the tool link. ik_tol: (m, deg) an IK answer may miss by (the 5-joint SO-101 cannot reach every orientation).
+        An arm of a cell: `urdf` the cell's (bases as calibrated), `root` its link the arm hangs from (the arm model's own
+        root), `prefix` of its joint and link names there, `world` shared with the other arms (`peers`, set by the cell).
+        `touch_links` is unused: what a tool holds is never checked against its own arm."""
+        import warnings
+        with warnings.catch_warnings():   # "type 'JointLimits' was already registered": expected, see JL below
+            warnings.simplefilter("ignore", RuntimeWarning)
+            from flask_repro import _core
+        import xml.etree.ElementTree as E
+        k = yaml.safe_load((ROOT / "config" / "curobo" / f"{robot}.yml").read_text())["kinematics"]
+        P = lambda l: prefix + l  # noqa: E731
+        self.m, self.core = getattr(_core, robot), _core
+        self.chain = Chain(principal_axes(urdf) if urdf else ROOT / k["urdf_path"])
+        self.T_wb = self.chain.fk({})[root] if root else np.eye(4)
+        self.T_bw = np.linalg.inv(self.T_wb)
+        self.tcp, self.ik_tol = tcp, ik_tol
+        self.lock = {P(j): v for j, v in (k.get("lock_joints") or {}).items()}
+        self.joints = [j for j in self.chain.joints_to(tcp) if j not in self.lock]
+        assert len(self.joints) == self.m.dimension, f"{robot}: {self.joints} vs a compiled model of {self.m.dimension} joints"
+        lim = {P(j.get("name")): j.find("limit") for j in E.parse(ROOT / k["urdf_path"]).getroot().findall("joint") if j.find("limit") is not None}
+        self.limits = {j: (float(lim[j].get("lower")), float(lim[j].get("upper"))) for j in self.joints}
+        self.vel_limits = {j: float(lim[j].get("velocity")) for j in self.joints}
+        self.links = self.chain.path(tcp)   # the arm's links in order (what MoveIt's arm group listed): previews draw them
+        self.spheres = {P(l): np.array([[*s["center"], s["radius"]] for s in ss if s["radius"] > 0]) for l, ss in k["collision_spheres"].items()}
+        self.spheres = {l: S for l, S in self.spheres.items() if len(S)}
+        self.axes = {n: (c, i, sgn) for n, _, c, _, kind, i, sgn, _ in self.chain.joints if n in self.joints}
+        self.world = world or World()
+        self.peers, self.now, self.margin, self.moving = [], dict, 0.0, None   # the other arms of a cell; where every joint is now (the harness's)
         # The table: its top just under the lowest sphere of the links that stand on it (MoveIt let them touch it)
-        F = self.fk({j: 0.0 for j in self.joints}, links=[l for l in table_links if l in self.chain.links])
-        low = [(F[l] @ [*c["center"], 1.0])[2] - c["radius"] for l in F for c in k["collision_spheres"].get(l, [])]
+        F = self.chain.fk({j: 0.0 for j in self.joints}, self.lock)
+        low = [(F[l] @ [*c[:3], 1.0])[2] - c[3] for l in table_links if l in F and l in self.spheres for c in self.spheres[l]]
         self.table_top = min([table_z] + [z - 0.001 for z in low])
-        self.objects = {}   # id -> (shape, size, T)
-        self.off = set()    # ids switched off (allow_touch)
-        self.pairs = set()  # {a, b} that may touch (allow_contact): only matters while one of them is held
-        self.held = {}      # tcp -> id
-        robot_cfg = {"robot_cfg": d}
-        self.mp = MotionPlanner(MotionPlannerCfg.create(robot=robot_cfg, scene_model=self._scene_dict(), collision_cache={"cuboid": 64, "cylinder": 16},
-                                                        position_tolerance=ik_tol[0], orientation_tolerance=np.radians(ik_tol[1])))
-        self.mp.warmup(enable_graph=True, num_warmup_iterations=2)
-        from curobo._src.collision.collision_robot_scene import RobotSceneCollision
-        from curobo._src.collision.collision_robot_scene_cfg import RobotSceneCollisionCfg
-        c = RobotSceneCollisionCfg.load_from_config(robot_cfg, scene_collision_checker=self.mp.scene_collision_checker, collision_activation_distance=0.0)
-        c.kinematics = self.mp.kinematics   # the planner's own: it carries the held object's spheres
-        self.checker = RobotSceneCollision(c)
-        self.free_ik = InverseKinematics(InverseKinematicsCfg.create(robot=robot_cfg, self_collision_check=False, num_seeds=32,
-                                                                     position_tolerance=ik_tol[0], orientation_tolerance=np.radians(ik_tol[1])))
-        # warmup() skips joint-space plans and the second IK solver: their first calls compile for 15 s and 2 s. Pay it here.
-        q0 = {j: 0.0 for j in self.joints}
-        T = self.fk(q0)
-        self.ik(T[:3, 3], G.quat_from_matrix(T[:3, :3]), q0, collisions=False)
-        self.ik(T[:3, 3], G.quat_from_matrix(T[:3, :3]), q0)
-        self.plan(q0, {**q0, self.joints[0]: 0.3}, self.joints)
+        # nanobind registers each JointLimits<n> once: the 7-joint arm's class is the Panda's (same C++ type)
+        JL = next(getattr(_core, s).JointLimits for s in dir(_core) if getattr(getattr(_core, s), "dimension", None) == self.m.dimension and hasattr(getattr(_core, s), "JointLimits"))
+        lo, hi = zip(*(self.limits[j] for j in self.joints))
+        v = [self.vel_limits[j] for j in self.joints]
+        # ponytail: accelerations are not in the URDF; 2 s to full speed. Only FLASK's own timing sees them (_time_path re-times).
+        self.jl = JL(list(lo), list(hi), v, [x / 2 for x in v])
+        self.jl.bound_validation_speed = True   # flask_re's default validation profile ('peak_speed')
+        self.settings = _core.PlannerSettings()
+        for key, val in dict(range=1.0, velocity_sample_scale=0.0, dynamic_domain=True, prefix_steering=False).items():   # flask_re's quick start
+            setattr(self.settings, key, val)
 
     # ------------------------------------------------------------------ kinematics
-    def _js(self, q: dict, names=None):
-        from curobo.types import JointState
-        names = names or self.mp.joint_names
-        x = [float(q.get(j, self.lock.get(j, 0.0))) for j in names]
-        return JointState.from_position(torch.tensor([x], device="cuda", dtype=torch.float32), joint_names=list(names))
-
-    def fk(self, q: dict, links=None, tcp=None):
-        """The tool's 4x4 pose (links None), or {link: 4x4}. Float64 (Chain)."""
+    def fk(self, q: dict, links=None):
+        """The tool's 4x4 pose (links None), or {link: 4x4}, in the frame of the chain's root. Float64."""
         F = self.chain.fk({j: float(v) for j, v in q.items()}, self.lock)
-        return F[tcp or self.tcp] if links is None else {l: F[l] for l in links}
+        return F[self.tcp] if links is None else {l: F[l] for l in links}
 
-    def ik(self, pos, quat, seed: dict, collisions=True, tcp=None, margin=0.0):
-        """Joint angles (that tool's arm joints) putting tool `tcp` at pos/quat (xyzw), or None. Many seeds in parallel, all
-        near `seed` (every joint of the model). The other tools are asked to stay where `seed` has them: their arms stay.
-        `margin` (rad): of the answers that reach, the best one this far inside every joint's limits, if there is one (the
-        harness refuses poses nearer the ends; cuRobo's best answer may sit 0.5 deg from a limit)."""
-        from curobo.types import GoalToolPose, Pose
-        tcp = tcp or self.tcp
-        F = self.fk(seed, links=self.tcps)
-        def pose(p, q_xyzw):
-            x, y, z, w = q_xyzw
-            return Pose(position=torch.tensor([list(map(float, p))], device="cuda"), quaternion=torch.tensor([[w, x, y, z]], device="cuda", dtype=torch.float32))
-        goal = GoalToolPose.from_poses({t: pose(pos, quat) if t == tcp else pose(F[t][:3, 3], G.quat_from_matrix(F[t][:3, :3])) for t in self.tcps},
-                                       ordered_tool_frames=self.tcps, num_goalset=1)
-        mine = set(self.chain.joints_to(tcp))
-        solver = self.mp.ik_solver if collisions else self.free_ik
-        with self._lock:
-            names = solver.joint_names
-            # every seed near the given one (the first exact): a local search, as pick_ik's was. Seeds left out would be random,
-            # and a 7-joint arm then answers far from where it is (straight lines need the nearby answer), and differently
-            # each call (a grasp check passed or failed by chance). reach() starts again from the named poses on a miss.
-            s0 = self._js(seed, names).position.view(1, 1, -1)
-            n = solver.config.num_seeds
-            free = torch.tensor([j in mine for j in names], device="cuda").view(1, 1, -1)   # the other arms' seeds exact
-            near = s0 + torch.randn(1, n, s0.shape[-1], device="cuda") * 0.1 * (torch.arange(n, device="cuda") > 0).view(1, n, 1) * free
-            for seed_t in (near, s0):   # s0 alone: the rest random, when no nearby answer keeps the margin (all of them can
-                r = solver.solve_pose(goal, current_state=self._js(seed, names), seed_config=seed_t, return_seeds=n)   # end up at one joint's end)
-                ok = r.success.view(-1).tolist()
-                sols = r.solution.view(-1, len(names)).tolist()
-                inside = [k for k, x in enumerate(sols) if ok[k] and all(self.limits[j][0] + margin <= v <= self.limits[j][1] - margin
-                                                                         for j, v in zip(names, x) if j in mine and j in self.limits)]
-                if inside or not margin:
-                    break
-        best = inside[:1] or [k for k in range(len(ok)) if ok[k]][:1]
-        if not best:
+    def ik(self, pos, quat, seed: dict, collisions=True):
+        """Joint angles (this arm's) putting the tool at pos/quat (xyzw), or None. Damped least squares from `seed`, then
+        from seeds near it, then from anywhere in the limits (up to 32): the first answer within ik_tol, `margin` (rad)
+        inside every joint's limits, and (`collisions`) clear of the scene. Each stops once inside half of ik_tol, as
+        pick_ik does: near a singularity an exact answer is far away (a 5 mm step of a side grasp needed 0.36 rad on one
+        joint; inside the tolerance, 0.055), and straight lines need the nearby one."""
+        from scipy.spatial.transform import Rotation
+        R_goal, p_goal = G.matrix_from_quat(quat), np.asarray(pos, float)
+        w = self.ik_tol[0] / np.radians(self.ik_tol[1])   # metres per radian: both tolerances weigh the same
+        lo, hi = (np.array(x) for x in zip(*(self.limits[j] for j in self.joints)))
+        lo, hi = lo + self.margin, hi - self.margin   # kept inside the margin while solving: answers clipped at a limit
+        base = {**self.now(), **seed}                  # and refused after were all it found (a top-down grasp, 6 Dec)
+
+        def solve(x):
+            for _ in range(200):
+                F = self.chain.fk({**base, **dict(zip(self.joints, x))}, self.lock)
+                T = F[self.tcp]
+                r = np.concatenate([T[:3, 3] - p_goal, w * Rotation.from_matrix(T[:3, :3] @ R_goal.T).as_rotvec()])
+                if np.linalg.norm(r[:3]) < self.ik_tol[0] / 2 and np.linalg.norm(r[3:]) < self.ik_tol[0] / 2:
+                    return x
+                J = []   # geometric Jacobian: a revolute joint turns the tool about its axis a, through its origin o
+                for j in self.joints:
+                    c, i, sgn = self.axes[j]
+                    a = F[c][:3, i] * sgn
+                    J.append(np.concatenate([np.cross(a, T[:3, 3] - F[c][:3, 3]), w * a]))
+                J = np.array(J).T
+                dx = -J.T @ np.linalg.solve(J @ J.T + 1e-4 * np.eye(6), r)
+                x = np.clip(x + dx * min(1.0, 0.2 / max(np.abs(dx).max(), 1e-12)), lo, hi)   # steps capped at 0.2 rad
             return None
-        sol = sols[best[0]]
-        return {j: v for j, v in zip(names, sol) if j in mine and j in self.joints}
+
+        rng = np.random.default_rng()
+        envs = self._envs({}) if collisions else []   # once: the same scene for every seed (85 ms with another arm running)
+        x0 = np.clip([base.get(j, 0.0) for j in self.joints], lo, hi)
+        for s in [x0] + [np.clip(x0 + rng.normal(0, 0.1, len(x0)), lo, hi) for _ in range(15)] + [rng.uniform(lo, hi) for _ in range(16)]:
+            x = solve(s)
+            if x is None:
+                continue
+            if all(self.m.validate(e, x.tolist()) for e in envs):   # inside the limits already (solve clips to them)
+                return dict(zip(self.joints, map(float, x)))
+        return None
+
+    # ------------------------------------------------------------------ the scene, as VAMP sees it
+    def spheres_world(self, q: dict, held=True):
+        """This arm's spheres, and those of what its tool holds, (n, 4) in the world frame, for joints q (the rest: now)."""
+        F = self.chain.fk({**self.now(), **q}, self.lock)
+        out = [np.c_[(F[l][:3, :3] @ S[:, :3].T).T + F[l][:3, 3], S[:, 3]] for l, S in self.spheres.items() if l in F]
+        if held and self.tcp in self.world.held:
+            S = self.world.held[self.tcp][1]
+            out.append(np.c_[(F[self.tcp][:3, :3] @ S[:, :3].T).T + F[self.tcp][:3, 3], S[:, 3]])
+        return np.concatenate(out)
+
+    def _envs(self, q: dict):
+        """The scenes a state of this arm must clear. While its tool holds something that may touch some things
+        (allow_contact: the table, or objects), two: the arm against everything, without what it holds; and what it
+        holds against everything but those (VAMP checks a held object along with its arm, in one scene)."""
+        mine = self.world.held.get(self.tcp, (None,))[0]
+        may = {x for pair in self.world.pairs if mine in pair for x in pair if x != mine}
+        return [self._env(q, skip=may), self._env(q, held=False)] if may else [self._env(q)]
+
+    def _env(self, q: dict, skip=(), held=True):
+        """VAMP's scene for this arm, in its base frame: the table, the objects, the other arms (at their joints in q,
+        else where they are now) and what this tool holds; less `skip` (ids, "table"). Built afresh: the other arms move.
+        # ponytail: rebuilt per call (cuboids + ~130 spheres); cache on (world, peers' joints) if profiling shows it."""
+        e, w = self.core.Environment(), self.world
+        carried = {i for i, _ in w.held.values()}   # their spheres are their arms' (spheres_world)
+        T = lambda X: self.T_bw @ X  # noqa: E731
+        if "table" not in skip:
+            e.add_cuboid(*_euler(T(_at([0.0, 0.0, self.table_top - 0.025]))), [1.5, 1.5, 0.025])
+        for i, (shape, size, X) in w.objects.items():
+            if i in w.off or i in carried or i in skip:
+                continue
+            c, eul = _euler(T(X))
+            if shape == "cylinder":   # ponytail: a capsule, its rounded ends size[0]/2 past the cylinder's (VAMP's world has no flat-ended cylinder)
+                e.add_capsule(c, eul, float(size[0]) / 2, float(size[2]))
+            elif shape == "sphere":
+                e.add_sphere(c, float(size[0]) / 2)
+            else:
+                e.add_cuboid(c, eul, [float(v) / 2 for v in size])
+        for p in self.peers:   # where it stands, or all of the path it runs now; what it holds unless mine may touch that (assembly)
+            S = p.moving if p.moving is not None else p.spheres_world(q, held=p.world.held.get(p.tcp, (None,))[0] not in skip)
+            for x, y, z, r in np.c_[(self.T_bw[:3, :3] @ S[:, :3].T).T + self.T_bw[:3, 3], S[:, 3]]:
+                e.add_sphere([float(x), float(y), float(z)], float(r))
+        if held and self.tcp in w.held:   # in the tool frame: VAMP's end effector is the tool (build_flask.py)
+            e.attach([list(map(float, s)) for s in w.held[self.tcp][1]])
+        return e
 
     # ------------------------------------------------------------------ plans and checks
-    def plan(self, q_start: dict, q_goal: dict, joints):
-        """A collision-free path of `joints` [(n, len(joints))] from q_start to q_goal (every joint of the model), the other
-        joints held at q_start; or (None, reason). Timing is the caller's."""
-        with self._lock:
-            r = self.mp.plan_cspace(self._js(q_goal), self._js(q_start), max_attempts=8)
-        if r is None or not bool(r.success.view(-1)[0]):
-            return None, "no collision-free path found"
-        traj = r.get_interpolated_plan()
-        names = list(traj.joint_names)
-        P = traj.position.reshape(-1, traj.position.shape[-1]).cpu().numpy()
-        held = [names.index(j) for j in self.joints if j not in joints]
-        if held:   # ponytail: the optimiser may move an arm that should stay (it only starts and ends where it is): hold it
-            # there and check every point again. Ceiling: a refusal where such a sidestep was needed; upgrade: one planner per arm set.
-            P[:, held] = [q_start[names[i]] for i in held]
-            with self._lock:
-                cols = [names.index(j) for j in self.checker.kinematics.joint_names]
-                ok = self.checker.validate(torch.tensor(np.ascontiguousarray(P[:, cols]), device="cuda", dtype=torch.float32).view(-1, 1, len(cols)))
-            if not bool(ok.all()):
-                return None, "no path that leaves the other arms where they are"
-        return P[:, [names.index(j) for j in joints]], ""
+    def plan(self, q_start: dict, q_goal: dict):
+        """A collision-free path of this arm's joints [(n, joints)] from q_start to q_goal, in steps of at most about
+        0.01 rad (harness._time_path times it); or (None, reason). Other arms stand where q_start (or now) has them.
+        The straight joint line if it is free, else FLASK's path around what is in the way."""
+        envs = self._envs(q_start)
+        e = envs[0]   # FLASK plans in the first; every point handed out clears them all
+        free = lambda Q: all(self.m.count_collisions(x, Q.tolist())[0] == 0 for x in envs)  # noqa: E731
+        a, b = ([float(q[j]) for j in self.joints] for q in (q_start, q_goal))
+        if not free(np.array([a])):
+            return None, "the start is in collision (with the scene, itself, or another arm)"
+        if not free(np.array([b])):
+            return None, "the goal is in collision (with the scene, itself, or another arm)"
+        Q = np.linspace(a, b, max(2, int(np.ceil(np.abs(np.subtract(b, a)).max() / 0.01)) + 1))
+        if free(Q):   # the straight joint line when it is free: FLASK's sampled paths wander (a free 25 deg pan swung
+            return Q, ""   # the other joints by 39 deg)
+        from flask_repro.reference import Trajectory
+        best = None
+        for seed in range(1, 9):   # all 8 (~1 ms each), the shortest kept: a wandering path is a big reservation (reserve)
+            d = self.m.plan(e, a, [b], self.jl, self.settings, seed, True, None)
+            if not d["solved"]:
+                continue
+            Q = Trajectory(np.asarray(d["Q"]), np.asarray(d["V"]), np.asarray(d["T"]))
+            Q = Q.evaluate(np.linspace(0.0, Q.duration(), 2000))[0]
+            arc = np.concatenate([[0.0], np.cumsum(np.abs(np.diff(Q, axis=0)).max(axis=1))])
+            Q = Q[np.unique(np.searchsorted(arc, np.linspace(0.0, arc[-1], max(2, int(np.ceil(arc[-1] / 0.01)) + 1))).clip(0, len(Q) - 1))]
+            Q[0], Q[-1] = a, b
+            if (best is None or arc[-1] < best[0]) and free(Q):   # every point we hand out, checked (FLASK's own check is per edge)
+                best = arc[-1], Q
+        return (best[1], "") if best else (None, "no collision-free path found")
+
+    def valid_path(self, path):
+        """valid() for every point of a path [{joint: rad}] of this arm, the other arms where they stand or run now."""
+        Q = np.array([[float({**self.now(), **q}[j]) for j in self.joints] for q in path])
+        lo, hi = (np.array(x) for x in zip(*(self.limits[j] for j in self.joints)))
+        return bool(np.all((Q >= lo - 1e-6) & (Q <= hi + 1e-6))) and all(self.m.count_collisions(e, Q.tolist())[0] == 0 for e in self._envs({}))
+
+    def reserve(self, path=None):
+        """While this arm runs a path [{joint: rad}], the other arms see all of it as taken: its spheres (and what it holds)
+        at points at most 0.03 rad apart. None: it stands again.
+        # ponytail: the whole path until it ends; upgrade: free what is behind the arm as it goes."""
+        if path is None:
+            self.moving = None
+            return
+        Q = np.array([[float({**self.now(), **q}[j]) for j in self.joints] for q in path])
+        arc = np.concatenate([[0.0], np.cumsum(np.abs(np.diff(Q, axis=0)).max(axis=1))])
+        idx = np.unique(np.r_[np.searchsorted(arc, np.arange(0.0, arc[-1], 0.03)), len(Q) - 1])
+        S = np.concatenate([self.spheres_world(dict(zip(self.joints, Q[i]))) for i in idx])
+        # neighbouring samples' spheres all but coincide, and VAMP's add_sphere re-sorts (n spheres cost n^2): one per 5 mm
+        # cell, the largest, grown by the cell's diagonal so it still covers the others there (8.7 mm spare round a moving arm)
+        S = S[np.argsort(-S[:, 3])]
+        _, keep = np.unique(np.floor(S[:, :3] / 0.005), axis=0, return_index=True)
+        self.moving = S[keep] + [0, 0, 0, 0.005 * 3 ** 0.5]
 
     def valid(self, q: dict):
-        """(ok, why): q clear of the scene and of itself, and inside the joint limits."""
-        with self._lock:
-            ok = bool(self.checker.validate(self._js(q, self.checker.kinematics.joint_names).position.view(1, 1, -1)).view(-1)[0])
-        return ok, [] if ok else [("robot", "the scene, itself or a joint limit")]
+        """(ok, why): this arm at q (its joints; other arms' joints in q too, else where they are now) clear of the
+        scene, of itself and of the other arms, and inside its joint limits."""
+        x = [float({**self.now(), **q}[j]) for j in self.joints]
+        inside = all(self.limits[j][0] - 1e-6 <= v <= self.limits[j][1] + 1e-6 for j, v in zip(self.joints, x))
+        ok = inside and all(self.m.validate(e, x) for e in self._envs(q))
+        return ok, [] if ok else [("robot", "the scene, itself, another arm or a joint limit")]
 
-    # ------------------------------------------------------------------ the scene
-    def _scene_dict(self):
-        d = {"cuboid": {"table": {"dims": [3.0, 3.0, 0.05], "pose": [0.0, 0.0, self.table_top - 0.025, 1, 0, 0, 0]}}, "cylinder": {}}
-        held = set(self.held.values())
-        if any(frozenset((h, "table")) in self.pairs for h in held):   # ponytail: no table for any arm while one rests what it holds on it
-            del d["cuboid"]["table"]
-        for i, (shape, size, T) in self.objects.items():
-            if i in self.off or i in held or any(frozenset((h, i)) in self.pairs for h in held):
-                continue
-            if shape == "cylinder":
-                d["cylinder"][i] = {"radius": float(size[0]) / 2, "height": float(size[2]), "pose": _pose7(T)}
-            elif shape == "sphere":   # ponytail: a sphere as its bounding box (cuRobo's world takes cuboids, cylinders, meshes)
-                d["cuboid"][i] = {"dims": [float(size[0])] * 3, "pose": _pose7(T)}
-            else:
-                d["cuboid"][i] = {"dims": [float(v) for v in size], "pose": _pose7(T)}
-        return d
-
-    def _push(self):
-        from curobo.scene import Scene
-        if hasattr(self, "mp"):
-            with self._lock:
-                self.mp.update_world(Scene.create(self._scene_dict()))
-
+    # ------------------------------------------------------------------ the scene's changes (a cell: every arm's)
     def set_objects(self, changed=(), gone=()):
         """`changed`: [(id, shape, size, T_centre)] added or moved; `gone`: ids taken out."""
         for i in gone:
-            self.objects.pop(i, None)
-            self.off.discard(i)
+            self.world.objects.pop(i, None)
+            self.world.off.discard(i)
+            self.world.pairs = {p for p in self.world.pairs if i not in p}   # a new object of that id starts with no permissions
         for i, shape, size, T in changed:
-            self.objects[i] = (shape, np.asarray(size, float), np.asarray(T, float))
-        self._push()
+            self.world.objects[i] = (shape, np.asarray(size, float), np.asarray(T, float))
 
     def clear(self):
-        self.objects.clear()
-        self.off.clear()
-        self.pairs.clear()
-        for t in list(self.held):
-            self.detach(t)
-        self._push()
+        w = self.world
+        w.objects.clear()
+        w.off.clear()
+        w.pairs.clear()
+        w.held.clear()
 
     def enable(self, i, on=True):
-        """# ponytail: allow_touch switches the object off as an obstacle for every link, not just the jaws (cuRobo has no
+        """# ponytail: allow_touch switches the object off as an obstacle for every link, not just the jaws (VAMP has no
         per-link ACM). Ceiling: while allowed, the arm may pass through it anywhere; upgrade: per-link sphere masks."""
-        (self.off.discard if on else self.off.add)(i)
-        self._push()
+        (self.world.off.discard if on else self.world.off.add)(i)
 
-    def attach(self, i, T_rel, q: dict, tcp=None):
-        """Carry object `i` with tool `tcp`: T_rel its centre in the tcp frame; q where the robot is now."""
-        tcp = tcp or self.tcp
-        from curobo._src.geom.sphere_fit.types import SphereFitType
-        from curobo.scene import Cuboid, Cylinder
-        shape, size, _ = self.objects[i]
-        pose = _pose7(np.asarray(T_rel, float))   # in the tcp frame: the held link is the tcp, and with no world offset the
-                                                  # attachment manager takes the fitted spheres as that link's own coordinates
-        ob = (Cylinder(name=i, radius=float(size[0]) / 2, height=float(size[2]), pose=pose) if shape == "cylinder"
-              else Cuboid(name=i, dims=[float(v) for v in (size if shape != "sphere" else [size[0]] * 3)], pose=pose))
-        self.held[tcp] = i
-        self._push()   # the world copy goes (it would collide with its own attached spheres)
-        with self._lock:
-            # inscribed spheres (VOXEL), as many as the link holds: the default fit gave a 3 cm cube one 24 mm sphere, 21 mm
-            # into the table the cube stands on, and every lift after a grasp was refused. 1 mm smaller still: an object resting
-            # on the table touches it exactly, and an exact touch reads as a collision.
-            am = self.mp.attachment_manager
-            sph = am.fit_spheres([ob], num_spheres=16, sphere_fit_type=SphereFitType.VOXEL)
-            sph[:, 3] = (sph[:, 3] - 0.001).clamp(min=0.001)
-            am.update(sph, self._js(q), link_name=tcp + HELD)
+    def attach(self, i, T_rel, q=None):
+        """Carry object `i` with this tool: T_rel its centre in the tcp frame. (q: unused, the callers' old signature.)"""
+        shape, size, _ = self.world.objects[i]
+        self.world.held[self.tcp] = (i, np.asarray(fit_spheres(shape, size, np.asarray(T_rel, float)), float))
 
-    def detach(self, tcp=None):
-        tcp = tcp or self.tcp
-        if tcp not in self.held:
-            return
-        with self._lock:
-            self.mp.attachment_manager.detach(link_name=tcp + HELD)
-        del self.held[tcp]
-        self._push()
+    def detach(self):
+        self.world.held.pop(self.tcp, None)
 
     def allow_pair(self, a, b, allowed=True):
         """Two things that may touch ("table" or object ids). Objects do not collide with each other here, only with the
-        robot: this matters while one of them is held (its spheres are the robot's then), and the other is skipped for it."""
-        (self.pairs.add if allowed else self.pairs.discard)(frozenset((a, b)))
-        self._push()
-
-    def view(self, tcp, now):
-        return ArmView(self, tcp, now)
+        arms: this matters while one of them is held (its spheres are its arm's then), and the other is skipped for it."""
+        (self.world.pairs.add if allowed else self.world.pairs.discard)(frozenset((a, b)))
 
 
-class ArmView:
-    """One arm of a planner (a cell's model has several): its joints, links and tool. `now()` gives every joint of the model
-    where it is now: the joints a call leaves out (the other arms') are taken from it. The rest is the planner's."""
-
-    def __init__(self, P, tcp, now):
-        self.P, self.tcp, self.now, self.margin = P, tcp, now, 0.0   # margin: the harness's joint margin (rad), for ik
-        self.joints = [j for j in P.chain.joints_to(tcp) if j in P.joints]
-        self.links = P.chain.path(tcp)
-        self.limits = {j: P.limits[j] for j in self.joints}
-        self.vel_limits = {j: P.vel_limits[j] for j in self.joints}
-
-    def __getattr__(self, k):
-        return getattr(self.P, k)
-
-    def _all(self, q):
-        return {**self.now(), **q}
-
-    def fk(self, q, links=None):
-        return self.P.fk(q, links, self.tcp)
-
-    def ik(self, pos, quat, seed, collisions=True):
-        return self.P.ik(pos, quat, self._all(seed), collisions, self.tcp, self.margin)
-
-    def plan(self, q_start, q_goal):
-        q0 = self._all(q_start)
-        return self.P.plan(q0, {**q0, **q_goal}, self.joints)
-
-    def valid(self, q):
-        return self.P.valid(self._all(q))
-
-    def attach(self, i, T_rel, q):
-        self.P.attach(i, T_rel, self._all(q), self.tcp)
-
-    def detach(self):
-        self.P.detach(self.tcp)
+def _at(p):
+    T = np.eye(4)
+    T[:3, 3] = p
+    return T

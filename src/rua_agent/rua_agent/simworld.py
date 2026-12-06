@@ -1,6 +1,6 @@
 """The practice world: boxes on a table, a tripod camera that sees them in colour and depth, and
 jaws that can hold a box. It gives the harness something true to perceive, pick and place when no
-robot is plugged in: the arm itself still moves through ros2_control (mock hardware); cuRobo plans.
+robot is plugged in: the arm itself still moves through ros2_control (mock hardware); FLASK plans.
 
 Adapted from so101-amp's simulator (amp101/robot/sim.py, Apache-2.0, Copyright 2026 Atharva
 Bhorpe), with a depth image added. Imperfect on purpose, in the ways the real setup is:

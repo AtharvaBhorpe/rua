@@ -1,4 +1,5 @@
-"""The cell's three-arm model, planned by cuRobo (planner.py), on mock hardware. Needs the mock stack on its own ROS domain:
+"""The cell's three arms, each planned by FLASK (planner.py) with the others as obstacles, on mock hardware. Needs the mock
+stack on its own ROS domain:
 
   ROS_DOMAIN_ID=31 pixi run cell-mock
   ROS_DOMAIN_ID=31 RUA_CELL_MOCK=1 python -m pytest src/rua_agent/test/test_cell_mock.py
@@ -28,36 +29,47 @@ def ros():
 
 @pytest.fixture(scope="module")
 def P(ros):
-    from rua_agent.cell import cell_planner
+    """{arm: Planner}, made as the harness makes them in a cell (harness.py), sharing one World."""
+    from rua_agent.harness import Harness
+    from rua_agent.planner import Planner, World
     cfg = yaml.safe_load((Path(__file__).resolve().parents[3] / "config" / "cell" / "cell.yaml").read_text())
-    return cell_planner(cfg, ros.urdf)
+    w, out = World(), {}
+    for name, a in cfg["arms"].items():
+        f, pre = Path(Harness._resolve_cfg(a["config"])), a["prefix"]
+        c = yaml.safe_load(f.read_text())
+        out[name] = Planner(c.get("curobo", f.stem), pre + c["tcp_link"], (), [pre + l for l in c.get("table_links") or [c.get("base_link", "base_link")]],
+                            c["table_z"], urdf=ros.urdf, root=f"{name}_root", prefix=pre, world=w)
+        out[name].now = lambda: ros.joint_positions()[0]
+    for n, p in out.items():
+        p.peers = [o for m, o in out.items() if m != n]
+    return out
 
 
 def first_joint(arm):
     return f"{arm}_shoulder_pan" if arm == "so101" else f"{arm}_joint_1"
 
 
-def tcp(arm):
-    return f"{arm}_gripper_frame_link"
+@pytest.mark.parametrize("arm", ARM_JOINTS)
+def test_the_cell_model_is_the_arm_model_on_its_base(ros, P, arm):
+    """The arm's compiled model (its own URDF) stands under `<arm>_root` of the cell's: FK through both agrees."""
+    from rua_agent.planner import Chain
+    p, rng = P[arm], np.random.default_rng(0)
+    own = Chain(Path(__file__).resolve().parents[3] / "config" / "curobo" / f"{'so101_pgripper' if arm == 'so101' else 'elrobot'}.urdf")
+    for _ in range(5):
+        q = {j: rng.uniform(*p.limits[j]) for j in p.joints}
+        T = p.T_wb @ own.fk({j[len(arm) + 1:]: v for j, v in q.items()})["gripper_frame_link"]
+        assert np.allclose(p.fk(q), T, atol=1e-6)
 
 
 @pytest.mark.parametrize("arm", ARM_JOINTS)
 def test_each_arm_plans_and_the_others_stay(ros, P, arm):
-    v = P.view(tcp(arm), lambda: ros.joint_positions()[0])
-    assert len(v.joints) == ARM_JOINTS[arm] and all(n.startswith(arm + "_") for n in v.joints)
+    p = P[arm]
+    assert len(p.joints) == ARM_JOINTS[arm] and all(n.startswith(arm + "_") for n in p.joints)
     now = ros.joint_positions()[0]
-    path, why = v.plan({j: now[j] for j in v.joints}, {first_joint(arm): 0.4})
+    start = {j: now[j] for j in p.joints}
+    path, why = p.plan(start, {**start, first_joint(arm): 0.4})
     assert path is not None, why
     assert path.shape[1] == ARM_JOINTS[arm] and path[-1][0] == pytest.approx(0.4, abs=2e-3)
-
-
-def test_two_arms_plan_together(ros, P):
-    now = ros.joint_positions()[0]
-    joints = [j for j in P.joints if j.startswith(("orange_", "so101_"))]
-    path, why = P.plan(now, {**now, "orange_joint_1": 0.4, "so101_shoulder_pan": -0.4}, joints)
-    assert path is not None, why
-    last = dict(zip(joints, path[-1]))
-    assert len(joints) == 12 and last["orange_joint_1"] == pytest.approx(0.4, abs=2e-3) and last["so101_shoulder_pan"] == pytest.approx(-0.4, abs=2e-3)
 
 
 # With the orange at its mock rest pose, this puts the black's wrist camera into the orange's forearm (found by search, 5 Dec 2026).
@@ -66,18 +78,57 @@ BLACK_INTO_ORANGE = {"black_joint_1": 1.37, "black_joint_2": 1.39, "black_joint_
 
 
 def test_mock_arm_is_an_obstacle(ros, P):
-    """An arm on mock hardware is not driven, but it is in the model: a state inside it is a collision between the two arms."""
+    """An arm on mock hardware is not driven, but it is in the model: a state inside it is a collision between the two arms,
+    seen from either."""
     q = {**ros.joint_positions()[0], **BLACK_INTO_ORANGE}
-    assert not P.valid(q)[0]
+    assert not P["black"].valid(q)[0] and not P["orange"].valid(q)[0]
 
 
 def test_goal_inside_another_arm_is_refused(ros, P):
-    v = P.view(tcp("black"), lambda: ros.joint_positions()[0])
+    p = P["black"]
     now = ros.joint_positions()[0]
-    start = {j: now[j] for j in v.joints}
-    assert v.plan(start, BLACK_INTO_ORANGE)[0] is None
-    path, why = v.plan(start, {**BLACK_INTO_ORANGE, "black_joint_1": -1.37})   # the same pose turned away from the orange
+    start = {j: now[j] for j in p.joints}
+    assert p.plan(start, BLACK_INTO_ORANGE)[0] is None
+    path, why = p.plan(start, {**BLACK_INTO_ORANGE, "black_joint_1": -1.37})   # the same pose turned away from the orange
     assert path is not None, why
+
+
+def test_a_running_arm_reserves_its_path(ros, P):
+    """While the orange runs a path, all of it is taken: the black may not plan into it, though the orange still stands
+    clear at its start (found by search, 6 Dec 2026)."""
+    o, b, now = P["orange"], P["black"], ros.joint_positions()[0]
+    start, goal = {j: now[j] for j in b.joints}, {**BLACK_INTO_ORANGE, "black_joint_1": 1.12}
+    end = {**{j: now[j] for j in o.joints}, "orange_joint_1": -1.25, "orange_joint_2": 0.4}
+    assert b.valid(goal)[0] and not b.valid({**goal, **end})[0]   # free of the orange now, not of the orange at the end
+    o.reserve([dict(zip(o.joints, x)) for x in np.linspace([now[j] for j in o.joints], [end[j] for j in o.joints], 50)])
+    try:
+        assert b.plan(start, goal)[0] is None and not b.valid(goal)[0]
+    finally:
+        o.reserve(None)
+    assert b.plan(start, goal)[0] is not None                         # it stands again: the black may go
+
+
+def test_held_parts_may_meet_when_allowed(ros, P):
+    """Assembly: the black brings a peg it holds to a base the orange holds. They may touch once allowed; the black's
+    own jaws still may not touch the base."""
+    from rua_agent.perception import geom
+    o, b, now = P["orange"], P["black"], ros.joint_positions()[0]
+    q = {**BLACK_INTO_ORANGE, "black_joint_1": -1.37}                   # the black turned away from the orange: clear
+    T = b.fk(q)
+    peg, base = T @ geom.make_T(np.eye(3), [0, 0, 0.04]), T @ geom.make_T(np.eye(3), [0, 0, 0.075])
+    o.set_objects(changed=[("peg", "box", [0.01, 0.01, 0.06], peg), ("base", "sphere", [0.02] * 3, base)])
+    b.attach("peg", np.linalg.inv(T) @ peg, q)                         # 1..7 cm along the black's tool
+    o.attach("base", np.linalg.inv(o.fk(now)) @ base, now)             # at the peg's end (held by the orange, at a reach)
+    try:
+        assert not b.valid(q)[0]                                       # peg into base: refused
+        o.allow_pair("peg", "base")
+        assert b.valid(q)[0]                                           # allowed: the parts meet
+        o.detach()
+        b.set_objects(changed=[("base", "sphere", [0.02] * 3, T @ geom.make_T(np.eye(3), [0, 0, -0.03]))])
+        assert not b.valid(q)[0]                                       # the base in the black's gripper: still refused
+    finally:
+        b.detach()
+        o.clear()
 
 
 # ---------------------------------------------------------------- the harness as a cell: also `rua serve --cell --world none` on RUA_SERVER_PORT
@@ -110,13 +161,36 @@ def test_one_cell_object_drives_each_arm(cell):
     turn(cell.orange, 0)
 
 
-def test_a_plan_is_refused_once_another_arm_has_moved(cell):
+def test_a_plan_still_runs_after_another_arm_moved_clear_of_it(cell):
     plan = cell.orange.plan_joints({"orange_joint_1": 15}, 0.3)
     turn(cell.so101, 10)      # (not the black: its mock rest pose is outside its own narrowed box, so it cannot move in the mock cell)
-    with pytest.raises(Exception, match="so101.*moved"):
-        cell.orange.execute(plan["id"])
+    cell.orange.execute(plan["id"])                                    # checked again at every point against the so101 now: clear
+    assert cell.orange.observe()["q"]["orange_joint_1"] == pytest.approx(15, abs=0.5)
     turn(cell.so101, 0)
-    assert cell.orange.observe()["q"]["orange_joint_1"] == pytest.approx(0, abs=0.5)
+    turn(cell.orange, 0)
+
+
+def test_arms_work_at_once_on_their_own_plans(cell):
+    """Each arm on its own thread, with its own plans: the SO-101 plans and runs while the orange is still moving."""
+    import threading
+    import time
+    slow = cell.orange.plan_joints({"orange_joint_1": -40}, 0.1)     # a few seconds
+    t0, done = time.time(), {}
+
+    def run():
+        done["orange"] = (cell.orange.execute(slow["id"]), time.time() - t0)
+    t = threading.Thread(target=run)
+    t.start()
+    time.sleep(0.5)
+    turn(cell.so101, 25)                                               # planned and run while the orange moves
+    done["so101"] = time.time() - t0
+    moving = abs(cell.orange.observe()["q"]["orange_joint_1"] + 40) > 2
+    t.join(30)
+    assert done["orange"][0]["done"] and moving, done                  # the orange was still under way when the SO-101 arrived
+    assert done["so101"] < done["orange"][1] and slow["duration"] > done["so101"] - 0.5
+    assert cell.so101.observe()["q"]["so101_shoulder_pan"] == pytest.approx(25, abs=0.5)
+    turn(cell.so101, 0)
+    turn(cell.orange, 0)
 
 
 def test_stop_stops_every_arm(cell):
@@ -196,7 +270,8 @@ def test_a_held_object_may_rest_on_the_table_when_allowed(cell):
     o.execute(o.plan_line(g["pos"], quat=g["quat"], speed=0.3))
     o.attach("bolt")
     try:
-        down = [g["pos"][0], g["pos"][1], g["pos"][2] - 0.015]     # 15 mm down: the bolt's foot goes into the table
+        down = [g["pos"][0], g["pos"][1], g["pos"][2] - 0.010]     # 10 mm down: the bolt's foot goes into the table (at 15 mm
+        # the gripper's base would too, 1.2 mm in, and the gripper itself may not touch the table: planner._envs)
         with pytest.raises(Exception, match="collides|in the way"):   # refused when planned (the reach check) or when run (the path check)
             o.execute(o.plan_line(down, quat=g["quat"], speed=0.3))
         o.allow_contact("bolt", "table")

@@ -185,7 +185,7 @@ class Cell:
     def pass_object(self, ref, to, pick=True, **kw):
         """Bring an object to the arm `to`: if it is out of that arm's reach, an arm that reaches it puts it down at
         cell.handover(...) and goes home, then `to` looks and picks it up (`pick=False`: leaves it standing there).
-        One arm moves at a time; the object is put down and picked up, not handed over in the air.
+        The object is put down and picked up, not handed over in the air.
         Returns {"holding", "by", "from", "at"}."""
         who = self.who_reaches(ref)
         if not who:

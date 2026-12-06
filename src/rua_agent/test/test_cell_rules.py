@@ -1,5 +1,6 @@
 """The cell's rules between arms and its calls that span arms (cell.py), and how calls reach an arm. No ROS."""
 import math
+import threading
 from types import SimpleNamespace
 
 import numpy as np
@@ -26,44 +27,48 @@ def toy(name, T_wb, ros=None):
     joints = [f"{name}_{j}" for j in a.joints]
     a.joints, a.limits = joints, {f"{name}_{j}": v for j, v in a.limits.items()}
     a.kin.joints = joints
-    h = SimpleNamespace(name=name, arm=a, T_wb=T_wb, T_bw=np.linalg.inv(T_wb), in_cell=True, ros=ros or SimpleNamespace(moving=None),
+    h = SimpleNamespace(name=name, arm=a, T_wb=T_wb, T_bw=np.linalg.inv(T_wb), in_cell=True, ros=ros or SimpleNamespace(),
                         cfg={"workspace": {"x": [0.05, 0.30], "y": [-0.2, 0.2], "z": [0.0, 0.3]}, "table_z": 0.0},
                         q={j: v for j, v in zip(joints, (0.0, 0.6, -1.2, 0.0))})
     h.q_now = lambda: {k: v for p in h.peers for k, v in p.q.items()}
-    for m in ("_tool_quat", "_others", "_others_moved", "_motion", "reaches"):
+    h.planner = SimpleNamespace(moving=None)
+    h.planner.reserve = lambda path=None: setattr(h.planner, "moving", path)
+    for m in ("_tool_quat", "_motion", "reaches"):
         setattr(h, m, lambda *a, _m=m, **k: getattr(Harness, _m)(h, *a, **k))
     return h
 
 
 def pair(gap=0.5):
-    ros = SimpleNamespace(moving=None)
+    ros = SimpleNamespace()
     a, b = toy("left", base(0, (-gap / 2, 0, 0)), ros), toy("right", base(180, (gap / 2, 0, 0)), ros)
     a.peers = b.peers = [a, b]
     return a, b
 
 
 # ---------------------------------------------------------------- rules between arms
-def test_plan_refused_after_another_arm_moved():
+def test_arms_move_at_once_and_reserve_their_paths():
     a, b = pair()
-    plan = SimpleNamespace(id="p1", others=a._others())
-    assert a._others_moved(plan) is None
-    b.q["right_shoulder"] += math.radians(0.3)            # servo noise: not a move
-    assert a._others_moved(plan) is None
-    b.q["right_shoulder"] += math.radians(2.0)
-    assert "right" in a._others_moved(plan) and "p1" in a._others_moved(plan)
-    assert b._others_moved(SimpleNamespace(id="p2", others=b._others())) is None   # its own motion is not another arm's
-
-
-def test_second_arm_refused_while_one_moves():
-    a, b = pair()
-    with a._motion():
-        with pytest.raises(HarnessError, match="left is moving"):
-            with b._motion():
+    path = [{"left_shoulder": 0.0}, {"left_shoulder": 0.5}]
+    with a._motion(path):
+        assert a.planner.moving == path                   # the others plan around all of it
+        with b._motion():                                 # another arm moves meanwhile
+            assert a.ros.moving == {"left", "right"}
+        with pytest.raises(HarnessError, match="left is moving already"):
+            with a._motion():                             # the same arm twice at once: refused
                 pass
-        with a._motion():                                 # the same arm again (a skill inside a skill) is not another arm
-            pass
-    with b._motion():                                     # and afterwards the other may move
+    assert a.planner.moving is None and not a.ros.moving  # it stands again: its path is free
+
+
+def test_unlocked_gives_the_server_lock_back_only_when_held():
+    with rpc.unlocked():                                  # not held (a test, a nested motion): nothing to give back
         pass
+    with rpc.LOCK:
+        with rpc.unlocked():
+            got = []
+            t = threading.Thread(target=lambda: got.append(rpc.LOCK.acquire(timeout=1) and rpc.LOCK.release() is None))
+            t.start()
+            t.join()
+            assert got == [True]                          # another thread computes while this one waits on its motion
 
 
 # ---------------------------------------------------------------- calls that span arms

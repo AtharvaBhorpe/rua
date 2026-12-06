@@ -14,7 +14,7 @@ answers exactly as its adapter does.
 
 Behind the seam sits an adapter that knows one arm's kinematics in its own joint angles and nothing
 about offsets: `fk(q, links)`, `ik(pos, quat, seed, collisions)`, and the same five facts about the
-joints. `CuroboArm` is the real one; `ToyArm` is a four-joint arm in plain Python for tests without ROS.
+joints. `PlannerArm` is the real one; `ToyArm` is a four-joint arm in plain Python for tests without ROS.
 """
 
 import numpy as np
@@ -64,8 +64,8 @@ class Arm:
         return None
 
 
-class CuroboArm:
-    """Adapter: one arm of a cuRobo model (planner.py): its FK, and IK checked against the planner's scene."""
+class PlannerArm:
+    """Adapter: one arm's planner (planner.py): its FK, and IK checked against the planner's scene."""
 
     def __init__(self, planner, frame=None):
         self.p = planner

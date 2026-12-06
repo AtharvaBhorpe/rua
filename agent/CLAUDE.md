@@ -117,9 +117,26 @@ the way it faces), its workspace box and what it holds.
   `cell.orange.annotate("scene")`. Each arm has its own cameras and its own held object. The objects
   are one list for all: `cell.objects()`. An arm sees its own part of the table: an object another
   arm put down is found by `cell.<arm>.reperceive()` or `look_for`.
-- **One arm moves at a time.** While one moves, a motion for another is refused. A plan is refused
-  if any other arm has moved since it was made: plan again. An arm that holds still is an obstacle
-  the others plan around, and it keeps holding what it holds.
+- **The arms work at the same time.** Give each arm its own job on its own thread, each a plain
+  function of that arm's calls and skills:
+  ```python
+  from concurrent.futures import ThreadPoolExecutor
+  def move(arm, ref, to):
+      return arm.pick_verified(ref)["ok"] and arm.place_verified(to)
+  with ThreadPoolExecutor() as ex:
+      a = ex.submit(move, cell.orange, "obj1", [-0.2, -0.1, 0.0])
+      b = ex.submit(move, cell.so101, "obj2", [0.1, 0.2, 0.0])
+      print(a.result(), b.result())   # .result() raises what the job raised
+  ```
+  While an arm runs a motion, all of its path is taken: the other arms plan around it, and a plan
+  that crosses it is refused (the goal is in collision, or execute says it now collides). That
+  means "wait": retry after a second or two, or give the jobs places further apart. An arm that
+  holds still is an obstacle the others plan around, and it keeps holding what it holds. One arm
+  runs one motion at a time; `cell.stop()` stops all of them.
+- **Assembly with two arms:** one arm holds the base still; the other brings the part.
+  `cell.<arm>.allow_contact(part, base)` lets the two parts touch (the jaws still may not touch the
+  other part); take it back (`allowed=False`) when the part is in. Go the last centimetres with
+  `plan_line` at a low speed, and look (`annotate(zoom=...)`) before the contact.
 - **Several arms in one motion:** `p = cell.plan_together({"orange": goal, "so101": goal})`, then
   `cell.execute(p)`. A goal is a named pose, `{"q": {joint: deg}}` or `{"pos": [x, y, z],
   "pitch_deg": .., "yaw_deg": ..}`. The arms are checked against each other along the whole motion.

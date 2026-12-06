@@ -1,5 +1,5 @@
 """The ROS side of the harness: joint states, each arm's trajectory and gripper controllers, the station bridge's report.
-Planning is not here (planner.py, cuRobo); a planned trajectory goes straight to the joint_trajectory_controllers.
+Planning is not here (planner.py, FLASK); a planned trajectory goes straight to the joint_trajectory_controllers.
 
 Everything here talks ROS; nothing here decides what is safe. That is harness.py's job.
 """

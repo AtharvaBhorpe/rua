@@ -39,7 +39,8 @@ that matches, below.
   (the SO-101's tag plate hides its jaws from above). Hover, and ask the operator which way and how far the real
   jaws are off; `nudge` by that, go straight down slowly. On 5 Dec the SO-101 ran about 12 mm in -x near
   (-0.11, 0.16); the operator's "slightly to your right" fixed the third try.
-- **`the plan was checked with <arm> standing elsewhere`** or a plan refused because the scene changed:
+- **`now collides ... the path it runs now`**, or a goal in collision while another arm moves: that arm's
+  path is in the way. Wait a second or two and plan again. A plan refused because the scene changed:
   plan again; plans run once.
 - **`servo readings are more than a second old`**, **MoveIt is down**, the kernel lost its connection:
   nothing here fixes that. Tell the operator (`./rua reset` restores the kernel after they restart it).

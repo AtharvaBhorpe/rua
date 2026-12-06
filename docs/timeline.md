@@ -2014,3 +2014,55 @@ kernel's port.
 
 **Not tested.** From a second machine (the teammates were shells on the cell's machine, over its wifi address); the
 real cell; the Rerun viewer through the gate (`view_state` is not served).
+
+## 6 Dec 2026, 04:00–05:00: FLASK in place of cuRobo (branch `zenoh-flask`), and the arms work at the same time
+
+- **What changed:** a new branch `zenoh-flask` from `zenoh-curobo`. cuRobo and the GPU are out of planning: FLASK
+  (pairs-lab/flask_re, a CPU sampling planner on VAMP) plans, VAMP checks collisions, our own damped-least-squares IK
+  solves poses. `scripts/build_flask.py` compiles the ElRobot and the SO-101 into it from the committed sphere fits
+  (`pixi run flask-build`). The cell plans per arm, the other arms as spheres. Then, on the operator's request
+  ("simultaneous pick and place and assembly"), the arms work at once: a running arm reserves its whole path, the
+  others plan and run around it, and the server serves them while it moves. How: `how-it-works.md`, "Planning with
+  FLASK" and "The arms work at the same time".
+- **Decisions, with what else was weighed:**
+  - IK: our own on the CPU, not cuRobo kept for IK only (that keeps the GPU and the 30 s start for one job).
+  - The cell: one compiled model per arm, the others as obstacle spheres; not one 19-joint compiled cell model (a
+    rebuild whenever a base is recalibrated, and FLASK samples badly in 19 dimensions). Cost, accepted: `plan_together`
+    refuses crossings a joint planner would solve.
+  - Arms at once: the whole running path reserved (space), not the other arm's position at each moment (time). Time
+    would let arms pass closer, but a real arm lags its trajectory and a stop changes every timing; space needs no clock.
+    The server lock kept for computing (the scene and the planners are shared: no races to find), given back only while
+    an arm waits on its motion; not a lock per arm.
+  - The plan check at execute: every point, in place of "refused once another arm moved" and the shared scene version.
+    One clear rule; the old ones refused safe plans whenever the other arm did anything.
+  - FLASK's 8 seeds all run (about 1 ms each), the shortest path kept: a wandering path is a big reservation.
+- **What went wrong, the cause, the correction:**
+  - I branched in the shared checkout, where other sessions commit: switched back, made the worktree `../rua-flask`.
+  - Build: Eigen missing (pixi `eigen`); nanobind's `def_submodule` rvalue (a named submodule); `JointLimits` exists once
+    per joint count (looked up by dimension); flask_re's `build.sh` sets up its own venv (cmake called directly);
+    cricket's environment has no NumPy (imports made lazy); the worktree lacked two submodules (`git submodule update`).
+  - FLASK paths wandered: a free 25 degree pan swung other joints 39 degrees and overshot (`test_two_arms_move_at_once`).
+    Correction: the straight joint line first, when free.
+  - The first IK (scipy least squares) drifted in the null space: a 5 mm step jumped a joint 0.42 rad and broke
+    `plan_line`. Correction: damped least squares that stops at half the tolerance.
+  - The IK refused every top-down grasp of obj2 in the sim: it solved with a joint at its limit, and the 5 degree margin
+    then threw the answer away. Correction: clip to the limits less the margin while solving.
+  - A held object allowed on the table switched the table off for the whole arm: the orange's gripper went 1.2 mm into
+    the table and every later plan refused its start. Correction: two scenes (the arm with the table, the held object
+    without it). The test went 10 mm down in place of 15 (at 15 the gripper itself touched).
+  - A forgotten object's contact permission stayed and was inherited by the next object of that id (`test_side_grasps`
+    then the table test). Correction: `set_objects(gone=...)` drops its pairs.
+  - The reserved spheres (2772 for a 1.25 rad turn) made a scene 225 ms to build: VAMP's `add_sphere` re-sorts on each
+    add. Merged per 5 mm cell (1793, 85 ms), and IK builds its scene once per call, not once per seed. My first merge
+    grew each sphere by half the cell's diagonal; two centres in one cell can be a whole diagonal apart, so it now grows
+    by the whole diagonal.
+- **Measured:** sim bench 10 trials, seed 0: placed 7/10, picked 10/10, 33.3 s per trial (cuRobo 7/10, 39.0 s; the one
+  planner failure is the same far corner). IK 36/36, median 2.3 ms; planner start 0.01 s. Tests: the whole suite against
+  the sim, 179 passed (18 cell tests skipped there); the cell mock, 17/17 plus `test_cell_rules.py` 10/10. In the cell
+  mock the SO-101 planned and finished a 25 degree turn while the orange's slow turn was still under way; with the orange
+  reserving a path to `orange_joint_1` -1.25, the black's goal in it was refused, and planned in 8.5 ms once the orange
+  stood. Picture: `images/flask_plan_around_wall.jpg`.
+- **Not tested:** anything on the real arms (no run asked for). Pick and place by two arms at once with perception (the
+  mock cell has no practice world): the look after one arm's motion happens while the other arm moves, and may see it
+  as objects if the masking lags. Assembly beyond the planner test (no real contact). The SO-101 alone in the practice
+  world. FLASK on the Jetson (ARM: VAMP has NEON, FLASK unknown).

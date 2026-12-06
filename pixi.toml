@@ -71,6 +71,9 @@ pytest = ">=8,<9"
 matplotlib-base = "*"
 py-opencv = "<4.14"     # perception (box fitting) and the practice world; lerobot 0.6.1 needs <4.14
 pyyaml = "*"
+# FLASK, the planner (planner.py; built into third_party/flask_re by `pixi run flask-build`)
+nanobind = "*"
+eigen = "*"
 ros-jazzy-topic-based-ros2-control = ">=0.3.0,<0.4"
 
 [pypi-dependencies]
@@ -78,8 +81,28 @@ lerobot = { version = "==0.6.1", extras = ["feetech"] }   # servo calibration (b
 scipy = ">=1.11,<2"
 rerun-sdk = ">=0.44.0, <0.45"
 transformers = ">=5"
-# cuRobo v2 (0.8.0): the planner (planner.py). Pinned: its API still moves. Kernels compile at run time (NVRTC), so the RTX 5060 (sm_120) needs no source build.
-nvidia-curobo = { git = "https://github.com/NVlabs/curobo", rev = "163e335cbfc559b6cec48dbcb9d82e4375ea2f70", extras = ["cu13"] }
+
+# cricket (github.com/CoMMALab/cricket) turns a spherized URDF into the C++ robot FLASK checks collisions with; only
+# scripts/build_flask.py runs it, so its deps live in their own environment, out of the ROS solve
+[feature.cricket.dependencies]
+pinocchio = "*"
+cppad = "*"
+cgal = "*"
+inja = "*"
+nlohmann_json = "*"
+fmt = "*"
+eigen = "*"
+cmake = "*"
+ninja = "*"
+cxx-compiler = "*"
+pkg-config = "*"
+
+[feature.cricket.tasks]
+cricket-build = { cmd = "cmake -GNinja -S third_party/cricket -B third_party/cricket/build -DCRICKET_BUILD_JIT=OFF -DCMAKE_BUILD_TYPE=Release && cmake --build third_party/cricket/build --target fkcc_gen", depends-on = ["flask-fetch"] }
+flask-fetch = "python3 scripts/build_flask.py --fetch"
+
+[environments]
+cricket = { features = ["cricket"], no-default-feature = true }
 
 [activation.env]
 ROS_DISTRO = "jazzy"
@@ -106,6 +129,7 @@ serve-so101 = "bash -c 'source install/setup.bash && ros2 run rua_agent rua serv
 view = "bash -c 'source install/setup.bash && ros2 run rua_agent rua view'"   # the Rerun window; start it once and leave it: it follows every restart of the server
 kernel = "bash -c 'source install/setup.bash && ros2 run rua_agent rua kernel'"
 rua = "bash -c 'source install/setup.bash && ros2 run rua_agent rua \"$@\"' rua"
+flask-build = { cmd = "python scripts/build_flask.py", depends-on = [{ task = "cricket-build", environment = "cricket" }] }   # the planner, with our robots compiled in
 sim-test = "bash -c 'source install/setup.bash && python -m pytest -v src/rua_agent/test'"
 
 # --- NormaCore Station: owns the servo buses; the station bridge (rua_agent/station_bridge.py) feeds ros2_control from it
