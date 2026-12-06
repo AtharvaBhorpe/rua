@@ -13,6 +13,10 @@
 ![Tests](https://img.shields.io/badge/tests-194%20passing-2ea44f)
 ![Licence](https://img.shields.io/badge/licence-Apache--2.0-blue)
 
+### ▶️ [Watch the demo video](https://youtu.be/pnJNbEHFtN0)
+
+[![RUA demo video](https://img.youtube.com/vi/pnJNbEHFtN0/maxresdefault.jpg)](https://youtu.be/pnJNbEHFtN0)
+
 <img src="docs/images/web_ui_cell_live.jpg" width="900" alt="The web page: the cell's live twin, the cameras, joints, hold-to-talk and a STOP button">
 
 </div>
@@ -63,7 +67,7 @@ All of these are frames from the real cell. They are the record of the hackathon
 </tr>
 </table>
 
-> 🎥 **Videos:** none. The operator decided against screen recordings on 5 Dec, so pictures (`annotate`, Rerun screenshots and camera frames) are the record.
+> 🎥 **Demo video:** <https://youtu.be/pnJNbEHFtN0>
 
 ## 🏗️ How it fits together
 
