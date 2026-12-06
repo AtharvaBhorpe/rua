@@ -38,6 +38,7 @@ class Cell:
         self.ros, self.workdir = first.ros, first.workdir
         self.plans, self._ids = {}, itertools.count(1)   # plans that move several arms
         self._maps = {}   # reach maps: (arm, step, z) -> reached points; (..., 'miss') -> missed ones
+        self.reach = {n: cfg.get("reach", {}).get(n, [0.10, 0.36]) for n in self.arms}   # [nearest, farthest] on the table: handover
 
     def describe(self):
         """Each arm: where its base stands in the cell frame, its workspace box (in its own frame: x forward from that base), what it holds."""
@@ -84,24 +85,27 @@ class Cell:
             self._maps[key], self._maps[key + ("miss",)] = hit, miss
         return self._maps[key]
 
-    def handover(self, a, b, step=0.02):
-        """Where `a` puts an object down for `b` to pick up: the table point both reach that lies deepest inside both arms' reach
-        maps (furthest from either edge), so neither works at its limit. {"pos", "yaw_deg" (from a's base to b's), "margin_m"
-        (how far it is from the nearer edge)}."""
+    def handover(self, a, b):
+        """Where `a` puts an object down for `b` to pick up: on the line between their bases, midway through the overlap of their
+        reach rings (cell.yaml `reach`: nearest and farthest tool distance on the table), so neither works at its limit. Checked
+        with one reach test per arm. {"pos", "yaw_deg" (from a's base to b's), "margin_m" (how far it is from the nearer ring edge)}."""
         for n in (a, b):
             if n not in self.arms:
                 raise HarnessError(f"no arm '{n}'. Arms: {sorted(self.arms)}")
-        hits = {n: np.array(self.reach_map(n, step=step)).reshape(-1, 2) for n in (a, b)}
-        edge = {n: np.array(self._maps[(n, step, 0.03, "miss")]).reshape(-1, 2) for n in (a, b)}
-        both = [p for p in hits[a] if len(hits[b]) and np.min(np.hypot(*(hits[b] - p).T)) < step / 2]
-        if not both:
+        (ia, oa), (ib, ob) = self.reach[a], self.reach[b]
+        pa, pb = self.arms[a].T_wb[:2, 3], self.arms[b].T_wb[:2, 3]
+        d = float(np.hypot(*(pb - pa)))
+        lo, hi = max(ia, d - ob), min(oa, d - ib)   # distances from a, along the line, inside both rings
+        if lo > hi:
             raise HarnessError(f"the reach of {a} and {b} do not overlap on the table: pass through a third arm, or move one closer "
-                               "(reach_map shows where each reaches)")
-        depth = lambda p: min(float(np.min(np.hypot(*(edge[n] - p).T))) if len(edge[n]) else 1.0 for n in (a, b))  # noqa: E731
-        p = max(both, key=depth)
-        pa, pb = self.arms[a].T_wb[:3, 3], self.arms[b].T_wb[:3, 3]
-        return {"pos": [round(float(p[0]), 3), round(float(p[1]), 3), 0.0], "yaw_deg": round(float(np.degrees(np.arctan2(pb[1] - pa[1], pb[0] - pa[0]))), 1),
-                "margin_m": round(depth(p), 3)}
+                               "(cell.yaml `reach` gives each arm's ring)")
+        # ponytail: one spot on the base line, not the deepest point of the whole lens; off the line only if this one is taken
+        p = pa + (pb - pa) / d * (lo + hi) / 2
+        for n in (a, b):
+            if not self.arms[n].reaches([p[0], p[1], 0.0]):
+                raise HarnessError(f"{n} does not reach the handover spot {np.round(p, 3).tolist()}: its ring in cell.yaml `reach` is too wide")
+        return {"pos": [round(float(p[0]), 3), round(float(p[1]), 3), 0.0], "yaw_deg": round(float(np.degrees(np.arctan2(*(pb - pa)[::-1]))), 1),
+                "margin_m": round((hi - lo) / 2, 3)}
 
     def stop(self):
         """Every arm, whichever is moving."""

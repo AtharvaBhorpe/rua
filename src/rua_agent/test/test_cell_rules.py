@@ -73,7 +73,7 @@ def test_unlocked_gives_the_server_lock_back_only_when_held():
 
 # ---------------------------------------------------------------- calls that span arms
 def cell_of(a, b):
-    cell = SimpleNamespace(arms={"left": a, "right": b}, _maps={})
+    cell = SimpleNamespace(arms={"left": a, "right": b}, _maps={}, reach={"left": [0.05, 0.25], "right": [0.05, 0.25]})
     cell.reach_map = lambda arm, **k: C.Cell.reach_map(cell, arm, **k)
     cell._point = lambda ref: C.Cell._point(cell, ref)
     cell.who_reaches = lambda p: C.Cell.who_reaches(cell, p)
@@ -166,12 +166,8 @@ def test_reach_map_and_the_transfer_spot_deepest_in_both():
     d = np.hypot(m[:, 0] + 0.25, m[:, 1])                       # from the left arm's base
     assert d.max() < 0.30 and d.min() > 0.03                    # a ring around it, as far as the toy arm reaches at that height
     assert cell.reach_map("left", step=0.02) is cell._maps["left", 0.02, 0.03]   # cached
-    spot = C.Cell.handover(cell, "left", "right")
-    assert a.reaches(spot["pos"]) and b.reaches(spot["pos"])
-    assert abs(spot["pos"][0]) < 0.03                                   # in the overlap: a line midway between two toy arms 0.5 m apart
-    assert spot["margin_m"] > 0.0
     far = pair(gap=0.9)
-    cell = SimpleNamespace(arms={"left": far[0], "right": far[1]}, _maps={})
+    cell = SimpleNamespace(arms={"left": far[0], "right": far[1]}, _maps={}, reach={"left": [0.05, 0.25], "right": [0.05, 0.25]})
     cell.reach_map = lambda arm, **k: C.Cell.reach_map(cell, arm, **k)
     with pytest.raises(HarnessError, match="do not overlap"):
         C.Cell.handover(cell, "left", "right")

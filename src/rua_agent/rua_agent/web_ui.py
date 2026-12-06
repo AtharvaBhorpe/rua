@@ -428,6 +428,11 @@ AGENT_RULES = (
     "before a motion: the lidar slows the arms when someone comes near and stops them in its last zone (the operator's decision, 6 Dec). "
     "Use only the orange and the so101: the black arm's calibration is 12 mm off, do not move it. Speeds at most 0.2. "
     "Use pick_verified for picks. If anything is refused or unclear, stop and report; never work around a refusal. "
+    "BE FAST (a live demo): do the whole task in as few `./rua py` calls as you can, ideally one, e.g. "
+    "`o = cell.so101; o.reperceive(); print([(x['id'], x['label'], x['obb']['center']) for x in cell.objects()])` then "
+    "`print(o.pick_verified('obj6', speed=0.2)); print(o.place_verified([x, y, 0.0], speed=0.2)); o.home()`. "
+    "This overrides CLAUDE.md's 'look before you move': do not draw plans on pictures, do not Read pictures and do not "
+    "read source code unless a call failed. Keep thinking short. "
     "Answer in one or two short sentences: they are shown (and may be read aloud) to the operator."
 )
 

@@ -2595,3 +2595,150 @@ real cell; the Rerun viewer through the gate (`view_state` is not served).
 - **11:20:** the server restarted in a herdr workspace (`rua-cell`). Checked live: the agent rules have no person check;
   `execute(plan, look=False)` ran in 1.5 s with no look. The check was meant to move nothing, but the orange was 0.5 deg
   off rest and made a 0.04 s correction. Lesson: check that a plan says "already there" before running it as a no-op.
+
+## 6 Dec 2026, 11:25 (branch `zenoh-flask`): an MCP server for the cell
+
+- **Asked:** "implement an mcp server for robot control". Earlier I had said an MCP server would not make tasks faster:
+  it calls the same harness. It does make the cell usable from any MCP client, and `move` plans and runs in one call.
+- **What:** `rua mcp`, 8 tools (`cell_state`, `picture`, `move`, `gripper`, `pick`, `place`, `stop`, `lidar`), registered in
+  `.mcp.json`. Each tool call runs on its own thread so `stop` answers during a move. The harness's checks are unchanged.
+- **Decisions.** Standard library, not the `mcp` package: the stdio protocol is three methods, and the package is not
+  in the environment. Few tools with plain arguments, not one per SDK call: fewer, larger steps were what the task
+  timings asked for. No `python` tool: `./rua py` already does that.
+- **Measured (live, read-only tools):** initialize 0.4 s (pixi and ros2 run), `cell_state` 0.42 s, `lidar` 0.03 s,
+  `picture` 1.0 s (a 191 kB JPEG). `test_mcp_server.py` checks the handshake, the tool list and the errors.
+- **Not tested:** `move`, `gripper`, `pick`, `place` and `stop` through MCP on the real cell (the orange was in use by
+  someone else at the time); a session of Claude Code with the server.
+
+### 6 Dec: handover from reach rings, not a reach grid
+
+- **Asked:** a handover from orange to the SO-101 ("put the pink cube on the orange hexagon": orange holds it, only the
+  SO-101 and the black reach the hexagon). The user: "make a max reach arc for all 3 robots and use that to decide
+  handover locations instead of calculations".
+- **Went wrong:** `cell.handover` built each arm's reach map on first use, a 2 cm grid of IK solves over the whole
+  workspace box (about 800 per arm). It held the server for over 15 minutes at 150 % CPU; every call, `stop` from the
+  kernel included, was refused meanwhile, with orange standing still holding the cube. Stopping the client did not
+  stop the work on the server.
+- **What:** each arm's reach on the table is a ring, `reach: [nearest, farthest]` in `config/cell/cell.yaml`. The spot is
+  on the line between the two bases, midway through where the rings overlap, then one `reaches` check per arm (a few IK
+  solves, not hundreds). SO-101 9 to 36 cm from the measured arc (`docs/images/so101_reach_arc.jpg`); the ElRobots
+  10 to 38 cm, an estimate to tune.
+- **Decisions.** Alternatives: 15 fixed candidate spots tried by IK (the user's first idea; still 15 to 60 IK solves and
+  needs an object check), and a ring per arm worked out from the URDF (more code for a number the user measured).
+  The ring is closed form; only its two radii are guessed for the ElRobots.
+- **Measured:** spots for this cell: orange/SO-101 (-0.194, -0.137), 12 cm from either ring edge; black/SO-101
+  (0.185, -0.133), 13.5 cm; orange/black do not overlap (78.5 cm apart). `test_cell_rules.py` 10 passed.
+- **Not tested:** on the server (it was still busy with the old grid); whether the ElRobot radii match the real arms.
+
+### 6 Dec: a foam tube threaded through a ring and handed to the SO-101 in the air
+
+- **Asked:** "use the orange to pick the blue foam from the far end of the foam, thread through the black ring and
+  pass it to the so101". Foam 21.5 cm long, 31 mm thick, lying along y; the ring a 60 mm hoop standing on a base
+  plate, its hole along x, centre 38 mm up.
+- **What:** the orange took the foam from above 10 cm from its far end, turned it to point along +x, pushed the tip
+  5 cm through the hoop (`plan_line`, speed 0.05), then let go, took hold 6 cm further back and pushed again (10 cm
+  through). The SO-101 took it from above 3 cm from the tip; the orange opened and backed off. A 1.5 cm lift by the
+  SO-101 raised the foam (`docs/images/thread_foam_handed_side.jpg`, `thread_foam_handed_overhead.jpg`).
+- **Went wrong, cause, correction:**
+  - The SO-101 closed on nothing 4 times. Tries 1 and 2: its real jaws are about 8 mm further in +x than the model, so
+    they sat on the foam's rounded end (5 cm past the hoop left no room; the jaw body is 7 cm wide and would meet the
+    hoop). Tries 3 and 4: I took the misses for a sideways offset and moved the jaws 2 cm in +y, which put one jaw on
+    top of the foam (`thread_foam_so101_miss.jpg`). Corrected by pushing 10 cm through, gripping 3 cm from the tip,
+    centred on the foam's measured axis.
+  - The foam tip was 1 cm to one side of the hole centre (a bowed foam): seen from two top views, corrected by 8 mm
+    before the push (`thread_foam_before_hoop.jpg`).
+  - Perception boxed the foam's tip and tail as new objects after almost every motion (9 phantoms); each blocked the
+    next line at 0 %. Forgotten each time.
+  - The harness has no way for one arm's jaws to come to an object attached to another arm: every pose at the foam was
+    refused. Worked around with `detach(in_air=True)` on the holder while its jaws stayed closed, then `attach` on the
+    taker; the same again to let the giver's open jaws leave.
+  - The orange's move to rest stopped part way 3 times (`PATH_TOLERANCE_VIOLATED`), each time with someone standing
+    at the table: probably the lidar stop. Left standing 13 cm up, jaws open, after two in a row.
+- **Decisions.** The hoop's hole from the user's 60 mm and the plate under it, not from depth (thin edges read 15 mm
+  low) or from a circle fit on the overhead picture (height and plane position are tied together in an oblique
+  view). Regrip and push further, not a grasp nearer the hoop: the SO-101's jaw body does not fit there.
+- **Measured:** one success in one run; the SO-101's grasp 1 in 5. About 40 minutes, most of it the misses.
+- **Then, on the user's "it hasn't passed through the ring yet":** the SO-101 pulled it the rest of the way, two
+  `plan_line` moves along +x at speed 0.05 (to x 0.04, a look, to x 0.115; 14.8 cm in all). The foam is clear of the
+  ring, held by the SO-101; the ring did not move (`docs/images/thread_foam_pulled_through.jpg`). I had stopped at
+  "threaded and handed over" and reported the rest as an open question; the result asked for was all the way through.
+- **The way back (asked next):** the SO-101 lowered the foam to 0.040, shifted it 6 mm in -y (the tail sat that far
+  off the first pass, seen from above), pushed it back through to x -0.05 in three lines
+  (`docs/images/thread_foam_back_through.jpg`). The orange took it at (-0.16, -0.002), the foam's axis measured from
+  the overhead picture (a blue mask, rays to z 0.045): first try, `stalled` at 24 mm. The SO-101 opened and went to
+  ready; the orange pulled it out (x -0.265; -0.275 refused at 91 %), lifted, laid it at (-0.205, 0.16) on its left,
+  and went to rest.
+- **The stops on the way to rest are not the lidar.** A fourth stop came with the lidar clear (`band` None, scale
+  1.0) and nobody near. The same plan at `speed=0.12` in place of the default 0.3 ran to the end. Cause not found:
+  the controller falls behind on this motion at 0.3 (joint 2 goes from about -35 to -90).
+- **Not tested:** a second run; why rest at speed 0.3 falls behind (5 stops in 6 tries today).
+  A check that would have caught the misses, an along-the-foam view of the SO-101's jaws, has no camera.
+
+### 6 Dec: a cube put on a cube held in the air (stopped before the placing)
+
+- **Asked:** the orange holds the pink cube in the air; the SO-101 puts the cyan cube on it there. Stopped by the user
+  before the placing ("drop the cubes and go back to rest").
+- **Done:** the orange took the pink from behind at pitch 40, jaws on its side faces, so its top stayed free, and held
+  it 3 cm above the table at (-0.14, -0.125) (`docs/images/stack_in_air_pink_held.jpg`). The SO-101 picked the cyan with
+  the tool point 1.9 cm above its bottom (its jaw tips reach about 1.8 cm below the tool point and would have met the
+  pink's top). Both cubes were then put down and both arms went to rest.
+- **Went wrong, cause, correction:**
+  - `grasps(pink, side=True)` found nothing: a level grasp on a 3 cm cube meets the table. A tilted grasp by hand
+    (`plan_pose` at pitch 40) worked on the second try. The first pushed the cube 5 cm: the approach came from the
+    base's direction, 6 degrees off the cube's faces, with 0.5 cm to spare each side. Corrected with a tool quaternion
+    along the cube's own axis (`geometry.tool_orientation` with the cube's yaw as heading).
+  - Neither cube was in the model: `forget_object` from the foam work keeps perception from adding boxes there.
+    Added with `segment`. The cyan added from the orange's camera was drawn a cube's width off in the SO-101's
+    camera; measured again from the SO-101's own camera.
+  - Every SO-101 pose within about 7 cm of the held pink was refused, also beside it at 6 cm height. Cause not found.
+    A scan of 150 IK calls to map it held the kernel past the 3 min limit; the kernel did not answer and was restarted
+    (`./rua kernel`). The arms and what they held were unchanged on the server.
+- **Not tested:** the placing itself; whether the refusals come from the orange's links or from the held cube.
+
+### 6 Dec: the foam threaded and handed over again, then laid on the SO-101's right
+
+- **Asked:** the orange picks the foam from its far end, threads it through the ring, passes it to the SO-101, which
+  puts it on its right side. Done, with the `thread-and-hand-over` skill; both arms at rest afterwards
+  (`docs/images/thread_foam_2_take.jpg`, `thread_foam_2_through.jpg`, `thread_foam_2_placed.jpg`).
+- **Decisions:**
+  - Grasp 15 cm behind the far tip, not at the tip end: with the jaws starting at x -0.265 (as near its own base as
+    the orange points straight down) the tip is then 1 cm short of the ring, and one 10 cm push brings it out.
+  - The put-down place. The SO-101 faces +y, so its right is +x. A line along y at x 0.225 lay across a spare ring
+    stand and a tape roll (seen by drawing the line with `annotate(points=...)`), so the foam was laid along x at
+    y -0.06, x 0.04 to 0.25: one straight line from where the pull ended, no turn of the foam.
+- **Went wrong, cause, correction:**
+  - `plan_line(..., yaw_deg=103)` down to the foam was blocked at 0 %: the arm had reached the hover with the jaws
+    at -77 (the same grasp, turned half a turn), and the line asked for the other one. Lines now take the tool's
+    quaternion as it is (`observe()["tcp"]["quat"]`).
+  - The foam turned in the jaws: after the turn to the ring its tip was 2 cm to one side of the hole, then 2.6 cm to
+    the other after a 6 degree wrist correction (more than a rigid turn gives). Corrected by measuring the tip from
+    the overhead picture and shifting the jaws sideways (2.4 cm in all) until the tip read within 2 mm of the hole.
+  - Because the orange's gripper was turned half a turn, its tag bracket pointed at the ring, and the SO-101 was
+    refused nearer than x -0.03 (it took the foam at -0.05 in the first run). The tip was only at x -0.02, so the
+    orange regripped 4 cm back and pushed again: tip at +0.019, SO-101 took it at x -0.024 first try.
+  - Two stops by the lidar (someone within 15 cm of it): `CANCELLED (stopped)`. Waited for the zone to clear, planned again.
+  - The cyan cube stands 6 cm from where the model had it (the model's box came from the other arm's camera).
+- **Measured:** tip to hole centre before the push 0.2 mm (overhead picture); 0 misses by the SO-101 (4 in the first
+  run); orange to rest at speed 0.12 and SO-101 at 0.2, both first try.
+- **Not tested:** a grasp at the very end of the foam; the same with the orange's jaws the other way round on purpose.
+
+### 6 Dec: the threading as two function calls, with the arms working at the same time
+
+- **Changed:** the run above as `th_align()` (one look at two pictures) and `th_push_hand_place(yo)`, in
+  `thread_hand.py` (session scratchpad, not in the repo yet). Two parts run on two threads: the SO-101 goes to a
+  waiting point past the ring while the orange picks and lines up; the orange goes to rest while the SO-101 pulls
+  the foam through and puts it down. Push, take and let-go stay one after the other: the arms are centimetres apart
+  there and each step needs the one before. Checks before any motion: IK of the SO-101's waiting and put-down poses.
+  Before it, the foam was brought back by the arms: SO-101 pushed it through the ring, the orange laid it on its left.
+- **Measured (arm time, this run):** pick 37 s, line-up and centring 32 s, push and regrips 58 s, take and let-go
+  23 s, pull-through + put-down + orange to rest together 58 s: about 3.5 min. The step-by-step run before took
+  about 11 min from the first look to the put-down (picture timestamps; two lidar waits and my looks included, so
+  not a like-for-like timing). Tip to hole after centring: 1.2 mm, in 1 shift.
+- **Went wrong, cause, correction (three stops, each fixed in the function):**
+  - Lift to 7 cm after the grasp blocked at 91 %: lift to 6 cm.
+  - Tip measurement failed in the ring: it took the largest blue patch, and the ring cuts the foam in two. Now all
+    blue pixels.
+  - After push and one regrip the tip was at x -0.02, not +0.02: the foam had slipped in the jaws (13 cm ahead of
+    them where 19 was expected). The SO-101's line down was refused that near the ring. Now: measure the tip and
+    regrip until it is past x 0.01 (one more was enough: +0.021), SO-101 took it first try.
+- **Not tested:** one clean pass without a stop; the same with the foam lying elsewhere; times of each parallel part alone.

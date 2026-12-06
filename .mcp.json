@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rua": {
+      "command": "pixi",
+      "args": ["run", "bash", "-c", "source install/setup.bash && exec ros2 run rua_agent rua mcp"]
+    }
+  }
+}

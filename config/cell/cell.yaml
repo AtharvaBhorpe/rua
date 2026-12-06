@@ -8,6 +8,14 @@ arms:
   so101:  {config: so101_pgripper, prefix: so101_,  calib: so101_pgripper, serial: 5B91029197, joint_file: config/so101/so101.control.yaml,
            overrides: {perception: {wrist: null, scene: {rgb_topic: /d435f/camera/color/image_raw, info_topic: /d435f/camera/color/camera_info, depth_topic: /d435f/camera/aligned_depth_to_color/image_raw}}}}
 
+# Each arm's reach on the table: [nearest, farthest] distance of the tool from its base, metres. cell.handover picks its
+# spot from these rings. SO-101: the measured arc (9 to 36 cm, 6 Dec). ElRobots: an estimate (the workspace box stops x at
+# 40 cm; the orange picked at 22 cm straight down and missed at 48 cm): tune them when a handover is out of reach.
+reach:
+  orange: [0.10, 0.38]
+  black:  [0.10, 0.38]
+  so101:  [0.09, 0.36]
+
 # What the cell changes in an arm's own harness config. All arms are on one ROS domain here, and both RealSenses publish as
 # /camera/camera on their own: in the cell the D435f runs as /d435f (pixi run cell-camera-d435f). The wrist cameras are left
 # out. Every arm also looks through every other arm's fixed cameras (D435, D435f, UGREEN, the KD overhead: cell.py), each once.

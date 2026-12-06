@@ -149,6 +149,11 @@ def cmd_view(a):
     run(a.hz, not a.no_perceive)
 
 
+def cmd_mcp(a):
+    from .mcp_server import main
+    main()
+
+
 def cmd_markers(a):
     import yaml
     from PIL import Image
@@ -179,6 +184,7 @@ def main(argv=None):
     s = sub.add_parser("web"); s.add_argument("--host", default="127.0.0.1"); s.add_argument("--port", type=int, default=8765); s.add_argument("--hz", type=float, default=10.0); s.add_argument("--perceive", action="store_true"); s.set_defaults(f=cmd_web)
     s = sub.add_parser("gate"); s.add_argument("--host", default="0.0.0.0", help="the address to listen on, e.g. the wifi one only"); s.add_argument("--port", type=int, default=int(os.environ.get("RUA_GATE_PORT", "6030"))); s.add_argument("--limit", type=float, default=300, help="seconds a turn (admins change it live)"); s.set_defaults(f=cmd_gate)
     s = sub.add_parser("remote"); s.add_argument("op", choices=["status", "take", "release", "extend", "limit", "revoke"]); s.add_argument("seconds", nargs="?", type=float); s.set_defaults(f=cmd_remote)
+    s = sub.add_parser("mcp", help="an MCP server (stdio) on the running harness: .mcp.json"); s.set_defaults(f=cmd_mcp)
     s = sub.add_parser("markers"); s.add_argument("--robot", "--config", dest="config"); s.add_argument("--out", default="markers"); s.set_defaults(f=cmd_markers)
     a = p.parse_args(argv)
     sys.exit(a.f(a) or 0)

@@ -16,6 +16,10 @@ class FakeNode:
         return SimpleNamespace(publish=self.published[topic].append)
 
 
+def done(r):   # a finished future
+    return SimpleNamespace(done=lambda: True, result=lambda: r)
+
+
 class FakeAction:
     made = []
 
@@ -28,12 +32,14 @@ class FakeAction:
 
     def send_goal_async(self, goal):
         self.goals.append(goal)
-        return SimpleNamespace(accepted=True, get_result_async=lambda: SimpleNamespace(status=4, result=SimpleNamespace(error_code=0)))
+        return SimpleNamespace(accepted=True, get_result_async=lambda: done(SimpleNamespace(status=4, result=SimpleNamespace(error_code=0))))
 
 
 def client():
     FakeAction.made.clear()
-    return SimpleNamespace(node=FakeNode(), arms={}, _goal_handles=[], _cb=None, _wait=lambda fut, timeout, what: fut)
+    c = SimpleNamespace(node=FakeNode(), arms={}, _goal_handles=[], _cb=None, _wait=lambda fut, timeout, what: fut.result() if hasattr(fut, "done") else fut)
+    c._send = lambda names, pts: RosClient._send(c, names, pts)   # execute sends through it (and again, slower, for the lidar)
+    return c
 
 
 def link(c, *a):

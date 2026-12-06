@@ -615,6 +615,22 @@ predicts. With CRITICAL it was cancelled at 1.46 s.
 **Where the code is.** `ros_client.py` (`execute`, `_send`, `slower`), `harness.py` (`_lidar_scale`, `_time_path`'s
 `lidar_scale`), `cell.py` (`execute`), `test/test_lidar_slowdown.py`.
 
+## The MCP server (branch `zenoh-flask`, 6 Dec)
+
+**The problem.** An MCP client (Claude Code, Claude Desktop, any agent) should drive the cell through tools, without
+the `./rua py` kernel and without writing Python.
+**The idea.** `rua mcp` is a stdio MCP server with 8 tools on the running harness: `cell_state`, `picture` (a camera
+picture with the model drawn on it, as an image), `move` (plan and run in one call: a named pose, [x, y, z] or joint
+angles; `look=false`), `gripper`, `pick` and `place` (the SDK's verified skills), `stop`, `lidar`. Each tool is a call of the SDK, so the
+harness checks every motion as before: collisions, the workspace box, speed caps and the lidar. Each call runs on its
+own thread, so `stop` is answered while a move is running. It is plain JSON-RPC on stdin/stdout with the `initialize`
+handshake, written with the standard library; a 2026 client probes with `server/discover`, gets "method not found" and
+falls back to `initialize`, as the spec asks.
+**Where the code is.** `rua_agent/mcp_server.py`, `cli.py` (`rua mcp`), `.mcp.json` (Claude Code picks it up in the
+repo root), `test/test_mcp_server.py` (the protocol, without a harness).
+
+![The picture tool's answer](images/mcp_picture_tool.jpg)
+
 ## The web UI (PR 18)
 
 **The problem.** Watching the cell without Rerun or a terminal, from a browser.
